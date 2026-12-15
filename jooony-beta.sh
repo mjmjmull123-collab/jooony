@@ -1422,7 +1422,7 @@ menu() {
     printf "  ${G}5${N}) Status & Live Test\n"
     printf "  ${G}6${N}) Edit / Switch Active Tunnel  ${D}(Ports / SNI / Fast Swap / Restart)${N}\n"
     printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
-    printf "  ${G}w${N}) Web UI (Beta)\n"
+    printf "  ${G}10${N}) Web UI (Beta)\n"
     printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}9${N}) Stop / Remove Tunnel\n"
     printf "  ${D}0) Exit${N}\n"
@@ -1449,6 +1449,7 @@ menu() {
           *) edit_active_tunnel ;;
         esac ;;
       7) update_self ;;
+      10) web_ui_menu ;;
       8) route_bench ;;
       9)
         local r
@@ -1464,6 +1465,14 @@ menu() {
       *)     warn "Invalid choice." ;;
     esac
   done
+}
+
+# ---------- Web UI (Beta) ----------
+web_ui_menu() {
+  ttl "Web UI (Beta)"
+  printf "  ${Y}Web UI is not implemented in this beta version.${N}\n"
+  printf "  ${D}Placeholder for future UI.${N}\n"
+  hr
 }
 
 # ---------- Entry point ----------
