@@ -25,7 +25,7 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.0-beta.4
+VER=1.2.0-beta.5
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -34,9 +34,9 @@ VER_SGO=v0.7.2
 # Beta build: tracks jooony-beta.sh on GitHub main.
 UPDATE_URL="http://sb.jooony.ir/jooony-beta.sh"
 UPDATE_URLS=(
-  "$UPDATE_URL"
-  "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh"
   "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh"
+  "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh"
+  "http://sb.jooony.ir/jooony-beta.sh"
 )
 
 # Binary mirror chain: SB_MIRROR -> sb.jooony.ir/bin -> GitHub -> ghfast/gh-proxy.
@@ -1244,9 +1244,9 @@ update_self() {
 _update_stable() {
   local tmp=$DIR/.sb-tunnel.new url ok_dl=0
   for url in \
-    "http://sb.jooony.ir/sb-tunnel.sh" \
+    "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh" \
     "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh" \
-    "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh"; do
+    "http://sb.jooony.ir/sb-tunnel.sh"; do
     printf "  ${D}downloading %s${N}\n" "$url"
     if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
       [ "$(stat -c%s "$tmp")" -gt 5000 ] && ok_dl=1 && break
@@ -1283,7 +1283,7 @@ _update_beta() {
 # confirmation, keeps a .bak, tests it, swaps in, and restarts the service.
 # Rolls back to .bak on any failure.
 update_cores() {
-  ttl "Update Cores  ${D}(sing-box / BackPack / SNI-Spoofing-Go)${N}"
+  ttl "Update Cores  ${D}(sing-box / BackPack)${N}"
   local arch; arch=$(arch_tag)
 
   # Helper: fetch latest release tag via /releases/latest redirect (works in Iran, no API)
@@ -1298,16 +1298,13 @@ update_cores() {
     printf '%s' "$tag"
   }
 
-  local sb_now bp_now sgo_now sb_latest bp_latest sgo_latest
+  local sb_now bp_now sb_latest bp_latest
   sb_now=$( "$BIN/sing-box" version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
   bp_now=$( "$BIN/backpack" -v 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
-  sgo_now=$( "$BIN/sni-spoofing" --version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
-  [ -z "$sgo_now" ] && sgo_now=$( "$BIN/sni-spoofing" -v 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
 
   printf "  ${D}Fetching latest release tags from GitHub ...${N}\n"
   sb_latest=$(_gh_latest "SagerNet/sing-box")
   bp_latest=$(_gh_latest "AminMGMT/BackPack")
-  sgo_latest=$(_gh_latest "aleskxyz/SNI-Spoofing-Go")
 
   printf "\n"
   {
@@ -1316,12 +1313,9 @@ update_cores() {
       "$([ -n "$sb_latest" ] && [ "${sb_now#v}" != "${sb_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
     printf "BackPack           : %-10s -> %-10s %s\n" "${bp_now#v}" "${bp_latest#v}" \
       "$([ -n "$bp_latest" ] && [ "${bp_now#v}" != "${bp_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-    printf "SNI-Spoofing-Go    : %-10s -> %-10s %s\n" "${sgo_now#v}" "${sgo_latest#v}" \
-      "$([ -n "$sgo_latest" ] && [ "${sgo_now#v}" != "${sgo_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
   } | box 70
   if { [ -z "$sb_latest" ] || [ "${sb_now#v}" = "${sb_latest#v}" ]; } && \
-     { [ -z "$bp_latest" ] || [ "${bp_now#v}" = "${bp_latest#v}" ]; } && \
-     { [ -z "$sgo_latest" ] || [ "${sgo_now#v}" = "${sgo_latest#v}" ]; }; then
+     { [ -z "$bp_latest" ] || [ "${bp_now#v}" = "${bp_latest#v}" ]; }; then
     ok "All cores are up to date."
     return 0
   fi
@@ -1340,11 +1334,6 @@ update_cores() {
   # --- BackPack ---
   if [ -n "$bp_latest" ] && [ "${bp_now#v}" != "${bp_latest#v}" ]; then
     _update_one_core "backpack" "AminMGMT/BackPack" "$bp_latest" "$arch"
-  fi
-
-  # --- SNI-Spoofing-Go ---
-  if [ -n "$sgo_latest" ] && [ "${sgo_now#v}" != "${sgo_latest#v}" ]; then
-    _update_one_core "sni-spoofing" "aleskxyz/SNI-Spoofing-Go" "$sgo_latest" "$arch"
   fi
 
   # Restart active service so new binaries take effect
@@ -1433,6 +1422,7 @@ menu() {
     printf "  ${G}5${N}) Status & Live Test\n"
     printf "  ${G}6${N}) Edit / Switch Active Tunnel  ${D}(Ports / SNI / Fast Swap / Restart)${N}\n"
     printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
+    printf "  ${G}w${N}) Web UI (Beta)\n"
     printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}9${N}) Stop / Remove Tunnel\n"
     printf "  ${D}0) Exit${N}\n"
