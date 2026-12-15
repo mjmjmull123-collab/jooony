@@ -25,7 +25,7 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.0-beta.3
+VER=1.2.0-beta.4
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -1284,7 +1284,7 @@ _update_beta() {
 # Rolls back to .bak on any failure.
 update_cores() {
   ttl "Update Cores  ${D}(sing-box / BackPack / SNI-Spoofing-Go)${N}"
-  local a; a=$(arch_tag)
+  local arch; arch=$(arch_tag)
 
   # Helper: fetch latest release tag via /releases/latest redirect (works in Iran, no API)
   _gh_latest() {
@@ -1312,38 +1312,39 @@ update_cores() {
   printf "\n"
   {
     printf "CORE UPDATE CHECK\n"
-    printf "sing-box           : %-10s -> %-10s %s\n" "${sb_now:-?}" "${sb_latest:-?}" \
-      "$([ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-    printf "BackPack           : %-10s -> %-10s %s\n" "${bp_now:-?}" "${bp_latest:-?}" \
-      "$([ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-    printf "SNI-Spoofing-Go    : %-10s -> %-10s %s\n" "${sgo_now:-?}" "${sgo_latest:-?}" \
-      "$([ -n "$sgo_latest" ] && [ "$sgo_now" != "$sgo_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-  } | box
-  [ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] || \
-  [ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ] || \
-  [ -n "$sgo_latest" ] && [ "$sgo_now" != "$sgo_latest" ] || {
+    printf "sing-box           : %-10s -> %-10s %s\n" "${sb_now#v}" "${sb_latest#v}" \
+      "$([ -n "$sb_latest" ] && [ "${sb_now#v}" != "${sb_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+    printf "BackPack           : %-10s -> %-10s %s\n" "${bp_now#v}" "${bp_latest#v}" \
+      "$([ -n "$bp_latest" ] && [ "${bp_now#v}" != "${bp_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+    printf "SNI-Spoofing-Go    : %-10s -> %-10s %s\n" "${sgo_now#v}" "${sgo_latest#v}" \
+      "$([ -n "$sgo_latest" ] && [ "${sgo_now#v}" != "${sgo_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+  } | box 70
+  if { [ -z "$sb_latest" ] || [ "${sb_now#v}" = "${sb_latest#v}" ]; } && \
+     { [ -z "$bp_latest" ] || [ "${bp_now#v}" = "${bp_latest#v}" ]; } && \
+     { [ -z "$sgo_latest" ] || [ "${sgo_now#v}" = "${sgo_latest#v}" ]; }; then
     ok "All cores are up to date."
     return 0
-  }
-  ask a "Proceed with update? (y/N)" "n"
-  case $a in
+  fi
+  local ans
+  ask ans "Proceed with update? (y/N)" "n"
+  case $ans in
     [yY]*) ;;
     *) ok "Skipped. No changes made."; return 0 ;;
   esac
 
   # --- sing-box ---
-  if [ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ]; then
-    _update_one_core "sing-box" "SagerNet/sing-box" "$sb_latest" "$a"
+  if [ -n "$sb_latest" ] && [ "${sb_now#v}" != "${sb_latest#v}" ]; then
+    _update_one_core "sing-box" "SagerNet/sing-box" "$sb_latest" "$arch"
   fi
 
   # --- BackPack ---
-  if [ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ]; then
-    _update_one_core "backpack" "AminMGMT/BackPack" "$bp_latest" "$a"
+  if [ -n "$bp_latest" ] && [ "${bp_now#v}" != "${bp_latest#v}" ]; then
+    _update_one_core "backpack" "AminMGMT/BackPack" "$bp_latest" "$arch"
   fi
 
   # --- SNI-Spoofing-Go ---
-  if [ -n "$sgo_latest" ] && [ "$sgo_now" != "$sgo_latest" ]; then
-    _update_one_core "sni-spoofing" "aleskxyz/SNI-Spoofing-Go" "$sgo_latest" "$a"
+  if [ -n "$sgo_latest" ] && [ "${sgo_now#v}" != "${sgo_latest#v}" ]; then
+    _update_one_core "sni-spoofing" "aleskxyz/SNI-Spoofing-Go" "$sgo_latest" "$arch"
   fi
 
   # Restart active service so new binaries take effect
@@ -1373,8 +1374,8 @@ _update_one_core() {
   if ! fetch "$asset" "$kind" \
       "https://github.com/${repo}/releases/download/${new_tag}/${asset}" \
       "$dest" "$inner"; then
-    [ -f "${dest}.bak" ] && { cp -f "${dest}.bak" "$dest"; ok "%s rollback to previous version." "$name"; }
-    warn "%s update failed; previous binary kept." "$name"
+    [ -f "${dest}.bak" ] && { cp -f "${dest}.bak" "$dest"; ok "$name rollback to previous version."; }
+    warn "$name update failed; previous binary kept."
     return 1
   fi
   # Test the new binary
