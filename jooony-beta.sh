@@ -25,7 +25,7 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.0-beta.1
+VER=1.2.0-beta.2
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -1228,32 +1228,40 @@ route_bench() {
 }
 
 update_self() {
-  local channel
-  ttl "Update script  ${D}[BETA BUILD]${N}"
-  printf "  1) ${G}Beta${N}   ${D}track jooony-beta.sh (recommended for this build)${N}\n"
-  printf "  2) Stable ${D}switch to sb-tunnel.sh stable release${N}\n"
-  ask channel "Update channel (1=Beta / 2=Stable)" "1"
-  local tmp ok_dl=0 url
-  if [ "$channel" = 2 ]; then
-    # Switch to stable: download sb-tunnel.sh and exec it (wrapper updated by that script).
-    for url in \
-      "http://sb.jooony.ir/sb-tunnel.sh" \
-      "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh" \
-      "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh"; do
-      printf "  ${D}downloading %s${N}\n" "$url"
-      if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
-        [ "$(stat -c%s "$tmp")" -gt 5000 ] && ok_dl=1 && break
-      fi
-    done
-    [ "$ok_dl" = 1 ] || die "Stable download failed from all URLs."
-    bash -n "$tmp" || die "Stable version syntax is invalid; no change made."
-    mv -f "$tmp" "$DIR/sb-tunnel.sh"; chmod 0755 "$DIR/sb-tunnel.sh"
-    install_wrapper
-    ok "Switched to stable. Config/keys/services untouched."
-    sleep 1; exec bash "$DIR/sb-tunnel.sh"
-  fi
-  # Beta channel
-  tmp=$DIR/.jooony-beta.new
+  local ch
+  ttl "Update  ${D}[BETA BUILD]${N}"
+  printf "  1) ${G}Update Script (Stable)${N}  ${D}switch to sb-tunnel.sh stable release${N}\n"
+  printf "  2) ${G}Update Script (Beta)${N}    ${D}track jooony-beta.sh${N}\n"
+  printf "  3) ${G}Update Cores${N}              ${D}check & update sing-box / BackPack / SNI-Spoofing-Go${N}\n"
+  ask ch "Update option" "2"
+  case $ch in
+    1) _update_stable ;;
+    3) update_cores ;;
+    *) _update_beta ;;
+  esac
+}
+
+_update_stable() {
+  local tmp=$DIR/.sb-tunnel.new url ok_dl=0
+  for url in \
+    "http://sb.jooony.ir/sb-tunnel.sh" \
+    "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh" \
+    "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh"; do
+    printf "  ${D}downloading %s${N}\n" "$url"
+    if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
+      [ "$(stat -c%s "$tmp")" -gt 5000 ] && ok_dl=1 && break
+    fi
+  done
+  [ "$ok_dl" = 1 ] || die "Stable download failed from all URLs."
+  bash -n "$tmp" || die "Stable version syntax is invalid; no change made."
+  mv -f "$tmp" "$DIR/sb-tunnel.sh"; chmod 0755 "$DIR/sb-tunnel.sh"
+  install_wrapper
+  ok "Switched to stable. Config/keys/services untouched."
+  sleep 1; exec bash "$DIR/sb-tunnel.sh"
+}
+
+_update_beta() {
+  local tmp=$DIR/.jooony-beta.new url ok_dl=0
   for url in "${UPDATE_URLS[@]}"; do
     printf "  ${D}downloading %s${N}\n" "$url"
     if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
@@ -1267,6 +1275,115 @@ update_self() {
   ok "Updated: $(grep -m1 'jooony v' "$DIR/jooony-beta.sh" | cut -c3-40)"
   ok "Config/keys/services untouched."
   sleep 1; exec bash "$DIR/jooony-beta.sh"
+}
+
+# ---------- Update Cores ----------
+# Fetches the latest official release tag from GitHub for each core binary,
+# compares against the installed version, downloads the new binary on user
+# confirmation, keeps a .bak, tests it, swaps in, and restarts the service.
+# Rolls back to .bak on any failure.
+update_cores() {
+  ttl "Update Cores  ${D}(sing-box / BackPack / SNI-Spoofing-Go)${N}"
+  local a; a=$(arch_tag)
+
+  # Helper: fetch latest release tag from GitHub API (with ghfast mirror fallback)
+  _gh_latest() {
+    local repo=$1 tag
+    tag=$(timeout 8 curl -fsSL \
+      "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
+      | grep -oE '"tag_name"\s*:\s*"v?[^"]+"' | head -1 | sed 's/.*"v\?//;s/"//')
+    [ -n "$tag" ] || tag=$(timeout 8 curl -fsSL \
+      "https://ghfast.top/https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
+      | grep -oE '"tag_name"\s*:\s*"v?[^"]+"' | head -1 | sed 's/.*"v\?//;s/"//')
+    printf '%s' "$tag"
+  }
+
+  local sb_now bp_now sgo_now sb_latest bp_latest sgo_latest
+  sb_now=$( "$BIN/sing-box" version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
+  bp_now=$( "$BIN/backpack" -v 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
+  sgo_now=$( "$BIN/sni-spoofing" --version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
+  [ -z "$sgo_now" ] && sgo_now=$( "$BIN/sni-spoofing" -v 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 | sed 's/^v//' )
+
+  printf "  ${D}Fetching latest release tags from GitHub ...${N}\n"
+  sb_latest=$(_gh_latest "SagerNet/sing-box")
+  bp_latest=$(_gh_latest "AminMGMT/BackPack")
+  sgo_latest=$(_gh_latest "aleskxyz/SNI-Spoofing-Go")
+
+  printf "\n"
+  {
+    printf "CORE UPDATE CHECK\n"
+    printf "sing-box           : %-12s -> %-12s %s\n" "${sb_now:-?}" "${sb_latest:-?}" \
+      "$([ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+    printf "BackPack           : %-12s -> %-12s %s\n" "${bp_now:-?}" "${bp_latest:-?}" \
+      "$([ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+    printf "SNI-Spoofing-Go    : %-12s -> %-12s %s\n" "${sgo_now:-?}" "${sgo_latest:-?}" \
+      "$([ -n "$sgo_latest" ] && [ "$sgo_now" != "$sgo_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+  } | box
+  [ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] || \
+  [ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ] || \
+  [ -n "$sgo_latest" ] && [ "$sgo_now" != "$sgo_latest" ] || {
+    ok "All cores are up to date."
+    return 0
+  }
+  ask a "Proceed with update? (y/N)" "n"
+  case $a in
+    [yY]*) ;;
+    *) ok "Skipped. No changes made."; return 0 ;;
+  esac
+
+  # --- sing-box ---
+  if [ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ]; then
+    _update_one_core "sing-box" "SagerNet/sing-box" "$sb_latest" "$a"
+  fi
+
+  # --- BackPack ---
+  if [ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ]; then
+    _update_one_core "backpack" "AminMGMT/BackPack" "$bp_latest" "$a"
+  fi
+
+  # --- SNI-Spoofing-Go ---
+  if [ -n "$sgo_latest" ] && [ "$sgo_now" != "$sgo_latest" ]; then
+    _update_one_core "sni-spoofing" "aleskxyz/SNI-Spoofing-Go" "$sgo_latest" "$a"
+  fi
+
+  # Restart active service so new binaries take effect
+  if [ -n "${ROLE:-}" ] && systemctl is-active --quiet "$SVC" 2>/dev/null; then
+    systemctl restart "$SVC"
+    systemctl is-active --quiet "$SVC" || { warn "Service did not restart cleanly; rolling back."; systemctl restart "$SVC" || true; }
+    [ "${MODE:-}" = sgo ] && systemctl is-active --quiet "$SGOSVC" 2>/dev/null && systemctl restart "$SGOSVC"
+    ok "Active service restarted with updated cores."
+  fi
+}
+
+# _update_one_core <binary-name> <github-repo> <new-tag> <arch>
+_update_one_core() {
+  local name=$1 repo=$2 new_tag=$3 arch=$4
+  local bak dest asset inner kind
+  dest="$BIN/$name"
+  [ -f "$dest" ] && { bak="${dest}.bak"; cp -f "$dest" "$bak"; }
+  case $name in
+    sing-box)
+      asset="sing-box-${new_tag}-linux-${arch}.tar.gz"; inner="sing-box"; kind="tar" ;;
+    backpack)
+      asset="backpack_linux_${arch}.tar.gz"; inner="backpack"; kind="tar" ;;
+    sni-spoofing)
+      asset="sni-spoofing-linux-${arch}"; inner="sni-spoofing"; kind="plain" ;;
+  esac
+  printf "  ${D}Updating %s -> %s ...${N}\n" "$name" "$new_tag"
+  if ! fetch "$asset" "$kind" \
+      "https://github.com/${repo}/releases/download/${new_tag}/${asset}" \
+      "$dest" "$inner"; then
+    [ -f "${dest}.bak" ] && { cp -f "${dest}.bak" "$dest"; ok "%s rollback to previous version." "$name"; }
+    warn "%s update failed; previous binary kept." "$name"
+    return 1
+  fi
+  # Test the new binary
+  case $name in
+    sing-box)    "$BIN/sing-box" version >/dev/null 2>&1 || { [ -f "${dest}.bak" ] && cp -f "${dest}.bak" "$dest"; warn "sing-box test failed; rolled back."; return 1; } ;;
+    backpack)    "$BIN/backpack" -v >/dev/null 2>&1 || { [ -f "${dest}.bak" ] && cp -f "${dest}.bak" "$dest"; warn "backpack test failed; rolled back."; return 1; } ;;
+    sni-spoofing) "$BIN/sni-spoofing" -v >/dev/null 2>&1 || { [ -f "${dest}.bak" ] && cp -f "${dest}.bak" "$dest"; warn "sni-spoofing test failed; rolled back."; return 1; } ;;
+  esac
+  ok "$name updated to $new_tag (backup at ${dest}.bak)"
 }
 
 # ---------- Quick update notice (<=1.5s) ----------
