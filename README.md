@@ -1,22 +1,25 @@
-# sb-tunnel
+# jooony
 
 A lightweight, isolated, zero-bloat CLI tunnel manager for **Iran ⇄ Foreign** servers powered by **sing-box**, **SNI-Spoofing-Go**, and **BackPack**.
 
 اسکریپت سبک، ایزوله و بدون وابستگی برای راه‌اندازی سریع تانل‌های مستقیم و معکوس بین سرور **ایران و خارج** (بدون تداخل با پنل‌های `3x-ui` یا مرزبان).
 
+**Current beta build: `v1.2.0-beta.1`** — test before switching from stable.
+
 ## Quick Install
 
-**Primary (via domain):**
+**Primary (via jooony domain — beta):**
 
-    bash <(curl -fsSL http://sb.jooony.ir/sb-tunnel.sh)
+    bash <(curl -fsSL http://sb.jooony.ir/jooony-beta.sh)
 
-**GitHub (with Iran mirror fallback):**
+**Backup (GitHub, with Iran mirror fallback — for outages on sb.jooony.ir):**
 
-    mkdir -p /opt/sb-tunnel && (curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh -o /opt/sb-tunnel/sb-tunnel.sh || curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh -o /opt/sb-tunnel/sb-tunnel.sh) && chmod +x /opt/sb-tunnel/sb-tunnel.sh && /opt/sb-tunnel/sb-tunnel.sh
+    mkdir -p /opt/sb-tunnel && (curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh -o /opt/sb-tunnel/jooony-beta.sh || curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh -o /opt/sb-tunnel/jooony-beta.sh) && chmod +x /opt/sb-tunnel/jooony-beta.sh && /opt/sb-tunnel/jooony-beta.sh
 
 Run menu anytime:
 
-    sb-tunnel
+    jooony          # new command
+    sb-tunnel       # legacy alias (still works)
 
 ## Features
 
