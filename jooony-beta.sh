@@ -25,7 +25,7 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.0-beta.2
+VER=1.2.0-beta.3
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -44,7 +44,7 @@ MIRROR_FALLBACK="https://raw.githubusercontent.com"
 MIRROR_URL=http://sb.jooony.ir/bin
 MIRRORS=("https://ghfast.top/" "https://gh-proxy.com/")
 
-R='\033[1;31m'; G='\033[1;32m'; Y='\033[1;33m'; B='\033[1;36m'; M='\033[1;35m'; D='\033[0;90m'; N='\033[0m'
+R=$'\033[1;31m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; B=$'\033[1;36m'; M=$'\033[1;35m'; D=$'\033[0;90m'; N=$'\033[0m'
 ok()   { printf "${G}  [ OK ]${N} %s\n" "$*"; }
 warn() { printf "${Y}  [ !! ]${N} %s\n" "$*"; }
 die()  { printf "${R}  [ XX ]${N} %s\n" "$*" >&2; exit 1; }
@@ -1231,9 +1231,9 @@ update_self() {
   local ch
   ttl "Update  ${D}[BETA BUILD]${N}"
   printf "  1) ${G}Update Script (Stable)${N}  ${D}switch to sb-tunnel.sh stable release${N}\n"
-  printf "  2) ${G}Update Script (Beta)${N}    ${D}track jooony-beta.sh${N}\n"
-  printf "  3) ${G}Update Cores${N}              ${D}check & update sing-box / BackPack / SNI-Spoofing-Go${N}\n"
-  ask ch "Update option" "2"
+  printf "  2) ${G}Update Script (Beta)${N}      ${D}(Beta - testing only) track jooony-beta.sh${N}\n"
+  printf "  3) ${G}Update Cores${N}                ${D}check & update sing-box / BackPack / SNI-Spoofing-Go${N}\n"
+  ask ch "Update option" "1"
   case $ch in
     1) _update_stable ;;
     3) update_cores ;;
@@ -1286,15 +1286,15 @@ update_cores() {
   ttl "Update Cores  ${D}(sing-box / BackPack / SNI-Spoofing-Go)${N}"
   local a; a=$(arch_tag)
 
-  # Helper: fetch latest release tag from GitHub API (with ghfast mirror fallback)
+  # Helper: fetch latest release tag via /releases/latest redirect (works in Iran, no API)
   _gh_latest() {
     local repo=$1 tag
-    tag=$(timeout 8 curl -fsSL \
-      "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
-      | grep -oE '"tag_name"\s*:\s*"v?[^"]+"' | head -1 | sed 's/.*"v\?//;s/"//')
-    [ -n "$tag" ] || tag=$(timeout 8 curl -fsSL \
-      "https://ghfast.top/https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
-      | grep -oE '"tag_name"\s*:\s*"v?[^"]+"' | head -1 | sed 's/.*"v\?//;s/"//')
+    tag=$(timeout 8 curl -fsSLI -o /dev/null -w '%{url_effective}' \
+      "https://github.com/${repo}/releases/latest" 2>/dev/null \
+      | sed 's|.*/releases/tag/||')
+    [ -n "$tag" ] || tag=$(timeout 8 curl -fsSLI -o /dev/null -w '%{url_effective}' \
+      "https://ghfast.top/https://github.com/${repo}/releases/latest" 2>/dev/null \
+      | sed 's|.*/releases/tag/||')
     printf '%s' "$tag"
   }
 
@@ -1312,11 +1312,11 @@ update_cores() {
   printf "\n"
   {
     printf "CORE UPDATE CHECK\n"
-    printf "sing-box           : %-12s -> %-12s %s\n" "${sb_now:-?}" "${sb_latest:-?}" \
+    printf "sing-box           : %-10s -> %-10s %s\n" "${sb_now:-?}" "${sb_latest:-?}" \
       "$([ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-    printf "BackPack           : %-12s -> %-12s %s\n" "${bp_now:-?}" "${bp_latest:-?}" \
+    printf "BackPack           : %-10s -> %-10s %s\n" "${bp_now:-?}" "${bp_latest:-?}" \
       "$([ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-    printf "SNI-Spoofing-Go    : %-12s -> %-12s %s\n" "${sgo_now:-?}" "${sgo_latest:-?}" \
+    printf "SNI-Spoofing-Go    : %-10s -> %-10s %s\n" "${sgo_now:-?}" "${sgo_latest:-?}" \
       "$([ -n "$sgo_latest" ] && [ "$sgo_now" != "$sgo_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
   } | box
   [ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] || \
@@ -1387,17 +1387,17 @@ _update_one_core() {
 }
 
 # ---------- Quick update notice (<=1.5s) ----------
+# Only suggests Stable release; Beta updates are done explicitly via option 2 in menu 7.
 check_update_notice() {
-  # Fast non-blocking check: does a newer beta exist on GitHub main?
+  # Fast non-blocking check: does a newer stable release exist on sb.jooony.ir?
   local remote latest
   remote=$(timeout 1.5 curl -fsSL \
-    "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh" 2>/dev/null \
-    | grep -m1 '^# jooony v' | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+[-.]?[0-9]*' | head -1) || return 0
+    "http://sb.jooony.ir/sb-tunnel.sh" 2>/dev/null \
+    | grep -m1 '^# jooony v\|^# sb-tunnel v\|^# v' | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1) || return 0
   [ -n "$remote" ] || return 0
   latest=$(printf '%s' "$remote" | sed 's/^v//')
-  # Simple compare: show notice if remote version differs and looks newer
-  [ "$latest" != "$VER" ] && \
-    printf "  ${Y}Update available: v%s  (press 7 to update)${N}\n" "$latest"
+  [ -n "$latest" ] && [ "$latest" != "$VER" ] && \
+    printf "  ${Y}Stable update available: v%s  (press 7 -> 1 to switch to stable)${N}\n" "$latest"
   return 0
 }
 
