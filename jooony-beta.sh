@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jooony v1.2.0-beta.1 - Powered by sing-box / SNI-Spoofing-Go / BackPack
+# jooony v1.2.1-beta.1 - Powered by sing-box / BackPack
 # Portable, isolated, English-only. GPL-3.0. BETA BUILD.
 
 set -uo pipefail
@@ -20,22 +20,25 @@ SGOUNIT=/etc/systemd/system/sb-tunnel-sgo.service
 BPUUNIT=/etc/systemd/system/sb-tunnel-udp.service
 WDUNIT=/etc/systemd/system/sb-tunnel-watchdog.service
 WDTIMER=/etc/systemd/system/sb-tunnel-watchdog.timer
+HEALUNIT=/etc/systemd/system/sb-tunnel-heal.service
+HEALTIMER=/etc/systemd/system/sb-tunnel-heal.timer
+HEALSCRIPT=$DIR/heal-check.sh
 WRAP=/usr/local/bin/jooony
 SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=2.0.0-beta.1
+VER=1.2.1-beta.1
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
 
-# Update download priority: sb.jooony.ir -> GitHub raw -> ghfast.top mirror.
-# Beta build: tracks jooony-beta.sh on GitHub main.
-UPDATE_URL="http://sb.jooony.ir/jooony-beta.sh"
+# Update download priority: GitHub raw -> ghfast.top mirror -> sb.jooony.ir mirror.
+# Stable build: tracks jooony.sh on GitHub main.
+UPDATE_URL="https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
 UPDATE_URLS=(
-  "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh"
-  "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh"
+  "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
+  "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
   "http://sb.jooony.ir/jooony-beta.sh"
 )
 
@@ -77,7 +80,7 @@ save_state() {
   local k
   {
     for k in ROLE MODE IP PEER PORT UUID PRIV PUB SID SNI SNI_LIST HYPASS OBFS \
-             BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST; do
+             BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST HEAL_ON; do
       printf '%s="%s"\n' "$k" "${!k:-}"
     done
   } > "$STATE"
@@ -103,7 +106,7 @@ header() {
   load_state
   printf "\n${M}==================================================\n"
   printf "  jooony  v${VER}  ${D}(beta)${N}\n"
-  printf "  ${D}Powered by sing-box / SNI-Spoofing-Go / BackPack${N}\n"
+  printf "  ${D}Powered by sing-box / BackPack${N}\n"
   printf "==================================================${N}\n"
   if [ -n "${ROLE:-}" ]; then
     local role extra
@@ -483,14 +486,14 @@ install_wrapper() {
 
 # ---------- Self-install (fix bash <(curl ...) run) ----------
 # When the script is launched via process substitution (/dev/fd/63 etc.),
-# $0 is not a regular file. Re-pin a full copy at $DIR/sb-tunnel.sh so the
-# `sb-tunnel` wrapper always has a real file to exec.
+# $0 is not a regular file. Re-pin a full copy at $DIR/jooony-beta.sh so the
+# `jooony` wrapper always has a real file to exec.
 ensure_full_script() {
   case ${1:-} in
     /opt/sb-tunnel/jooony-beta.sh) ;;
     /dev/fd/*|/dev/fd/63|/dev/fd/64)
       if [ -s "$DIR/jooony-beta.sh" ]; then return 0; fi
-      local tmp=$DIR/.jooony.self url got=0
+      local tmp=$DIR/.jooony-beta.self url got=0
       for url in "${UPDATE_URLS[@]}"; do
         if curl -fsSL --max-time 60 "$url" -o "$tmp" 2>/dev/null; then
           [ "$(stat -c%s "$tmp" 2>/dev/null || echo 0)" -gt 5000 ] && got=1 && break
@@ -516,10 +519,150 @@ ensure_full_script() {
   esac
 }
 
-# ---------- Edit Active Tunnel (menu 10) ----------
+# ---------- Auto-Heal Watchdog ----------
+# Runs every 60s via systemd timer. If tunnel service + peer/port check
+# fails 2 consecutive times, restarts the tunnel service and logs to heal.log.
+install_heal_if_on() {
+  load_state
+  [ "${HEAL_ON:-}" = true ] || return 0
+  install_heal
+}
+
+install_heal() {
+  # Write the heal-check script (self-contained, reads state.conf directly)
+  cat > "$HEALSCRIPT" <<'EOFHEAL'
+#!/usr/bin/env bash
+# jooony Auto-Heal check
+set -uo pipefail
+DIR=/opt/sb-tunnel
+HEALLOG=$DIR/heal.log
+FAILFILE=$DIR/.heal_fail_count
+FAILS=2
+
+load_state() { [ -f "$DIR/state.conf" ] && . "$DIR/state.conf"; }
+
+check() {
+  local rc=0
+  load_state
+  [ -n "${ROLE:-}" ] || return 0   # nothing installed, skip
+  case "${MODE:-}" in
+    backpack|sgo|reality|hy2) ;;
+    *) return 0 ;;
+  esac
+  # Check main service
+  case "${MODE:-}" in
+    sgo)
+      systemctl is-active --quiet sb-tunnel-sgo || rc=1
+      ;;
+    *)
+      systemctl is-active --quiet sb-tunnel || rc=1
+      ;;
+  esac
+  # Check UDP companion if enabled
+  [ "${BP_UDP:-}" = true ] && { systemctl is-active --quiet sb-tunnel-udp || rc=1; }
+  # Check peer/port if Iran role
+  if [ "${ROLE:-}" = iran ] && [ -n "${PEER:-}" ] && [ -n "${PORT:-}" ]; then
+    timeout 6 bash -c ": <>/dev/tcp/$PEER/$PORT" 2>/dev/null || rc=1
+  fi
+  return $rc
+}
+
+if check; then
+  rm -f "$FAILFILE"
+  printf '%s healthy - service+port OK\n' "$(date -Is)" >> "$HEALLOG" 2>/dev/null || true
+else
+  cnt=$(cat "$FAILFILE" 2>/dev/null || echo 0)
+  cnt=$((cnt + 1))
+  printf '%s' "$cnt" > "$FAILFILE"
+  if [ "$cnt" -ge "$FAILS" ]; then
+    printf '%s FAIL x%s - restarting services\n' "$(date -Is)" "$cnt" >> "$HEALLOG"
+    load_state
+    case "${MODE:-}" in
+      sgo) systemctl restart sb-tunnel-sgo sb-tunnel 2>/dev/null || true ;;
+      backpack)
+        systemctl restart sb-tunnel 2>/dev/null || true
+        [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp 2>/dev/null || true
+        ;;
+      *) systemctl restart sb-tunnel 2>/dev/null || true ;;
+    esac
+    sleep 2
+    # Trim heal log to last 200 lines
+    tail -200 "$HEALLOG" > "$HEALLOG.tmp" 2>/dev/null && mv "$HEALLOG.tmp" "$HEALLOG" || true
+  else
+    printf '%s FAIL x%s (waiting for %s)\n' "$(date -Is)" "$cnt" "$FAILS" >> "$HEALLOG" 2>/dev/null || true
+  fi
+fi
+exit 0
+EOFHEAL
+  chmod 0755 "$HEALSCRIPT"
+
+  cat > "$HEALUNIT" <<EOF
+[Unit]
+Description=jooony Auto-Heal Watchdog Check
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$HEALSCRIPT
+EOF
+
+  cat > "$HEALTIMER" <<EOF
+[Unit]
+Description=jooony Auto-Heal Watchdog (every 60s)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+Unit=sb-tunnel-heal.service
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable --now sb-tunnel-heal.timer >/dev/null 2>&1
+  ok "Auto-Heal watchdog installed (sb-tunnel-heal.timer, every 60s)."
+}
+
+enable_heal() {
+  load_state
+  [ "${HEAL_ON:-}" = true ] && { ok "Auto-Heal is already ON."; return 0; }
+  HEAL_ON=true
+  save_state
+  install_heal
+}
+
+disable_heal() {
+  load_state
+  [ "${HEAL_ON:-}" != true ] && { ok "Auto-Heal is already OFF."; return 0; }
+  HEAL_ON=
+  save_state
+  systemctl disable --now sb-tunnel-heal.timer 2>/dev/null || true
+  rm -f "$HEALUNIT" "$HEALTIMER" "$HEALSCRIPT" "$HEALLOG" "$DIR/.heal_fail_count"
+  systemctl daemon-reload 2>/dev/null || true
+  ok "Auto-Heal watchdog disabled and removed."
+}
+
+toggle_heal() {
+  load_state
+  [ -n "${ROLE:-}" ] || { warn "No tunnel installed; Auto-Heal needs a tunnel."; return 0; }
+  local cur
+  if [ "${HEAL_ON:-}" = true ]; then cur="ON"; else cur="OFF"; fi
+  local a
+  ask a "Auto-Heal is $cur. Enable? (y) / Disable? (n) / enter=keep" ""
+  case $a in
+    [yY]*) enable_heal ;;
+    [nN]*) disable_heal ;;
+    *) ok "Auto-Heal left as $cur." ;;
+  esac
+}
+
+# ---------- Edit Active Tunnel (menu 6) ----------
 # Edit the currently active tunnel without removing/re-creating it:
 #  - add / remove forwarded ports (Direct + BackPack)
 #  - change the SNI list (Reality / SNI-Spoofing-Go)
+#  - toggle Auto-Heal Watchdog
 #  - regenerate configs and restart the active service(s)
 edit_active_tunnel() {
   load_state
@@ -532,17 +675,15 @@ edit_active_tunnel() {
   ttl "Edit Active Tunnel  ${D}$(mode_name)${N}"
   printf "  1) Edit Forwarded Ports        ${D}(add / remove, Direct + BackPack)${N}\n"
   printf "  2) Edit SNI List               ${D}(Reality: SNI_LIST / SGO: SGO_LIST)${N}\n"
-  printf "  3) Regenerate + Restart        ${D}clean rebuild of config(s), service restart${N}\n"
+  printf "  3) Toggle Auto-Heal            ${D}(enable/disable heal watchdog)${N}\n"
+  printf "  4) Regenerate + Restart        ${D}clean rebuild of config(s), service restart${N}\n"
   ask m "Choice" "1"
   case $m in
-    1)
-      _eat_ports ;;
-    2)
-      _eat_sni ;;
-    3)
-      _eat_restart ;;
-    *)
-      warn "No choice made." ;;
+    1)  _eat_ports ;;
+    2)  _eat_sni ;;
+    3)  toggle_heal ;;
+    4)  _eat_restart ;;
+    *)  warn "No choice made." ;;
   esac
   load_state
   ok "Tunnel updated. Mode: $(mode_name)"
@@ -657,6 +798,7 @@ _eat_restart() {
       ;;
   esac
   [ "$ROLE" = iran ] && install_watchdog
+  install_heal_if_on
   svc_up || return 1
   ok "Configs regenerated and services restarted."
 }
@@ -743,7 +885,7 @@ clear_bp_udp() {
 }
 
 install_watchdog() {
-  printf '#!/usr/bin/env bash\nexec bash %s/jooony-beta.sh --auto-sni\n' "$DIR" > "$DIR/watchdog.sh"
+  printf '#!/usr/bin/env bash\nexec bash %s/jooony.sh --auto-sni\n' "$DIR" > "$DIR/watchdog.sh"
   chmod 0755 "$DIR/watchdog.sh"
   cat > "$WDUNIT" <<EOF
 [Unit]
@@ -989,7 +1131,7 @@ bp_transport_menu() {
 }
 
 install_iran() {
-  local m code t
+  local m code t heal_yn
   ttl "Install Iran (Entry) server"
 
   if [ -z "${MODE:-}" ]; then
@@ -1069,6 +1211,12 @@ install_iran() {
   ask_ports ""
   ROLE=iran; install -d -m 0700 "$DIR"
   apply_low_latency_tuning
+  # Ask about Auto-Heal during install
+  ask heal_yn "Enable Auto-Heal Watchdog? (y/N)" "n"
+  case "$heal_yn" in
+    [yY]*) HEAL_ON=true; save_state; install_heal ;;
+    *) HEAL_ON= ;;
+  esac
   save_state; gen_iran_config
   "$BIN/sing-box" check -c "$CONF" || die "Config is invalid."
   write_unit
@@ -1084,6 +1232,7 @@ install_iran() {
     [ "$MODE" = sgo ] && printf "Helper    : 127.0.0.1:%s\n" "$SGO_PORT"
     [ "$MODE" = sgo ] && printf "FakeSNI   : %s (fragment %s)\n" "$FAKE_SNI" "$FRAGMENT"
     [ "$MODE" = reality ] && printf "Auto-SNI  : every 10 min on %s\n" "$SNI_LIST"
+    printf "Auto-Heal : %s\n" "$([ "${HEAL_ON:-}" = true ] && echo "ON (60s timer)" || echo "OFF")"
   } | box
 }
 
@@ -1143,7 +1292,45 @@ show_status() {
   [ "$MODE" = sgo ] && kv "Helper" "$(systemctl is-active "$SGOSVC" 2>/dev/null)"
   [ "$MODE" = backpack ] && kv "UDP" "$(systemctl is-active "$BPSVC" 2>/dev/null)"
   [ "$MODE" = reality ] && kv "watchdog" "$(systemctl is-active sb-tunnel-watchdog.timer 2>/dev/null)"
+  local heal_status
+  if [ "${HEAL_ON:-}" = true ]; then
+    if systemctl is-active --quiet sb-tunnel-heal.timer 2>/dev/null; then
+      heal_status="${G}ON${N} (timer active)"
+    else
+      heal_status="${Y}ON${N} (timer stopped)"
+    fi
+  else
+    heal_status="${R}OFF${N}"
+  fi
+  kv "Auto-Heal" "$heal_status"
   kv "Binaries" "$(ls "$BIN" 2>/dev/null | tr '\n' ' ')"
+  hr
+  ttl "Live stats"
+  # Service uptime
+  local svc_ts uptime_str
+  svc_ts=$(systemctl show "$SVC" --property=ActiveEnterTimestamp --value 2>/dev/null || echo "")
+  if [ -n "$svc_ts" ]; then
+    local t_now t_enter delta
+    t_now=$(date +%s)
+    t_enter=$(date -d "$svc_ts" +%s 2>/dev/null || echo 0)
+    if [ "$t_enter" -gt 0 ] 2>/dev/null; then
+      delta=$((t_now - t_enter))
+      uptime_str=$(printf "%dd %dh %dm" $((delta/86400)) $(((delta%86400)/3600)) $(((delta%3600)/60)))
+    else
+      uptime_str="unknown"
+    fi
+  else
+    uptime_str="inactive"
+  fi
+  # RAM (used/total MB)
+  local ram_line
+  ram_line=$(free -m 2>/dev/null | awk '/Mem:/{printf "%s/%s MB", $3, $2}')
+  # CPU load (1m avg)
+  local cpu_load
+  cpu_load=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo "?")
+  kv "Uptime" "$uptime_str"
+  kv "RAM" "${ram_line:-unknown}"
+  kv "CPU load (1m)" "$cpu_load"
   hr
   ttl "Live test"
   if [ "$ROLE" = iran ]; then
@@ -1177,10 +1364,12 @@ remove_all() {
   ask a "Type 'yes' to confirm:" ""
   [ "$a" = yes ] || { warn "Cancelled."; return 0; }
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service \
+           sb-tunnel-heal.timer sb-tunnel-heal.service; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
-  rm -f "$UNIT" "$SGOUNIT" "$WDUNIT" "$WDTIMER" "$WRAP" "$BPUUNIT"
+  rm -f "$UNIT" "$SGOUNIT" "$WDUNIT" "$WDTIMER" "$HEALUNIT" "$HEALTIMER" "$HEALSCRIPT" \
+        "$WRAP" "$BPUUNIT"
   systemctl daemon-reload
   systemctl reset-failed "$SVC" "$SGOSVC" "$BPSVC" >/dev/null 2>&1
   cd /; rm -rf "$DIR"
@@ -1191,10 +1380,59 @@ stop_tunnel() {
   ttl "Stop tunnel"
   warn "sb-tunnel services stop; configs are kept."
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   ok "Stopped. Restart via menu 5 (Status) or reinstall."
+}
+
+# ---------- Backup / Restore ----------
+do_backup() {
+  local ts file sz
+  ts=$(date +%Y%m%d-%H%M)
+  file="/root/jooony-backup-${ts}.tar.gz"
+  ttl "Backup"
+  warn "Creating: $file"
+  warn "Includes: configs, keys, state — excludes $BIN (binaries)."
+  local a
+  ask a "Proceed? (y/N)" "n"
+  case $a in
+    [yY]*) ;;
+    *) ok "Backup cancelled."; return 0 ;;
+  esac
+  [ -d "$DIR" ] || die "No tunnel data found at $DIR."
+  tar -czf "$file" \
+    --exclude="$BIN" \
+    -C / opt/sb-tunnel 2>/dev/null
+  sz=$(du -sh "$file" 2>/dev/null | awk '{print $1}')
+  ok "Backup saved: $file (${sz})"
+  printf "\n${B}Restore later: menu 10 -> 2${N}\n"
+}
+
+do_restore() {
+  ttl "Restore"
+  local file
+  ask file "Path to backup .tar.gz" ""
+  [ -n "$file" ] || die "No path given."
+  [ -f "$file" ] || die "File not found: $file"
+  local a
+  ask a "This will overwrite current /opt/sb-tunnel configs. Continue? (y/N)" "n"
+  case $a in
+    [yY]*) ;;
+    *) ok "Restore cancelled."; return 0 ;;
+  esac
+  # Stop active services before restoring
+  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
+    systemctl disable --now "$u" >/dev/null 2>&1
+  done
+  tar -xzf "$file" -C / 2>/dev/null || die "Extract failed."
+  chmod 0600 "$STATE" 2>/dev/null || true
+  # Restart service
+  systemctl daemon-reload
+  systemctl start "$SVC" 2>/dev/null || true
+  sleep 1
+  systemctl is-active --quiet "$SVC" && ok "Restored + sb-tunnel started." \
+    || warn "Restore done but sb-tunnel did not start. Check: journalctl -u sb-tunnel -n 20"
 }
 
 # ---------- Pre-Install Route Benchmark ----------
@@ -1205,11 +1443,47 @@ route_bench() {
   valid_host "$ip" || die "Invalid IP."
   ask port "Test port (443 | 8443)" "443"
   valid_port "$port" || port=443
-  local t1=no t2=no rec
-  p=$(ping -c 3 -W 2 "$ip" 2>/dev/null | awk -F'/' '/packet loss/ {print $5; exit}')
-  [ -n "$p" ] && p="${p}%" || p="unknown"
+
+  # Multi-sample latency / jitter / packet-loss check (3 pings, 2s timeout)
+  local loss="unknown" min_lat="" max_lat="" avg_lat="" jitter="" lat_samples=()
+  printf "  ${D}Running multi-sample ICMP check (3 pings, 2s timeout) ...${N}\n"
+  local raw_ping
+  raw_ping=$(ping -c 3 -W 2 "$ip" 2>/dev/null) || true
+  if [ -n "$raw_ping" ]; then
+    loss=$(echo "$raw_ping" | awk -F'/' '/packet loss/ {print $5; exit}')
+    [ -n "$loss" ] && loss="${loss}%" || loss="unknown"
+    read -ra lat_samples <<< "$(echo "$raw_ping" | grep -oE 'time=[0-9.]+ ?ms' | sed 's/time=//;s/ *ms//' | tr '\n' ' ')"
+    if [ ${#lat_samples[@]} -gt 0 ]; then
+      min_lat=$(printf '%s\n' "${lat_samples[@]}" | sort -n | head -1)
+      max_lat=$(printf '%s\n' "${lat_samples[@]}" | sort -n | tail -1)
+      local sum=0 s n=${#lat_samples[@]}
+      for s in "${lat_samples[@]}"; do sum=$(awk "BEGIN{printf \"%.1f\", $sum+$s}"); done
+      avg_lat=$(awk "BEGIN{printf \"%.1f\", $sum/$n}")
+      jitter=$(awk "BEGIN{printf \"%.1f\", ($max_lat-$min_lat)/2}")
+    fi
+  fi
+
+  # TCP connectivity check
+  local t1=no t2=no
   if timeout 6 bash -c ": <>/dev/tcp/$ip/$port" 2>/dev/null; then t1=ok; fi
   if [ "$t1" = ok ] && timeout 12 openssl s_client -connect "$ip:$port" -servername www.bing.com -tls1_3 </dev/null 2>/dev/null | grep -qE "CONNECTION ESTABLISHED|Cipher is"; then t2=ok; fi
+
+  # Transfer / connectivity check if tunnel is active
+  local transfer_msg="skipped (no tunnel active)"
+  load_state
+  if [ -n "${ROLE:-}" ] && systemctl is-active --quiet "$SVC" 2>/dev/null; then
+    transfer_msg="tunnel is active; check via menu 5 -> Live test"
+    if [ "${ROLE:-}" = iran ] && [ -n "${PEER:-}" ] && [ -n "${PORT:-}" ]; then
+      if probe_tcp "$PEER" "$PORT"; then
+        transfer_msg="tunnel active, peer port reachable"
+      else
+        transfer_msg="tunnel active, peer port UNREACHABLE"
+      fi
+    fi
+  fi
+
+  # Recommendation
+  local rec
   if [ "$t1" = ok ] && [ "$t2" = ok ]; then
     rec="1) VLESS + Reality + Auto-SNI  ${D}open TCP+TLS, 443 camouflage${N}"
   elif [ "$t1" = ok ]; then
@@ -1217,22 +1491,89 @@ route_bench() {
   else
     rec="4) BackPack Reverse  ${D}direct route blocked, Iran-first reverse${N}"
   fi
+
   {
     printf "ROUTE BENCHMARK  target %s:%s\n" "$ip" "$port"
-    printf "ICMP loss  : %s\n" "$p"
-    printf "TCP %s   : %s\n" "$port" "$t1"
-    printf "TLS %s   : %s\n" "$port" "$t2"
+    printf "ICMP loss      : %s\n" "$loss"
+    [ -n "$avg_lat" ] && printf "Latency        : min %s ms / avg %s ms / max %s ms\n" "$min_lat" "$avg_lat" "$max_lat"
+    [ -n "$jitter" ] && printf "Jitter         : ~%s ms\n" "$jitter"
+    printf "TCP %s    : %s\n" "$port" "$t1"
+    printf "TLS %s    : %s\n" "$port" "$t2"
+    printf "Transfer check : %s\n" "$transfer_msg"
     printf "RECOMMENDATION: %s\n" "$rec"
   } | box 74
   printf "  ${D}Note: 3) SNI-Spoof-Go suits TLS-open routes with DPI SNI filtering.${N}\n"
+  printf "  ${D}Network tuning option available below.${N}\n"
+
+  # Optional: apply full network tuning
+  local tun_opt
+  ask tun_opt "Apply TCP/UDP + BBR Network Tuning? (y/N)" "n"
+  case $tun_opt in
+    [yY]*) apply_full_network_tuning ;;
+  esac
+}
+
+# ---------- Full Network Tuning (TCP/UDP + BBR) ----------
+apply_full_network_tuning() {
+  local conf=/etc/sysctl.d/99-jooony.conf
+  ttl "TCP/UDP + BBR Network Tuning"
+  warn "Writes: $conf"
+
+  # Check BBR support
+  local bbr_ok=0
+  modprobe tcp_bbr 2>/dev/null && bbr_ok=1
+  [ -f /sys/module/tcp_bbr ] && bbr_ok=1
+
+  if [ "$bbr_ok" = 1 ]; then
+    ok "BBR supported and loaded."
+  else
+    warn "BBR not available on this kernel; skipping congestion control setting."
+  fi
+
+  cat > "$conf" <<EOF
+# jooony v$VER - TCP/UDP + BBR Network Tuning
+# Generated: $(date -Is)
+
+$( [ "$bbr_ok" = 1 ] && echo "net.ipv4.tcp_congestion_control = bbr" || echo "# net.ipv4.tcp_congestion_control = bbr  (not available)" )
+
+# Buffer sizes
+net.core.rmem_max = 31457280
+net.core.wmem_max = 31457280
+net.ipv4.tcp_rmem = 4096 87380 31457280
+net.ipv4.tcp_wmem = 4096 65536 31457280
+
+# UDP socket buffers (tunnel-friendly)
+net.core.netdev_max_backlog = 5000
+net.core.rmem_default = 262144
+net.core.wmem_default = 262144
+
+# TCP performance
+net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_slowstart_after_idle = 0
+net.ipv4.tcp_mtu_probing = 1
+net.ipv4.tcp_no_metrics_cache = 1
+net.ipv4.tcp_syncookies = 1
+net.ipv4.tcp_tw_reuse = 1
+
+# ICMP
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.icmp_ratelimit = 1000
+
+# Netfilter / connection tracking
+net.netfilter.nf_conntrack_max = 262144
+EOF
+
+  sysctl --system 2>/dev/null || true
+  ok "Network tuning written to $conf and applied via sysctl."
+  printf "  ${D}Settings persist across reboots.${N}\n"
 }
 
 update_self() {
   local ch
-  ttl "Update  ${D}[BETA BUILD]${N}"
-  printf "  1) ${G}Update Script (Stable)${N}  ${D}switch to sb-tunnel.sh stable release${N}\n"
+  ttl "Update  ${D}[STABLE BUILD]${N}"
+  printf "  1) ${G}Update Script (Stable)${N}  ${D}switch to jooony.sh stable release${N}\n"
   printf "  2) ${G}Update Script (Beta)${N}      ${D}(Beta - testing only) track jooony-beta.sh${N}\n"
-  printf "  3) ${G}Update Cores${N}                ${D}check & update sing-box / BackPack / SNI-Spoofing-Go${N}\n"
+  printf "  3) ${G}Update Cores${N}                ${D}check & update sing-box / BackPack${N}\n"
   ask ch "Update option" "1"
   case $ch in
     1) _update_stable ;;
@@ -1242,11 +1583,11 @@ update_self() {
 }
 
 _update_stable() {
-  local tmp=$DIR/.sb-tunnel.new url ok_dl=0
+  local tmp=$DIR/.jooony.new url ok_dl=0
   for url in \
-    "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh" \
-    "https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/sb-tunnel.sh" \
-    "http://sb.jooony.ir/sb-tunnel.sh"; do
+    "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh" \
+    "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh" \
+    "http://sb.jooony.ir/jooony-beta.sh"; do
     printf "  ${D}downloading %s${N}\n" "$url"
     if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
       [ "$(stat -c%s "$tmp")" -gt 5000 ] && ok_dl=1 && break
@@ -1254,15 +1595,17 @@ _update_stable() {
   done
   [ "$ok_dl" = 1 ] || die "Stable download failed from all URLs."
   bash -n "$tmp" || die "Stable version syntax is invalid; no change made."
-  mv -f "$tmp" "$DIR/sb-tunnel.sh"; chmod 0755 "$DIR/sb-tunnel.sh"
+  mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
   install_wrapper
   ok "Switched to stable. Config/keys/services untouched."
-  sleep 1; exec bash "$DIR/sb-tunnel.sh"
+  sleep 1; exec bash "$DIR/jooony.sh"
 }
 
 _update_beta() {
   local tmp=$DIR/.jooony-beta.new url ok_dl=0
-  for url in "${UPDATE_URLS[@]}"; do
+  for url in "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh" \
+             "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh" \
+             "http://sb.jooony.ir/jooony-beta.sh"; do
     printf "  ${D}downloading %s${N}\n" "$url"
     if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
       [ "$(stat -c%s "$tmp")" -gt 5000 ] && grep -q "jooony" "$tmp" && ok_dl=1 && break
@@ -1284,7 +1627,7 @@ _update_beta() {
 # Rolls back to .bak on any failure.
 update_cores() {
   ttl "Update Cores  ${D}(sing-box / BackPack)${N}"
-  local arch; arch=$(arch_tag)
+  local a; a=$(arch_tag)
 
   # Helper: fetch latest release tag via /releases/latest redirect (works in Iran, no API)
   _gh_latest() {
@@ -1309,38 +1652,36 @@ update_cores() {
   printf "\n"
   {
     printf "CORE UPDATE CHECK\n"
-    printf "sing-box           : %-10s -> %-10s %s\n" "${sb_now#v}" "${sb_latest#v}" \
-      "$([ -n "$sb_latest" ] && [ "${sb_now#v}" != "${sb_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-    printf "BackPack           : %-10s -> %-10s %s\n" "${bp_now#v}" "${bp_latest#v}" \
-      "$([ -n "$bp_latest" ] && [ "${bp_now#v}" != "${bp_latest#v}" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
-  } | box 70
-  if { [ -z "$sb_latest" ] || [ "${sb_now#v}" = "${sb_latest#v}" ]; } && \
-     { [ -z "$bp_latest" ] || [ "${bp_now#v}" = "${bp_latest#v}" ]; }; then
+    printf "sing-box           : %-10s -> %-10s %s\n" "${sb_now:-?}" "${sb_latest:-?}" \
+      "$([ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+    printf "BackPack           : %-10s -> %-10s %s\n" "${bp_now:-?}" "${bp_latest:-?}" \
+      "$([ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ] && printf "${Y}[UPDATE]${N}" || printf "${G}[ok]${N}")"
+  } | box
+  [ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ] || \
+  [ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ] || {
     ok "All cores are up to date."
     return 0
-  fi
-  local ans
-  ask ans "Proceed with update? (y/N)" "n"
-  case $ans in
+  }
+  ask a "Proceed with update? (y/N)" "n"
+  case $a in
     [yY]*) ;;
     *) ok "Skipped. No changes made."; return 0 ;;
   esac
 
   # --- sing-box ---
-  if [ -n "$sb_latest" ] && [ "${sb_now#v}" != "${sb_latest#v}" ]; then
-    _update_one_core "sing-box" "SagerNet/sing-box" "$sb_latest" "$arch"
+  if [ -n "$sb_latest" ] && [ "$sb_now" != "$sb_latest" ]; then
+    _update_one_core "sing-box" "SagerNet/sing-box" "$sb_latest" "$a"
   fi
 
   # --- BackPack ---
-  if [ -n "$bp_latest" ] && [ "${bp_now#v}" != "${bp_latest#v}" ]; then
-    _update_one_core "backpack" "AminMGMT/BackPack" "$bp_latest" "$arch"
+  if [ -n "$bp_latest" ] && [ "$bp_now" != "$bp_latest" ]; then
+    _update_one_core "backpack" "AminMGMT/BackPack" "$bp_latest" "$a"
   fi
 
   # Restart active service so new binaries take effect
   if [ -n "${ROLE:-}" ] && systemctl is-active --quiet "$SVC" 2>/dev/null; then
     systemctl restart "$SVC"
     systemctl is-active --quiet "$SVC" || { warn "Service did not restart cleanly; rolling back."; systemctl restart "$SVC" || true; }
-    [ "${MODE:-}" = sgo ] && systemctl is-active --quiet "$SGOSVC" 2>/dev/null && systemctl restart "$SGOSVC"
     ok "Active service restarted with updated cores."
   fi
 }
@@ -1363,8 +1704,8 @@ _update_one_core() {
   if ! fetch "$asset" "$kind" \
       "https://github.com/${repo}/releases/download/${new_tag}/${asset}" \
       "$dest" "$inner"; then
-    [ -f "${dest}.bak" ] && { cp -f "${dest}.bak" "$dest"; ok "$name rollback to previous version."; }
-    warn "$name update failed; previous binary kept."
+    [ -f "${dest}.bak" ] && { cp -f "${dest}.bak" "$dest"; ok "%s rollback to previous version." "$name"; }
+    warn "%s update failed; previous binary kept." "$name"
     return 1
   fi
   # Test the new binary
@@ -1382,7 +1723,7 @@ check_update_notice() {
   # Fast non-blocking check: does a newer stable release exist on sb.jooony.ir?
   local remote latest
   remote=$(timeout 1.5 curl -fsSL \
-    "http://sb.jooony.ir/sb-tunnel.sh" 2>/dev/null \
+    "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh" 2>/dev/null \
     | grep -m1 '^# jooony v\|^# sb-tunnel v\|^# v' | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1) || return 0
   [ -n "$remote" ] || return 0
   latest=$(printf '%s' "$remote" | sed 's/^v//')
@@ -1420,11 +1761,11 @@ menu() {
     printf "  ${G}4${N}) BackPack Reverse  ${D}(TCP Mux / Stealth / WSS / PCK / ICMP)${N}\n"
     printf "  ${M}Manage${N}\n"
     printf "  ${G}5${N}) Status & Live Test\n"
-    printf "  ${G}6${N}) Edit / Switch Active Tunnel  ${D}(Ports / SNI / Fast Swap / Restart)${N}\n"
+    printf "  ${G}6${N}) Edit / Switch Active Tunnel  ${D}(Ports / SNI / Auto-Heal / Fast Swap / Restart)${N}\n"
     printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
     printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}9${N}) Stop / Remove Tunnel\n"
-    printf "  ${G}10${N}) Web UI (Beta)\n"
+    printf "  ${G}10${N}) Backup / Restore\n"
     printf "  ${D}0) Exit${N}\n"
     hr
     ask ch "Choice" ""
@@ -1441,7 +1782,7 @@ menu() {
       6)
         local s
         ttl "Edit / Switch Active Tunnel"
-        printf "  1) ${G}Edit${N}  ${D}(Ports / SNI lists / Restart)${N}\n"
+        printf "  1) ${G}Edit${N}  ${D}(Ports / SNI / Auto-Heal / Restart)${N}\n"
         printf "  2) ${G}Fast Swap${N} ${D}(Switch Direct Mode: Reality / Hy2 / SGO)${N}\n"
         ask s "Choice" "1"
         case $s in
@@ -1449,7 +1790,6 @@ menu() {
           *) edit_active_tunnel ;;
         esac ;;
       7) update_self ;;
-      10) web_ui_menu ;;
       8) route_bench ;;
       9)
         local r
@@ -1461,506 +1801,21 @@ menu() {
           2) remove_all ;;
           *) stop_tunnel ;;
         esac ;;
+      10)
+        local bk
+        ttl "Backup / Restore"
+        printf "  1) ${G}Backup${N}  ${D}(export configs/keys/state -> /root/jooony-backup-*.tar.gz)${N}\n"
+        printf "  2) ${G}Restore${N} ${D}(import from a .tar.gz backup)${N}\n"
+        ask bk "Choice" "1"
+        case $bk in
+          2) do_restore ;;
+          *) do_backup ;;
+        esac ;;
       0|"")  exit 0 ;;
       *)     warn "Invalid choice." ;;
     esac
   done
 }
-
-# ---------- Web UI (Beta) ----------
-# Non-interactive ops used by the web panel / agent (run_tunnel_op in main.py).
-# restart       -> regenerate configs + restart active service
-# switch:<mode> -> switch direct mode (reality/hy2/sgo), keep creds
-# update-cores  -> check & update sing-box / BackPack cores
-# update-script -> update beta script
-web_op() {
-  local op=$1
-  case $op in
-    restart)
-      load_state; [ -n "${ROLE:-}" ] || { echo "no tunnel installed"; return 0; }
-      _eat_restart ;;
-    switch:*)
-      local m=${op#switch:}
-      case $m in
-        reality) MODE=reality ;;
-        hy2)    MODE=hy2 ;;
-        sgo)    MODE=sgo ;;
-        *) echo "unknown mode: $m"; return 1 ;;
-      esac
-      save_state; gen_iran_config
-      "$BIN/sing-box" check -c "$CONF" || die "Config is invalid."
-      write_unit
-      [ "$MODE" = sgo ] && { gen_sgo_config; write_sgo_unit; } || { systemctl disable --now "$SGOSVC" >/dev/null 2>&1; }
-      clear_bp_udp
-      svc_up || return 1
-      ok "Switched to: $(mode_name)" ;;
-    update-cores)
-      update_cores ;;
-    update-script)
-      _update_beta ;;
-    *)
-      echo "unknown web op: $op"; return 1 ;;
-  esac
-}
-
-web_ui_menu() {
-  local w
-  ttl "Web UI (Beta)"
-  printf "  1) Enable Master Web Panel (Iran)\n"
-  printf "  2) Enable Node Agent (Foreign)\n"
-  printf "  3) Remove Web UI / Agent\n"
-  printf "  0) Back\n"
-  ask w "Choice" "0"
-  case $w in
-    1) _web_setup_master ;;
-    2) _web_setup_agent ;;
-    3) _web_remove ;;
-    *) ;;
-  esac
-}
-
-_web_setup_master() {
-  local port pass
-  ask port "Master Panel port" "8899"
-  ask pass "Admin password" "$(new_pass)"
-  _web_write_py
-  cat > /etc/systemd/system/jooony-web.service <<EOF
-[Unit]
-Description=Jooony Web Panel
-After=network-online.target
-[Service]
-Environment=WEB_MODE=master
-Environment=WEB_PORT=$port
-Environment=JOOONY_PASS=$pass
-ExecStart=/usr/bin/python3 /opt/sb-tunnel/web/main.py
-Restart=always
-[Install]
-WantedBy=multi-user.target
-EOF
-  systemctl daemon-reload
-  systemctl enable --now jooony-web.service
-  ok "Master Web Panel started on port $port."
-  printf "URL: http://$(public_ip):$port\nPass: $pass\n"
-}
-
-_web_setup_agent() {
-  local port token
-  ask port "Agent port" "8898"
-  ask token "Agent token" "$(new_pass)"
-  _web_write_py
-  cat > /etc/systemd/system/jooony-agent.service <<EOF
-[Unit]
-Description=Jooony Node Agent
-After=network-online.target
-[Service]
-Environment=WEB_MODE=agent
-Environment=WEB_PORT=$port
-Environment=JOOONY_TOKEN=$token
-ExecStart=/usr/bin/python3 /opt/sb-tunnel/web/main.py
-Restart=always
-[Install]
-WantedBy=multi-user.target
-EOF
-  systemctl daemon-reload
-  systemctl enable --now jooony-agent.service
-  ok "Agent started on port $port."
-  printf "Token: $token\n"
-}
-
-_web_write_py() {
-  install -d -m 0700 /opt/sb-tunnel/web
-  cat > /opt/sb-tunnel/web/main.py <<'EOF'
-#!/usr/bin/env python3
-# Jooony Web UI (Beta) - Master panel + Node agent. Stdlib only, no pip/apt.
-# WEB_MODE=master|agent, WEB_PORT, JOOONY_PASS (master) / JOOONY_TOKEN (agent).
-import os, re, json, time, http.server, socketserver, threading, urllib.request, urllib.error
-from http.cookies import SimpleCookie
-from urllib.parse import parse_qs
-
-MODE   = os.environ.get("WEB_MODE", "master")
-PORT   = int(os.environ.get("WEB_PORT", "8899"))
-SECRET = os.environ.get("JOOONY_PASS") or os.environ.get("JOOONY_TOKEN") or "jooony"
-DIR    = "/opt/sb-tunnel"
-BIN    = os.path.join(DIR, "bin")
-STATE  = os.path.join(DIR, "state.conf")
-NODES  = os.path.join(DIR, "web", "nodes.json")
-
-def sh(cmd):
-    import subprocess
-    try:
-        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
-        return r.returncode, r.stdout.strip(), r.stderr.strip()
-    except Exception as e:
-        return 1, "", str(e)
-
-def parse_state():
-    d = {}
-    if os.path.isfile(STATE):
-        with open(STATE) as f:
-            for line in f:
-                m = re.match(r'^([A-Z_]+)="(.*)"$', line.strip())
-                if m: d[m.group(1)] = m.group(2)
-    return d
-
-def svc(name):
-    return "active" if sh(f"systemctl is-active {name}")[0] == 0 else "inactive"
-
-def load_nodes():
-    if os.path.isfile(NODES):
-        try: return json.load(open(NODES))
-        except Exception: pass
-    return []
-
-def save_nodes(nodes):
-    os.makedirs(os.path.dirname(NODES), exist_ok=True)
-    json.dump(nodes, open(NODES, "w"), indent=2)
-
-def local_status():
-    st = parse_state()
-    return {
-        "role": st.get("ROLE", ""),
-        "mode": st.get("MODE", ""),
-        "ip": st.get("IP", ""),
-        "port": st.get("PORT", ""),
-        "ports": st.get("PORTS", ""),
-        "sni": st.get("SNI", ""),
-        "sb": svc("sb-tunnel"),
-        "sgo": svc("sb-tunnel-sgo") if st.get("MODE") == "sgo" else "-",
-        "bp": svc("sb-tunnel-udp") if st.get("BP_UDP") == "true" else "-",
-    }
-
-def ping_node(n):
-    try:
-        req = urllib.request.Request(f"http://{n['ip']}:{n['port']}/health",
-                                    headers={"X-Jooony-Token": n["token"]})
-        urllib.request.urlopen(req, timeout=5)
-        return True
-    except Exception:
-        return False
-
-def agent_status(token, host, port):
-    try:
-        req = urllib.request.Request(f"http://{host}:{port}/status",
-                                     headers={"X-Jooony-Token": token})
-        return json.load(urllib.request.urlopen(req, timeout=8))
-    except Exception as e:
-        return {"error": str(e)}
-
-def node_report():
-    out = []
-    for n in load_nodes():
-        rec = dict(n)
-        rec["alive"] = ping_node(n)
-        if rec["alive"]:
-            rec["status"] = agent_status(n["token"], n["ip"], n["port"])
-        out.append(rec)
-    return out
-
-def run_tunnel_op(op):
-    code, out, err = sh(f"bash {DIR}/jooony-beta.sh --web-op '{op}'")
-    return {"code": code, "out": out, "err": err or out}
-
-def run_update(cores, script):
-    res = {"local": [], "nodes": []}
-    if script:
-        res["local"].append(run_tunnel_op("update-script"))
-    if cores:
-        res["local"].append(run_tunnel_op("update-cores"))
-    for n in load_nodes():
-        if not ping_node(n): continue
-        try:
-            payload = json.dumps({"cores": cores, "script": script}).encode()
-            req = urllib.request.Request(f"http://{n['ip']}:{n['port']}/update-cores"
-                if cores else f"http://{n['ip']}:{n['port']}/update-script",
-                data=payload, headers={"X-Jooony-Token": n["token"], "Content-Type": "application/json"})
-            res["nodes"].append({"node": f"{n['ip']}:{n['port']}", "out": json.load(urllib.request.urlopen(req, timeout=120))})
-        except Exception as e:
-            res["nodes"].append({"node": f"{n['ip']}:{n['port']}", "err": str(e)})
-    return res
-
-def agent_apply(op):
-    return run_tunnel_op(op)
-
-def agent_update(which):
-    return run_tunnel_op("update-cores" if which == "cores" else "update-script")
-
-# ---------------- Auth (HMAC cookie) ----------------
-import hmac, hashlib
-def sign(payload):
-    return hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
-
-def make_cookie(val):
-    ts = str(int(time.time()))
-    return f"{val}.{ts}.{sign(val + '.' + ts)}"
-
-def verify_cookie(cval):
-    try:
-        val, ts, s = cval.rsplit(".", 2)
-        if int(ts) + 86400 < time.time(): return False
-        return hmac.compare_digest(s, sign(val + "." + ts))
-    except Exception:
-        return False
-
-def authed(headers):
-    if MODE == "agent":
-        return headers.get("X-Jooony-Token", "") == SECRET
-    c = headers.get("Cookie", "")
-    ck = SimpleCookie(); ck.load(c)
-    if "joo" in ck and verify_cookie(ck["joo"].value):
-        return True
-    return False
-
-# ---------------- HTTP handler ----------------
-class H(http.server.BaseHTTPRequestHandler):
-    server_version = "Jooony/1.0"
-    def log_message(self, *a): pass
-
-    def _send(self, code, body, ctype="application/json", extra=None):
-        # bytes -> send as-is; str -> utf-8 bytes (HTML); dict/list -> JSON.
-        if isinstance(body, bytes):
-            data = body
-        elif isinstance(body, str):
-            data = body.encode("utf-8")
-        else:
-            data = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        if extra:
-            for k, v in extra.items(): self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(data)
-
-    def _read(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(n)) if n else {}
-
-    def do_GET(self):
-        p = self.path.split("?")[0]
-        if MODE == "agent":
-            self._agent_get(p); return
-        if p in ("/", "/index.html", "/login"):
-            if p == "/login" or not authed(self.headers):
-                self._send(200, PAGE, "text/html")
-                return
-        if not authed(self.headers) and p != "/api/health":
-            self._send(401, {"error": "unauthorized"}, extra={"Set-Cookie": "joo=; Path=/; Max-Age=0"})
-            return
-        if p == "/api/health": self._send(200, local_status()); return
-        if p == "/api/status": self._send(200, {"local": local_status(), "nodes": node_report()}); return
-        if p == "/api/nodes": self._send(200, load_nodes()); return
-
-    def do_POST(self):
-        p = self.path.split("?")[0]
-        if MODE == "agent":
-            if not self._agent_authed(): self._send(403, {"error": "bad token"}); return
-            body = self._read()
-            if p == "/apply":
-                self._send(200, agent_apply(body.get("op", "restart")))
-            elif p == "/update-cores":
-                self._send(200, agent_update("cores"))
-            elif p == "/update-script":
-                self._send(200, agent_update("script"))
-            elif p == "/status":
-                self._send(200, local_status())
-            else:
-                self._send(404, {"error": "not found"})
-            return
-
-        if p == "/api/login":
-            b = self._read()
-            if b.get("pass", "") == SECRET:
-                cval = make_cookie("jooony")
-                self._send(200, {"ok": True}, extra={"Set-Cookie": f"joo={cval}; Path=/; HttpOnly; SameSite=Lax"})
-            else:
-                self._send(401, {"error": "bad password"})
-            return
-        if p == "/api/logout":
-            self._send(200, {"ok": True}, extra={"Set-Cookie": "joo=; Path=/; Max-Age=0"})
-            return
-        if p == "/api/nodes/add":
-            b = self._read()
-            ns = load_nodes()
-            ip = re.sub(r'[^0-9a-zA-Z.:_-]', '', b.get("ip", ""))
-            port = int(b.get("port", 8898)); token = b.get("token", "")
-            if not ip or not token: self._send(400, {"error": "ip+token required"}); return
-            ns.append({"ip": ip, "port": port, "token": token})
-            save_nodes(ns); self._send(200, {"ok": True})
-            return
-        if p == "/api/nodes/remove":
-            b = self._read()
-            key = b.get("key")
-            save_nodes([n for n in load_nodes() if not (f"{n['ip']}:{n['port']}" == key)])
-            self._send(200, {"ok": True}); return
-        if p == "/api/switch":
-            b = self._read(); self._send(200, run_tunnel_op(f"switch:{b.get('mode','reality')}"))
-            return
-        if p == "/api/restart":
-            self._send(200, run_tunnel_op("restart"))
-            return
-        if p == "/api/update":
-            b = self._read(); self._send(200, run_update(b.get("cores", True), b.get("script", True)))
-            return
-        self._send(404, {"error": "not found"})
-
-    def _agent_authed(self):
-        return self.headers.get("X-Jooony-Token", "") == SECRET
-
-    def _agent_get(self, p):
-        if p == "/health":
-            self._send(200, {"ok": True, "mode": "agent"})
-        elif p == "/status":
-            if self._agent_authed(): self._send(200, local_status())
-            else: self._send(403, {"error": "bad token"})
-        else:
-            self._send(404, {"error": "not found"})
-
-PAGE = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jooony Web Panel</title>
-<style>
-:root{--bg:#0b0f17;--card:#111827;--border:#1f2937;--fg:#f9fafb;--mut:#9ca3af;--acc:#34d399;--acc2:#10b981;--red:#f87171;--blue:#60a5fa}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--fg);min-height:100vh}
-.wrap{max-width:640px;margin:0 auto;padding:16px}
-h1{font-size:22px;margin:12px 0 8px;font-weight:700}
-h2{font-size:15px;margin:16px 0 8px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
-.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin:12px 0}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input{background:#0d1420;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:15px;color:var(--fg);width:100%;outline:none;transition:border-color .2s}
-input:focus{border-color:var(--acc)}
-button{background:var(--acc2);color:#022e22;border:none;border-radius:8px;padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer;transition:opacity .2s}
-button:hover{opacity:.85}
-button.sec{background:var(--border);color:var(--fg)}
-button.red{background:#7f1d1d;color:var(--red);font-size:13px}
-.mut{color:var(--mut);font-size:13px}
-.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
-.ok{background:#064e3b;color:var(--acc)}.bad{background:#7f1d1d;color:var(--red)}
-pre{white-space:pre-wrap;word-break:break-word;background:#0d1420;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;margin-top:8px}
-.node{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)}
-.node:last-child{border-bottom:none}
-.hide{display:none}.center{text-align:center}
-select{background:#0d1420;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:14px;color:var(--fg);outline:none}
-#out{min-height:4px}
-</style>
-</head>
-<body>
-<div class="wrap">
-
-<div id="login">
-<h1 class="center" style="margin-top:40px">Jooony <span style="color:var(--mut);font-weight:400">Beta</span></h1>
-<div class="card center">
-<input id="pw" type="password" placeholder="Admin password" autofocus>
-<button style="margin-top:10px;width:100%" id="blogin">Sign in</button>
-<span id="lerr" style="color:var(--red);font-size:13px;display:block;margin-top:6px"></span>
-</div>
-</div>
-
-<div id="app" class="hide">
-<h1>Jooony <span style="color:var(--mut);font-weight:400">Beta</span></h1>
-
-<div class="card">
-<div class="row" style="justify-content:space-between">
-<span class="mut">Local node</span>
-<span class="pill" id="lstat">…</span>
-</div>
-<div class="mut" id="ldetail" style="margin-top:8px"></div>
-<div class="row" style="margin-top:12px">
-<button class="sec" onclick="api('/api/restart')">Restart</button>
-<select id="smode"><option>reality</option><option>hy2</option><option>sgo</option></select>
-<button class="sec" onclick="switchMode()">Switch</button>
-</div>
-</div>
-
-<div class="card">
-<h2>Nodes</h2>
-<div id="nodes"><span class="mut">No foreign nodes yet.</span></div>
-<div class="row" style="margin-top:10px">
-<input id="nip" placeholder="IP" style="flex:2">
-<input id="nport" placeholder="8898" style="width:80px">
-<input id="ntok" placeholder="token" style="flex:2">
-<button class="sec" onclick="addNode()">Add</button>
-</div>
-</div>
-
-<div class="card">
-<h2>Update</h2>
-<div class="row">
-<button onclick="api('/api/update',{cores:true,script:true})">Update Script &amp; Cores</button>
-</div>
-<div id="out" class="mut"></div>
-</div>
-
-<button class="sec" style="width:100%;margin:12px 0" onclick="api('/api/logout')">Sign out</button>
-</div>
-</div>
-<script>
-let _timer=null;
-function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide');if(_timer){clearInterval(_timer);_timer=null}}
-function showApp(){document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');if(!_timer)_timer=setInterval(refresh,10000)}
-async function api(u,b){
-  let r=await fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
-  if(r.status===401){showLogin();return null}
-  let j=await r.json().catch(()=>({}));
-  let el=document.getElementById('out');
-  if(el&&Object.keys(j).length)el.textContent=JSON.stringify(j,null,1);
-  return j;
-}
-async function refresh(){
-  let r=await fetch('/api/status');
-  if(r.status===401){showLogin();return}
-  let d=await r.json();let l=d.local||{};
-  document.getElementById('lstat').textContent=l.sb==='active'?'ACTIVE':'DOWN';
-  document.getElementById('lstat').className='pill '+(l.sb==='active'?'ok':'bad');
-  document.getElementById('ldetail').textContent='role='+(l.role||'-')+'  mode='+(l.mode||'-')+'  port='+(l.port||'-')+'  sni='+(l.sni||'-');
-  let nn=document.getElementById('nodes');nn.innerHTML='';
-  let nodes=(d.nodes&&d.nodes.length)?d.nodes:[];
-  if(!nodes.length)nn.innerHTML='<span class="mut">No foreign nodes yet.</span>';
-  for(const n of nodes){
-    const el=document.createElement('div');el.className='node';
-    el.innerHTML='<div><b>'+n.ip+':'+n.port+'</b> <span class="pill '+(n.alive?'ok':'bad')+'">'+(n.alive?'UP':'DOWN')+'</span></div>';
-    const b=document.createElement('button');b.className='red';b.textContent='Remove';
-    b.onclick=()=>api('/api/nodes/remove',{key:n.ip+':'+n.port});
-    el.appendChild(b);nn.appendChild(el);
-  }
-}
-function addNode(){
-  const ip=document.getElementById('nip').value.trim(),port=document.getElementById('nport').value||'8898',tok=document.getElementById('ntok').value.trim();
-  if(!ip||!tok)return alert('IP and token required');
-  api('/api/nodes/add',{ip,port,token:tok}).then(refresh);
-}
-function switchMode(){api('/api/switch',{mode:document.getElementById('smode').value})}
-document.getElementById('blogin').onclick=async()=>{
-  let r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:document.getElementById('pw').value})});
-  if(r.status===200){showApp();refresh()}
-  else document.getElementById('lerr').textContent='Wrong password';
-};
-// Boot: if a valid cookie already exists, go straight to the dashboard.
-fetch('/api/status').then(r=>{if(r.status===200)showApp()}).catch(()=>{});
-</script>
-</body>
-</html>"""
-
-Th = type("Th", (socketserver.ThreadingMixIn, socketserver.TCPServer),
-          {"allow_reuse_address": True, "daemon_threads": True})
-
-with Th(("0.0.0.0", PORT), H) as httpd:
-    print(f"jooony web {MODE} on :{PORT}")
-    httpd.serve_forever()
-EOF
-}
-
-_web_remove() {
-  systemctl disable --now jooony-web.service jooony-agent.service 2>/dev/null
-  rm -f /etc/systemd/system/jooony-web.service /etc/systemd/system/jooony-agent.service
-  rm -rf /opt/sb-tunnel/web
-  systemctl daemon-reload
-  ok "Web UI / Agent removed."
-}
-
 
 # ---------- Entry point ----------
 need_root
@@ -1970,6 +1825,5 @@ ensure_full_script "$0"
 case ${1:-} in
   --auto-sni) auto_sni ;;
   --status)   show_status ;;
-  --web-op)   web_op "${2:-}" ;;
   *)          menu ;;
 esac
