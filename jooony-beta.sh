@@ -1716,7 +1716,13 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def _send(self, code, body, ctype="application/json", extra=None):
-        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        # bytes -> send as-is; str -> utf-8 bytes (HTML); dict/list -> JSON.
+        if isinstance(body, bytes):
+            data = body
+        elif isinstance(body, str):
+            data = body.encode("utf-8")
+        else:
+            data = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -1809,73 +1815,132 @@ class H(http.server.BaseHTTPRequestHandler):
         else:
             self._send(404, {"error": "not found"})
 
-PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+PAGE = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jooony Web Panel</title>
 <style>
-:root{--bg:#0b0e14;--card:#12161f;--fg:#e6edf3;--mut:#8b949e;--acc:#3fb950;--red:#f85149;--b:#21262d}
-*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
-.wrap{max-width:560px;margin:0 auto;padding:16px}
-h1{font-size:20px;margin:8px 0}h2{font-size:16px;margin:18px 0 8px}
-.card{background:var(--card);border:1px solid var(--b);border-radius:10px;padding:14px;margin:10px 0}
+:root{--bg:#0b0f17;--card:#111827;--border:#1f2937;--fg:#f9fafb;--mut:#9ca3af;--acc:#34d399;--acc2:#10b981;--red:#f87171;--blue:#60a5fa}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--fg);min-height:100vh}
+.wrap{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:12px 0 8px;font-weight:700}
+h2{font-size:15px;margin:16px 0 8px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin:12px 0}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-input,select{background:#0d1117;color:var(--fg);border:1px solid var(--b);border-radius:8px;padding:9px 10px;font-size:15px;width:100%}
-button{background:var(--acc);color:#04140a;border:0;border-radius:8px;padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer}
-button.sec{background:var(--b);color:var(--fg)}button.red{background:var(--red);color:#fff}
-.mut{color:var(--mut);font-size:13px}.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px}
-.ok{background:#12261e;color:var(--acc)}.bad{background:#2d1518;color:var(--red)}
-pre{white-space:pre-wrap;word-break:break-word;background:#0d1117;border:1px solid var(--b);border-radius:8px;padding:10px;font-size:12px}
-.node{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--b)}
-.hide{display:none}.center{text-align:center;padding:40px 0}
-</style></head><body><div class="wrap">
-<div id="login" class="hide"><h1 class="center">Jooony Web Panel</h1>
-<div class="card center"><input id="pw" type="password" placeholder="Admin password" autofocus>
-<button id="blogin" style="margin-top:10px;width:100%">Sign in</button>
-<span id="lerr" class="mut" style="color:var(--red)"></span></div></div>
+input{background:#0d1420;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:15px;color:var(--fg);width:100%;outline:none;transition:border-color .2s}
+input:focus{border-color:var(--acc)}
+button{background:var(--acc2);color:#022e22;border:none;border-radius:8px;padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer;transition:opacity .2s}
+button:hover{opacity:.85}
+button.sec{background:var(--border);color:var(--fg)}
+button.red{background:#7f1d1d;color:var(--red);font-size:13px}
+.mut{color:var(--mut);font-size:13px}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.ok{background:#064e3b;color:var(--acc)}.bad{background:#7f1d1d;color:var(--red)}
+pre{white-space:pre-wrap;word-break:break-word;background:#0d1420;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;margin-top:8px}
+.node{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--border)}
+.node:last-child{border-bottom:none}
+.hide{display:none}.center{text-align:center}
+select{background:#0d1420;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:14px;color:var(--fg);outline:none}
+#out{min-height:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div id="login" class="hide">
+<h1 class="center" style="margin-top:40px">Jooony <span style="color:var(--mut);font-weight:400">Beta</span></h1>
+<div class="card center">
+<input id="pw" type="password" placeholder="Admin password" autofocus>
+<button style="margin-top:10px;width:100%" id="blogin">Sign in</button>
+<span id="lerr" style="color:var(--red);font-size:13px;display:block;margin-top:6px"></span>
+</div>
+</div>
+
 <div id="app" class="hide">
-<h1>Jooony <span class="mut">Beta</span></h1>
-<div class="card" id="local"><div class="row"><span class="mut">Local</span><span class="pill" id="lstat">…</span></div>
-<div class="mut" id="ldetail"></div>
-<div class="row" style="margin-top:10px">
+<h1>Jooony <span style="color:var(--mut);font-weight:400">Beta</span></h1>
+
+<div class="card">
+<div class="row" style="justify-content:space-between">
+<span class="mut">Local node</span>
+<span class="pill" id="lstat">…</span>
+</div>
+<div class="mut" id="ldetail" style="margin-top:8px"></div>
+<div class="row" style="margin-top:12px">
 <button class="sec" onclick="api('/api/restart')">Restart</button>
+<select id="smode"><option>reality</option><option>hy2</option><option>sgo</option></select>
 <button class="sec" onclick="switchMode()">Switch</button>
-<select id="smode" class="mut" style="width:auto"><option>reality</option><option>hy2</option><option>sgo</option></select></div></div>
-<div class="card"><h2>Nodes</h2><div id="nodes"></div>
-<div class="row" style="margin-top:8px"><input id="nip" placeholder="IP"><input id="nport" placeholder="8898" style="width:90px"><input id="ntok" placeholder="token"><button class="sec" onclick="addNode()">Add</button></div></div>
-<div class="card"><h2>Update</h2>
-<div class="row"><button onclick="api('/api/update',{cores:true,script:true})">Update Script &amp; Cores</button></div>
-<div id="out" class="mut"></div></div>
-<button class="sec" style="width:100%;margin-top:8px" onclick="api('/api/logout')">Sign out</button>
+</div>
+</div>
+
+<div class="card">
+<h2>Nodes</h2>
+<div id="nodes"><span class="mut">No foreign nodes yet.</span></div>
+<div class="row" style="margin-top:10px">
+<input id="nip" placeholder="IP" style="flex:2">
+<input id="nport" placeholder="8898" style="width:80px">
+<input id="ntok" placeholder="token" style="flex:2">
+<button class="sec" onclick="addNode()">Add</button>
+</div>
+</div>
+
+<div class="card">
+<h2>Update</h2>
+<div class="row">
+<button onclick="api('/api/update',{cores:true,script:true})">Update Script &amp; Cores</button>
+</div>
+<div id="out" class="mut"></div>
+</div>
+
+<button class="sec" style="width:100%;margin:12px 0" onclick="api('/api/logout')">Sign out</button>
 </div>
 </div>
 <script>
-async function api(u,b){let r=await fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
- if(r.status===401){showLogin();return null}
- let j=await r.json().catch(()=>({}));out(j);return j}
-function out(j){document.getElementById('out').textContent=JSON.stringify(j,null,1)}
-function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide')}
-function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide')}
 let _timer=null;
-async function refresh(){let r=await fetch('/api/status');if(r.status===401){showLogin();clearInterval(_timer);return}
- let d=await r.json();const l=d.local;
- document.getElementById('lstat').textContent=l.sb==='active'?'ACTIVE':'INACTIVE';
- document.getElementById('lstat').className='pill '+(l.sb==='active'?'ok':'bad');
- document.getElementById('ldetail').textContent=`role=${l.role||'-'} mode=${l.mode||'-'} port=${l.port||'-'} sni=${l.sni||'-'}`;
- let nn=document.getElementById('nodes');nn.innerHTML='';
- for(const n of d.nodes){const el=document.createElement('div');el.className='node';
-  el.innerHTML=`<div><b>${n.ip}:${n.port}</b><div class="pill ${n.alive?'ok':'bad'}">${n.alive?'UP':'DOWN'}</div></div>`;
-  const b=document.createElement('button');b.className='red';b.textContent='Remove';
-  b.onclick=()=>api('/api/nodes/remove',{key:n.ip+':'+n.port});el.appendChild(b);nn.appendChild(el)}
+async function api(u,b){
+  let r=await fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+  if(r.status===401){showLogin();return null}
+  let j=await r.json().catch(()=>({}));
+  let el=document.getElementById('out');
+  if(el)el.textContent=Object.keys(j).length?JSON.stringify(j,null,1):'';
+  return j;
 }
-async function addNode(){const ip=nip.value.trim(),port=parseInt(nport.value||'8898'),tok=ntok.value.trim();
- if(!ip||!tok)return alert('IP and token required');
- await api('/api/nodes/add',{ip,port,token:tok});refresh()}
-async function switchMode(){await api('/api/switch',{mode:smode.value})}
-blogin.onclick=async()=>{let r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:pw.value})});
- if(r.status===200){document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');refresh();_timer=setInterval(refresh,10000)}
- else lerr.textContent='Wrong password'}
-refresh();
-</script></body></html>"""
+function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide');if(_timer)clearInterval(_timer)}
+async function refresh(){
+  let r=await fetch('/api/status');
+  if(r.status===401){showLogin();return}
+  let d=await r.json();let l=d.local;
+  document.getElementById('lstat').textContent=l.sb==='active'?'ACTIVE':'DOWN';
+  document.getElementById('lstat').className='pill '+(l.sb==='active'?'ok':'bad');
+  document.getElementById('ldetail').textContent='role='+ (l.role||'-')+'  mode='+(l.mode||'-')+'  port='+(l.port||'-')+'  sni='+(l.sni||'-');
+  let nn=document.getElementById('nodes');nn.innerHTML='';
+  if(!d.nodes||!d.nodes.length){nn.innerHTML='<span class="mut">No foreign nodes yet.</span>'}
+  for(const n of d.nodes){
+    const el=document.createElement('div');el.className='node';
+    el.innerHTML='<div><b>'+n.ip+':'+n.port+'</b> <span class="pill '+(n.alive?'ok':'bad')+'">'+(n.alive?'UP':'DOWN')+'</span></div>';
+    const b=document.createElement('button');b.className='red';b.textContent='Remove';
+    b.onclick=()=>api('/api/nodes/remove',{key:n.ip+':'+n.port});
+    el.appendChild(b);nn.appendChild(el);
+  }
+}
+function addNode(){
+  const ip=document.getElementById('nip').value.trim(),port=document.getElementById('nport').value||'8898',tok=document.getElementById('ntok').value.trim();
+  if(!ip||!tok)return alert('IP and token required');
+  api('/api/nodes/add',{ip,port,token:tok}).then(refresh);
+}
+function switchMode(){api('/api/switch',{mode:document.getElementById('smode').value})}
+document.getElementById('blogin').onclick=async()=>{
+  let r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:document.getElementById('pw').value})});
+  if(r.status===200){showLogin();document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');refresh();_timer=setInterval(refresh,10000)}
+  else document.getElementById('lerr').textContent='Wrong password';
+};
+// Boot: try to auto-refresh if we already have a valid cookie
+fetch('/api/status').then(r=>{if(r.status===200){document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');refresh();_timer=setInterval(refresh,10000)}}).catch(()=>{});
+</script>
+</body>
+</html>"""
 
 Th = type("Th", (socketserver.ThreadingMixIn, socketserver.TCPServer),
           {"allow_reuse_address": True, "daemon_threads": True})
