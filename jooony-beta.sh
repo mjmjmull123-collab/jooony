@@ -1399,7 +1399,7 @@ show_status() {
     fi
   fi
   echo "   Listen:"
-  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof|python3.*smtp|dnstt|slipstream" | awk '{print "     ",$1,$5}' | sort -u | head -20
+  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof|python3|dnstt|slipstream" | awk '{print "     ",$1,$5}' | sort -u | head -20
   echo "   Last service log:"
   journalctl -u "$main_svc" -n 10 --no-pager --output cat 2>/dev/null | sed 's/^/     /'
   hr
@@ -2468,7 +2468,7 @@ async def pump(r, w):
 
 async def main():
     if ROLE == "server":
-        s = await asyncio.start_server(handle_client, "::", PORT)
+        s = await asyncio.start_server(handle_client, "0.0.0.0", PORT)
         print(f"SMTP server listen on {PORT}", flush=True)
         async with s: await s.serve_forever()
     else:
@@ -2476,7 +2476,7 @@ async def main():
         servers = []
         for p in PORTS:
             pl = int(p.split("=")[0]) if "=" in p else int(p)
-            s = await asyncio.start_server(handle_client, "127.0.0.1", pl)
+            s = await asyncio.start_server(handle_client, "0.0.0.0", pl)
             servers.append(s)
         print(f"SMTP client forwarding {[int(p.split('=')[0]) if '=' in p else int(p) for p in PORTS]}", flush=True)
         await asyncio.gather(*[s.serve_forever() for s in servers])
