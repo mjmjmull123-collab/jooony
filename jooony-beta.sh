@@ -28,7 +28,7 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.1-beta.2
+VER=2.0.0-beta.1
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -1117,14 +1117,10 @@ bp_transport_menu() {
   printf "  1) ${G}TCP Mux${N}          ${D}Recommended - fast, low overhead, stable${N}\n"
   printf "  2) ${G}TCP + Stealth${N}    ${D}Anti-DPI with Noise layer - when plain TCP is throttled${N}\n"
   printf "  3) ${G}WSS${N}               ${D}WebSocket + TLS coverage${N}\n"
-  printf "  4) ${G}PCK${N}               ${D}Heavy filtering only - High CPU/RAM${N}\n"
-  printf "  5) ${G}ICMP / xDi${N}        ${D}Emergency only when TCP/UDP blocked - High CPU/RAM${N}\n"
   ask t "Transport choice" "1"
   case $t in
     2) BP_TRANSPORT=stealth ;;
     3) BP_TRANSPORT=wssmux ;;
-    4) BP_TRANSPORT=pck ;;
-    5) BP_TRANSPORT=xdi ;;
     *) BP_TRANSPORT=tcpmux ;;
   esac
   ok "Transport: $BP_TRANSPORT"
@@ -1757,33 +1753,26 @@ menu() {
   check_update_notice
   while true; do
     header
-    printf "  ${M}Direct${N} ${D}(Foreign first -> Iran second)${N}\n"
-    printf "  ${G}1${N}) [sing-box] VLESS + Reality + Auto-SNI\n"
-    printf "  ${G}2${N}) [sing-box] Hysteria2 (UDP + Salamander)\n"
-    printf "  ${G}3${N}) SNI-Spoofing-Go  ${D}(Filtered SNI only - higher ping; try 1/2 first)${N}\n"
-    printf "  ${M}Reverse${N} ${D}(Iran first -> Foreign second)${N}\n"
-    printf "  ${G}4${N}) BackPack Reverse  ${D}(TCP Mux / Stealth / WSS / PCK / ICMP)${N}\n"
+    printf "  ${M}Tunnel Categories${N}\n"
+    printf "  ${G}1${N}) Direct Tunnels ${D}(Foreign first -> Iran)${N}\n"
+    printf "  ${G}2${N}) Reverse Tunnels ${D}(Iran first -> Foreign)${N}\n"
+    printf "  ${G}3${N}) Spoof & Emergency ${D}(National-Net / Heavy Filtering)${N}\n"
     printf "  ${M}Manage${N}\n"
-    printf "  ${G}5${N}) Status & Live Test\n"
-    printf "  ${G}6${N}) Edit / Switch Tunnel (Ports / SNI / Heal / Swap)\n"
-    printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
-    printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
-    printf "  ${G}9${N}) Stop / Remove Tunnel\n"
-    printf "  ${G}10${N}) Backup / Restore\n"
+    printf "  ${G}4${N}) Status & Live Test\n"
+    printf "  ${G}5${N}) Edit / Switch Tunnel\n"
+    printf "  ${G}6${N}) Update ${D}(Stable / Beta)${N}\n"
+    printf "  ${G}7${N}) Pre-Install Route Benchmark\n"
+    printf "  ${G}8${N}) Stop / Remove Tunnel\n"
+    printf "  ${G}9${N}) Backup / Restore\n"
     printf "  ${D}0) Exit${N}\n"
     hr
     ask ch "Choice" ""
     case $ch in
-      1|2|3|4)
-        case $ch in 1) MODE=reality ;; 2) MODE=hy2 ;; 3) MODE=sgo ;; 4) MODE=backpack ;; esac
-        [ "$ch" = 3 ] && printf "  ${Y}Note: SNI-Spoofing-Go adds extra ping; prefer options 1/2 when route allows.${N}\n"
-        ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
-        case $side in
-          2) install_iran ;;
-          *) install_foreign ;;
-        esac ;;
-      5) show_status ;;
-      6)
+      1) menu_direct ;;
+      2) menu_reverse ;;
+      3) menu_spoof ;;
+      4) show_status ;;
+      5)
         local s
         ttl "Edit / Switch Active Tunnel"
         printf "  1) ${G}Edit${N}  ${D}(Ports / SNI / Auto-Heal / Restart)${N}\n"
@@ -1793,9 +1782,9 @@ menu() {
           2) switch_mode ;;
           *) edit_active_tunnel ;;
         esac ;;
-      7) update_self ;;
-      8) route_bench ;;
-      9)
+      6) update_self ;;
+      7) route_bench ;;
+      8)
         local r
         ttl "Stop / Remove Tunnel"
         printf "  1) Stop tunnel only  ${D}(configs kept)${N}\n"
@@ -1805,7 +1794,7 @@ menu() {
           2) remove_all ;;
           *) stop_tunnel ;;
         esac ;;
-      10)
+      9)
         local bk
         ttl "Backup / Restore"
         printf "  1) ${G}Backup${N}  ${D}(export configs/keys/state -> /root/jooony-backup-*.tar.gz)${N}\n"
@@ -1819,6 +1808,75 @@ menu() {
       *)     warn "Invalid choice." ;;
     esac
   done
+}
+
+menu_direct() {
+  local ch side
+  ttl "Direct Tunnels ${D}(Foreign first -> Iran second)${N}"
+  printf "  ${G}t${N}) Test Direct Route ${D}(TLS/SNI & UDP check - no config change)${N}\n"
+  printf "  ${G}1${N}) VLESS + Reality + Auto-SNI\n"
+  printf "  ${G}2${N}) Hysteria2 (UDP + Salamander)\n"
+  ask ch "Choice" "1"
+  case $ch in
+    t|T) test_direct_route ;;
+    1) MODE=reality; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    2) MODE=hy2; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+menu_reverse() {
+  local ch side
+  ttl "Reverse Tunnels ${D}(Iran first -> Foreign second)${N}"
+  printf "  ${G}t${N}) Test Reverse Route ${D}(TCP & TLS/WSS check - no config change)${N}\n"
+  printf "  ${G}1${N}) BackPack Reverse (TCP Mux / Stealth / WSS)\n"
+  ask ch "Choice" "1"
+  case $ch in
+    t|T) test_reverse_route ;;
+    1) MODE=backpack; ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
+       case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+menu_spoof() {
+  local ch side
+  ttl "Spoof & Emergency ${D}(National-Net / Heavy Filtering)${N}"
+  printf "  ${G}t${N}) Test Spoof Readiness ${D}(TLS/SNI, Raw Socket, ICMP, SMTP, DNS)${N}\n"
+  printf "  ${G}1${N}) TLS Domain Spoof + Fragment ${D}[Low RAM/CPU - TLS/SNI DPI]${N}\n"
+  printf "  ${G}2${N}) Raw TCP Packet Spoof (PCK) ${D}[High RAM/CPU - Heavy TCP DPI]${N}\n"
+  printf "  ${G}3${N}) Ping Spoof (ICMP) ${D}[High RAM/CPU - TCP/UDP blocked]${N}\n"
+  printf "  ${G}4${N}) Email Session Spoof (SMTP 587/25) ${D}[Coming in Step 2]${N}\n"
+  printf "  ${G}5${N}) DNS Request Spoof (DNSTT/NoizDNS/Slipstream) ${D}[Coming in Step 3]${N}\n"
+  ask ch "Choice" "1"
+  case $ch in
+    t|T) test_spoof_readiness ;;
+    1) MODE=sgo; printf "  ${Y}Note: SNI-Spoofing-Go adds extra ping; prefer Direct when route allows.${N}\n"
+       ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    2) warn "Raw TCP Packet Spoof (PCK) - coming in Step 2." ;;
+    3) warn "Ping Spoof (ICMP) - coming in Step 2." ;;
+    4) warn "Email Session Spoof (SMTP) - coming in Step 2." ;;
+    5) warn "DNS Request Spoof (DNSTT/NoizDNS/Slipstream) - coming in Step 3." ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+test_direct_route() {
+  ttl "Test Direct Route (no config change)"
+  warn "Not implemented yet - will check TLS/SNI handshake & UDP 443 reachability."
+}
+
+test_reverse_route() {
+  ttl "Test Reverse Route (no config change)"
+  warn "Not implemented yet - will check TCP & TLS/WSS reachability to peer."
+}
+
+test_spoof_readiness() {
+  ttl "Test Spoof Readiness (no config change)"
+  warn "Not implemented yet - will check TLS/SNI, Raw Socket (PCK), ICMP, SMTP 587/25, DNS UDP 53."
 }
 
 # ---------- Entry point ----------
