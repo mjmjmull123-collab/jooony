@@ -1579,7 +1579,7 @@ from urllib.parse import parse_qs
 
 MODE   = os.environ.get("WEB_MODE", "master")
 PORT   = int(os.environ.get("WEB_PORT", "8899"))
-SECRET = (os.environ.get("JOOONY_PASS") or os.environ.get("JOOONY_TOKEN") or "jooony").encode()
+SECRET = os.environ.get("JOOONY_PASS") or os.environ.get("JOOONY_TOKEN") or "jooony"
 DIR    = "/opt/sb-tunnel"
 BIN    = os.path.join(DIR, "bin")
 STATE  = os.path.join(DIR, "state.conf")
@@ -1687,7 +1687,7 @@ def agent_update(which):
 # ---------------- Auth (HMAC cookie) ----------------
 import hmac, hashlib
 def sign(payload):
-    return hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
 
 def make_cookie(val):
     ts = str(int(time.time()))
@@ -1703,7 +1703,7 @@ def verify_cookie(cval):
 
 def authed(headers):
     if MODE == "agent":
-        return headers.get("X-Jooony-Token", "") == SECRET.decode()
+        return headers.get("X-Jooony-Token", "") == SECRET
     c = headers.get("Cookie", "")
     ck = SimpleCookie(); ck.load(c)
     if "joo" in ck and verify_cookie(ck["joo"].value):
@@ -1769,7 +1769,7 @@ class H(http.server.BaseHTTPRequestHandler):
 
         if p == "/api/login":
             b = self._read()
-            if b.get("pass", "") == SECRET.decode():
+            if b.get("pass", "") == SECRET:
                 cval = make_cookie("jooony")
                 self._send(200, {"ok": True}, extra={"Set-Cookie": f"joo={cval}; Path=/; HttpOnly; SameSite=Lax"})
             else:
@@ -1804,7 +1804,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def _agent_authed(self):
-        return self.headers.get("X-Jooony-Token", "") == SECRET.decode()
+        return self.headers.get("X-Jooony-Token", "") == SECRET
 
     def _agent_get(self, p):
         if p == "/health":
@@ -1850,7 +1850,7 @@ select{background:#0d1420;border:1px solid var(--border);border-radius:8px;paddi
 <body>
 <div class="wrap">
 
-<div id="login" class="hide">
+<div id="login">
 <h1 class="center" style="margin-top:40px">Jooony <span style="color:var(--mut);font-weight:400">Beta</span></h1>
 <div class="card center">
 <input id="pw" type="password" placeholder="Admin password" autofocus>
@@ -1899,25 +1899,27 @@ select{background:#0d1420;border:1px solid var(--border);border-radius:8px;paddi
 </div>
 <script>
 let _timer=null;
+function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide');if(_timer){clearInterval(_timer);_timer=null}}
+function showApp(){document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');if(!_timer)_timer=setInterval(refresh,10000)}
 async function api(u,b){
   let r=await fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
   if(r.status===401){showLogin();return null}
   let j=await r.json().catch(()=>({}));
   let el=document.getElementById('out');
-  if(el)el.textContent=Object.keys(j).length?JSON.stringify(j,null,1):'';
+  if(el&&Object.keys(j).length)el.textContent=JSON.stringify(j,null,1);
   return j;
 }
-function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide');if(_timer)clearInterval(_timer)}
 async function refresh(){
   let r=await fetch('/api/status');
   if(r.status===401){showLogin();return}
-  let d=await r.json();let l=d.local;
+  let d=await r.json();let l=d.local||{};
   document.getElementById('lstat').textContent=l.sb==='active'?'ACTIVE':'DOWN';
   document.getElementById('lstat').className='pill '+(l.sb==='active'?'ok':'bad');
-  document.getElementById('ldetail').textContent='role='+ (l.role||'-')+'  mode='+(l.mode||'-')+'  port='+(l.port||'-')+'  sni='+(l.sni||'-');
+  document.getElementById('ldetail').textContent='role='+(l.role||'-')+'  mode='+(l.mode||'-')+'  port='+(l.port||'-')+'  sni='+(l.sni||'-');
   let nn=document.getElementById('nodes');nn.innerHTML='';
-  if(!d.nodes||!d.nodes.length){nn.innerHTML='<span class="mut">No foreign nodes yet.</span>'}
-  for(const n of d.nodes){
+  let nodes=(d.nodes&&d.nodes.length)?d.nodes:[];
+  if(!nodes.length)nn.innerHTML='<span class="mut">No foreign nodes yet.</span>';
+  for(const n of nodes){
     const el=document.createElement('div');el.className='node';
     el.innerHTML='<div><b>'+n.ip+':'+n.port+'</b> <span class="pill '+(n.alive?'ok':'bad')+'">'+(n.alive?'UP':'DOWN')+'</span></div>';
     const b=document.createElement('button');b.className='red';b.textContent='Remove';
@@ -1933,11 +1935,11 @@ function addNode(){
 function switchMode(){api('/api/switch',{mode:document.getElementById('smode').value})}
 document.getElementById('blogin').onclick=async()=>{
   let r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:document.getElementById('pw').value})});
-  if(r.status===200){showLogin();document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');refresh();_timer=setInterval(refresh,10000)}
+  if(r.status===200){showApp();refresh()}
   else document.getElementById('lerr').textContent='Wrong password';
 };
-// Boot: try to auto-refresh if we already have a valid cookie
-fetch('/api/status').then(r=>{if(r.status===200){document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');refresh();_timer=setInterval(refresh,10000)}}).catch(()=>{});
+// Boot: if a valid cookie already exists, go straight to the dashboard.
+fetch('/api/status').then(r=>{if(r.status===200)showApp()}).catch(()=>{});
 </script>
 </body>
 </html>"""
