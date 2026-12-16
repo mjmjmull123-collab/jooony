@@ -2600,8 +2600,38 @@ _xremote_add() {
   fi
   
   ask xports "Forwarded ports for $name (single or comma list)" ""
-  [ -n "$xports" ] || die "At least one port required."
-  
+    [ -n "$xports" ] || die "At least one port required."
+
+  # Check for port collisions with primary tunnel
+  if [ -n "$PORTS" ]; then
+    local tok primary_ports=()
+    set -f
+    for tok in $(echo "$PORTS" | tr ',' ' '); do
+      tok=$(echo "$tok" | tr -d ' ')
+      [ -z "$tok" ] && continue
+      if [[ $tok == *=* ]]; then
+        primary_ports+=("${tok%%=*}")
+      else
+        primary_ports+=("$tok")
+      fi
+    done
+    set +f
+    local conflict=0
+    set -f
+    for tok in $(expand_ports "$xports"); do
+      [ -n "$tok" ] || continue
+      for p in "${primary_ports[@]}"; do
+        if [ "$tok" = "$p" ]; then
+          warn "Port $tok conflicts with primary tunnel; skipped."
+          conflict=1
+          break
+        fi
+      done
+    done
+    set +f
+    [ "$conflict" = 1 ] && die "All ports conflict with primary tunnel; choose different ports."
+  fi
+
   install -d -m 0700 "$xdir"
   
   # Write state
