@@ -25,7 +25,7 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.0-beta.5
+VER=2.0.0-beta.1
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -1422,9 +1422,9 @@ menu() {
     printf "  ${G}5${N}) Status & Live Test\n"
     printf "  ${G}6${N}) Edit / Switch Active Tunnel  ${D}(Ports / SNI / Fast Swap / Restart)${N}\n"
     printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
-    printf "  ${G}10${N}) Web UI (Beta)\n"
     printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}9${N}) Stop / Remove Tunnel\n"
+    printf "  ${G}10${N}) Web UI (Beta)\n"
     printf "  ${D}0) Exit${N}\n"
     hr
     ask ch "Choice" ""
@@ -1468,12 +1468,432 @@ menu() {
 }
 
 # ---------- Web UI (Beta) ----------
-web_ui_menu() {
-  ttl "Web UI (Beta)"
-  printf "  ${Y}Web UI is not implemented in this beta version.${N}\n"
-  printf "  ${D}Placeholder for future UI.${N}\n"
-  hr
+# Non-interactive ops used by the web panel / agent (run_tunnel_op in main.py).
+# restart       -> regenerate configs + restart active service
+# switch:<mode> -> switch direct mode (reality/hy2/sgo), keep creds
+# update-cores  -> check & update sing-box / BackPack cores
+# update-script -> update beta script
+web_op() {
+  local op=$1
+  case $op in
+    restart)
+      load_state; [ -n "${ROLE:-}" ] || { echo "no tunnel installed"; return 0; }
+      _eat_restart ;;
+    switch:*)
+      local m=${op#switch:}
+      case $m in
+        reality) MODE=reality ;;
+        hy2)    MODE=hy2 ;;
+        sgo)    MODE=sgo ;;
+        *) echo "unknown mode: $m"; return 1 ;;
+      esac
+      save_state; gen_iran_config
+      "$BIN/sing-box" check -c "$CONF" || die "Config is invalid."
+      write_unit
+      [ "$MODE" = sgo ] && { gen_sgo_config; write_sgo_unit; } || { systemctl disable --now "$SGOSVC" >/dev/null 2>&1; }
+      clear_bp_udp
+      svc_up || return 1
+      ok "Switched to: $(mode_name)" ;;
+    update-cores)
+      update_cores ;;
+    update-script)
+      _update_beta ;;
+    *)
+      echo "unknown web op: $op"; return 1 ;;
+  esac
 }
+
+web_ui_menu() {
+  local w
+  ttl "Web UI (Beta)"
+  printf "  1) Enable Master Web Panel (Iran)\n"
+  printf "  2) Enable Node Agent (Foreign)\n"
+  printf "  3) Remove Web UI / Agent\n"
+  printf "  0) Back\n"
+  ask w "Choice" "0"
+  case $w in
+    1) _web_setup_master ;;
+    2) _web_setup_agent ;;
+    3) _web_remove ;;
+    *) ;;
+  esac
+}
+
+_web_setup_master() {
+  local port pass
+  ask port "Master Panel port" "8899"
+  ask pass "Admin password" "$(new_pass)"
+  _web_write_py
+  cat > /etc/systemd/system/jooony-web.service <<EOF
+[Unit]
+Description=Jooony Web Panel
+After=network-online.target
+[Service]
+Environment=WEB_MODE=master
+Environment=WEB_PORT=$port
+Environment=JOOONY_PASS=$pass
+ExecStart=/usr/bin/python3 /opt/sb-tunnel/web/main.py
+Restart=always
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now jooony-web.service
+  ok "Master Web Panel started on port $port."
+  printf "URL: http://$(public_ip):$port\nPass: $pass\n"
+}
+
+_web_setup_agent() {
+  local port token
+  ask port "Agent port" "8898"
+  ask token "Agent token" "$(new_pass)"
+  _web_write_py
+  cat > /etc/systemd/system/jooony-agent.service <<EOF
+[Unit]
+Description=Jooony Node Agent
+After=network-online.target
+[Service]
+Environment=WEB_MODE=agent
+Environment=WEB_PORT=$port
+Environment=JOOONY_TOKEN=$token
+ExecStart=/usr/bin/python3 /opt/sb-tunnel/web/main.py
+Restart=always
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now jooony-agent.service
+  ok "Agent started on port $port."
+  printf "Token: $token\n"
+}
+
+_web_write_py() {
+  install -d -m 0700 /opt/sb-tunnel/web
+  cat > /opt/sb-tunnel/web/main.py <<'EOF'
+#!/usr/bin/env python3
+# Jooony Web UI (Beta) - Master panel + Node agent. Stdlib only, no pip/apt.
+# WEB_MODE=master|agent, WEB_PORT, JOOONY_PASS (master) / JOOONY_TOKEN (agent).
+import os, re, json, time, http.server, socketserver, threading, urllib.request, urllib.error
+from http.cookies import SimpleCookie
+from urllib.parse import parse_qs
+
+MODE   = os.environ.get("WEB_MODE", "master")
+PORT   = int(os.environ.get("WEB_PORT", "8899"))
+SECRET = (os.environ.get("JOOONY_PASS") or os.environ.get("JOOONY_TOKEN") or "jooony").encode()
+DIR    = "/opt/sb-tunnel"
+BIN    = os.path.join(DIR, "bin")
+STATE  = os.path.join(DIR, "state.conf")
+NODES  = os.path.join(DIR, "web", "nodes.json")
+
+def sh(cmd):
+    import subprocess
+    try:
+        r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
+        return r.returncode, r.stdout.strip(), r.stderr.strip()
+    except Exception as e:
+        return 1, "", str(e)
+
+def parse_state():
+    d = {}
+    if os.path.isfile(STATE):
+        with open(STATE) as f:
+            for line in f:
+                m = re.match(r'^([A-Z_]+)="(.*)"$', line.strip())
+                if m: d[m.group(1)] = m.group(2)
+    return d
+
+def svc(name):
+    return "active" if sh(f"systemctl is-active {name}")[0] == 0 else "inactive"
+
+def load_nodes():
+    if os.path.isfile(NODES):
+        try: return json.load(open(NODES))
+        except Exception: pass
+    return []
+
+def save_nodes(nodes):
+    os.makedirs(os.path.dirname(NODES), exist_ok=True)
+    json.dump(nodes, open(NODES, "w"), indent=2)
+
+def local_status():
+    st = parse_state()
+    return {
+        "role": st.get("ROLE", ""),
+        "mode": st.get("MODE", ""),
+        "ip": st.get("IP", ""),
+        "port": st.get("PORT", ""),
+        "ports": st.get("PORTS", ""),
+        "sni": st.get("SNI", ""),
+        "sb": svc("sb-tunnel"),
+        "sgo": svc("sb-tunnel-sgo") if st.get("MODE") == "sgo" else "-",
+        "bp": svc("sb-tunnel-udp") if st.get("BP_UDP") == "true" else "-",
+    }
+
+def ping_node(n):
+    try:
+        req = urllib.request.Request(f"http://{n['ip']}:{n['port']}/health",
+                                    headers={"X-Jooony-Token": n["token"]})
+        urllib.request.urlopen(req, timeout=5)
+        return True
+    except Exception:
+        return False
+
+def agent_status(token, host, port):
+    try:
+        req = urllib.request.Request(f"http://{host}:{port}/status",
+                                     headers={"X-Jooony-Token": token})
+        return json.load(urllib.request.urlopen(req, timeout=8))
+    except Exception as e:
+        return {"error": str(e)}
+
+def node_report():
+    out = []
+    for n in load_nodes():
+        rec = dict(n)
+        rec["alive"] = ping_node(n)
+        if rec["alive"]:
+            rec["status"] = agent_status(n["token"], n["ip"], n["port"])
+        out.append(rec)
+    return out
+
+def run_tunnel_op(op):
+    code, out, err = sh(f"bash {DIR}/jooony-beta.sh --web-op '{op}'")
+    return {"code": code, "out": out, "err": err or out}
+
+def run_update(cores, script):
+    res = {"local": [], "nodes": []}
+    if script:
+        res["local"].append(run_tunnel_op("update-script"))
+    if cores:
+        res["local"].append(run_tunnel_op("update-cores"))
+    for n in load_nodes():
+        if not ping_node(n): continue
+        try:
+            payload = json.dumps({"cores": cores, "script": script}).encode()
+            req = urllib.request.Request(f"http://{n['ip']}:{n['port']}/update-cores"
+                if cores else f"http://{n['ip']}:{n['port']}/update-script",
+                data=payload, headers={"X-Jooony-Token": n["token"], "Content-Type": "application/json"})
+            res["nodes"].append({"node": f"{n['ip']}:{n['port']}", "out": json.load(urllib.request.urlopen(req, timeout=120))})
+        except Exception as e:
+            res["nodes"].append({"node": f"{n['ip']}:{n['port']}", "err": str(e)})
+    return res
+
+def agent_apply(op):
+    return run_tunnel_op(op)
+
+def agent_update(which):
+    return run_tunnel_op("update-cores" if which == "cores" else "update-script")
+
+# ---------------- Auth (HMAC cookie) ----------------
+import hmac, hashlib
+def sign(payload):
+    return hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
+
+def make_cookie(val):
+    ts = str(int(time.time()))
+    return f"{val}.{ts}.{sign(val + '.' + ts)}"
+
+def verify_cookie(cval):
+    try:
+        val, ts, s = cval.rsplit(".", 2)
+        if int(ts) + 86400 < time.time(): return False
+        return hmac.compare_digest(s, sign(val + "." + ts))
+    except Exception:
+        return False
+
+def authed(headers):
+    if MODE == "agent":
+        return headers.get("X-Jooony-Token", "") == SECRET.decode()
+    c = headers.get("Cookie", "")
+    ck = SimpleCookie(); ck.load(c)
+    if "joo" in ck and verify_cookie(ck["joo"].value):
+        return True
+    return False
+
+# ---------------- HTTP handler ----------------
+class H(http.server.BaseHTTPRequestHandler):
+    server_version = "Jooony/1.0"
+    def log_message(self, *a): pass
+
+    def _send(self, code, body, ctype="application/json", extra=None):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        if extra:
+            for k, v in extra.items(): self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(n)) if n else {}
+
+    def do_GET(self):
+        p = self.path.split("?")[0]
+        if MODE == "agent":
+            self._agent_get(p); return
+        if p in ("/", "/index.html", "/login"):
+            if p == "/login" or not authed(self.headers):
+                self._send(200, PAGE, "text/html")
+                return
+        if not authed(self.headers) and p != "/api/health":
+            self._send(401, {"error": "unauthorized"}, extra={"Set-Cookie": "joo=; Path=/; Max-Age=0"})
+            return
+        if p == "/api/health": self._send(200, local_status()); return
+        if p == "/api/status": self._send(200, {"local": local_status(), "nodes": node_report()}); return
+        if p == "/api/nodes": self._send(200, load_nodes()); return
+
+    def do_POST(self):
+        p = self.path.split("?")[0]
+        if MODE == "agent":
+            if not self._agent_authed(): self._send(403, {"error": "bad token"}); return
+            body = self._read()
+            if p == "/apply":
+                self._send(200, agent_apply(body.get("op", "restart")))
+            elif p == "/update-cores":
+                self._send(200, agent_update("cores"))
+            elif p == "/update-script":
+                self._send(200, agent_update("script"))
+            elif p == "/status":
+                self._send(200, local_status())
+            else:
+                self._send(404, {"error": "not found"})
+            return
+
+        if p == "/api/login":
+            b = self._read()
+            if b.get("pass", "") == SECRET.decode():
+                cval = make_cookie("jooony")
+                self._send(200, {"ok": True}, extra={"Set-Cookie": f"joo={cval}; Path=/; HttpOnly; SameSite=Lax"})
+            else:
+                self._send(401, {"error": "bad password"})
+            return
+        if p == "/api/logout":
+            self._send(200, {"ok": True}, extra={"Set-Cookie": "joo=; Path=/; Max-Age=0"})
+            return
+        if p == "/api/nodes/add":
+            b = self._read()
+            ns = load_nodes()
+            ip = re.sub(r'[^0-9a-zA-Z.:_-]', '', b.get("ip", ""))
+            port = int(b.get("port", 8898)); token = b.get("token", "")
+            if not ip or not token: self._send(400, {"error": "ip+token required"}); return
+            ns.append({"ip": ip, "port": port, "token": token})
+            save_nodes(ns); self._send(200, {"ok": True})
+            return
+        if p == "/api/nodes/remove":
+            b = self._read()
+            key = b.get("key")
+            save_nodes([n for n in load_nodes() if not (f"{n['ip']}:{n['port']}" == key)])
+            self._send(200, {"ok": True}); return
+        if p == "/api/switch":
+            b = self._read(); self._send(200, run_tunnel_op(f"switch:{b.get('mode','reality')}"))
+            return
+        if p == "/api/restart":
+            self._send(200, run_tunnel_op("restart"))
+            return
+        if p == "/api/update":
+            b = self._read(); self._send(200, run_update(b.get("cores", True), b.get("script", True)))
+            return
+        self._send(404, {"error": "not found"})
+
+    def _agent_authed(self):
+        return self.headers.get("X-Jooony-Token", "") == SECRET.decode()
+
+    def _agent_get(self, p):
+        if p == "/health":
+            self._send(200, {"ok": True, "mode": "agent"})
+        elif p == "/status":
+            if self._agent_authed(): self._send(200, local_status())
+            else: self._send(403, {"error": "bad token"})
+        else:
+            self._send(404, {"error": "not found"})
+
+PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jooony Web Panel</title>
+<style>
+:root{--bg:#0b0e14;--card:#12161f;--fg:#e6edf3;--mut:#8b949e;--acc:#3fb950;--red:#f85149;--b:#21262d}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+.wrap{max-width:560px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:8px 0}h2{font-size:16px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--b);border-radius:10px;padding:14px;margin:10px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select{background:#0d1117;color:var(--fg);border:1px solid var(--b);border-radius:8px;padding:9px 10px;font-size:15px;width:100%}
+button{background:var(--acc);color:#04140a;border:0;border-radius:8px;padding:9px 14px;font-size:14px;font-weight:600;cursor:pointer}
+button.sec{background:var(--b);color:var(--fg)}button.red{background:var(--red);color:#fff}
+.mut{color:var(--mut);font-size:13px}.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px}
+.ok{background:#12261e;color:var(--acc)}.bad{background:#2d1518;color:var(--red)}
+pre{white-space:pre-wrap;word-break:break-word;background:#0d1117;border:1px solid var(--b);border-radius:8px;padding:10px;font-size:12px}
+.node{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--b)}
+.hide{display:none}.center{text-align:center;padding:40px 0}
+</style></head><body><div class="wrap">
+<div id="login" class="hide"><h1 class="center">Jooony Web Panel</h1>
+<div class="card center"><input id="pw" type="password" placeholder="Admin password" autofocus>
+<button id="blogin" style="margin-top:10px;width:100%">Sign in</button>
+<span id="lerr" class="mut" style="color:var(--red)"></span></div></div>
+<div id="app" class="hide">
+<h1>Jooony <span class="mut">Beta</span></h1>
+<div class="card" id="local"><div class="row"><span class="mut">Local</span><span class="pill" id="lstat">…</span></div>
+<div class="mut" id="ldetail"></div>
+<div class="row" style="margin-top:10px">
+<button class="sec" onclick="api('/api/restart')">Restart</button>
+<button class="sec" onclick="switchMode()">Switch</button>
+<select id="smode" class="mut" style="width:auto"><option>reality</option><option>hy2</option><option>sgo</option></select></div></div>
+<div class="card"><h2>Nodes</h2><div id="nodes"></div>
+<div class="row" style="margin-top:8px"><input id="nip" placeholder="IP"><input id="nport" placeholder="8898" style="width:90px"><input id="ntok" placeholder="token"><button class="sec" onclick="addNode()">Add</button></div></div>
+<div class="card"><h2>Update</h2>
+<div class="row"><button onclick="api('/api/update',{cores:true,script:true})">Update Script &amp; Cores</button></div>
+<div id="out" class="mut"></div></div>
+<button class="sec" style="width:100%;margin-top:8px" onclick="api('/api/logout')">Sign out</button>
+</div>
+</div>
+<script>
+async function api(u,b){let r=await fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+ if(r.status===401){showLogin();return null}
+ let j=await r.json().catch(()=>({}));out(j);return j}
+function out(j){document.getElementById('out').textContent=JSON.stringify(j,null,1)}
+function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide')}
+function showLogin(){document.getElementById('login').classList.remove('hide');document.getElementById('app').classList.add('hide')}
+let _timer=null;
+async function refresh(){let r=await fetch('/api/status');if(r.status===401){showLogin();clearInterval(_timer);return}
+ let d=await r.json();const l=d.local;
+ document.getElementById('lstat').textContent=l.sb==='active'?'ACTIVE':'INACTIVE';
+ document.getElementById('lstat').className='pill '+(l.sb==='active'?'ok':'bad');
+ document.getElementById('ldetail').textContent=`role=${l.role||'-'} mode=${l.mode||'-'} port=${l.port||'-'} sni=${l.sni||'-'}`;
+ let nn=document.getElementById('nodes');nn.innerHTML='';
+ for(const n of d.nodes){const el=document.createElement('div');el.className='node';
+  el.innerHTML=`<div><b>${n.ip}:${n.port}</b><div class="pill ${n.alive?'ok':'bad'}">${n.alive?'UP':'DOWN'}</div></div>`;
+  const b=document.createElement('button');b.className='red';b.textContent='Remove';
+  b.onclick=()=>api('/api/nodes/remove',{key:n.ip+':'+n.port});el.appendChild(b);nn.appendChild(el)}
+}
+async function addNode(){const ip=nip.value.trim(),port=parseInt(nport.value||'8898'),tok=ntok.value.trim();
+ if(!ip||!tok)return alert('IP and token required');
+ await api('/api/nodes/add',{ip,port,token:tok});refresh()}
+async function switchMode(){await api('/api/switch',{mode:smode.value})}
+blogin.onclick=async()=>{let r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:pw.value})});
+ if(r.status===200){document.getElementById('login').classList.add('hide');document.getElementById('app').classList.remove('hide');refresh();_timer=setInterval(refresh,10000)}
+ else lerr.textContent='Wrong password'}
+refresh();
+</script></body></html>"""
+
+Th = type("Th", (socketserver.ThreadingMixIn, socketserver.TCPServer),
+          {"allow_reuse_address": True, "daemon_threads": True})
+
+with Th(("0.0.0.0", PORT), H) as httpd:
+    print(f"jooony web {MODE} on :{PORT}")
+    httpd.serve_forever()
+EOF
+}
+
+_web_remove() {
+  systemctl disable --now jooony-web.service jooony-agent.service 2>/dev/null
+  rm -f /etc/systemd/system/jooony-web.service /etc/systemd/system/jooony-agent.service
+  rm -rf /opt/sb-tunnel/web
+  systemctl daemon-reload
+  ok "Web UI / Agent removed."
+}
+
 
 # ---------- Entry point ----------
 need_root
@@ -1483,5 +1903,6 @@ ensure_full_script "$0"
 case ${1:-} in
   --auto-sni) auto_sni ;;
   --status)   show_status ;;
+  --web-op)   web_op "${2:-}" ;;
   *)          menu ;;
 esac
