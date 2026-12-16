@@ -1399,7 +1399,7 @@ show_status() {
     fi
   fi
   echo "   Listen:"
-  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof|python3|dnstt|slipstream" | awk '{print "     ",$1,$5}' | sort -u | head -20
+  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof|python3|sb-tunnel-smtp|dnstt|slipstream" | awk '{print "     ",$1,$5}' | sort -u | head -20
   echo "   Last service log:"
   journalctl -u "$main_svc" -n 10 --no-pager --output cat 2>/dev/null | sed 's/^/     /'
   hr
@@ -2336,6 +2336,7 @@ install_smtp_tunnel() {
 
 _install_smtp_foreign() {
   ttl "SMTP Foreign (Exit) - Server Side"
+  printf "  ${D}Note: Port 25 blocked by most VPS providers. Port 587 (or custom) recommended.${N}\n"
   local sport
   ask sport "SMTP listen port (587 | 25 | custom)" "587"
   valid_port "$sport" || sport=587
@@ -2468,7 +2469,7 @@ async def pump(r, w):
 
 async def main():
     if ROLE == "server":
-        s = await asyncio.start_server(handle_client, "0.0.0.0", PORT)
+        s = await asyncio.start_server(handle_client, host="0.0.0.0", port=PORT)
         print(f"SMTP server listen on {PORT}", flush=True)
         async with s: await s.serve_forever()
     else:
@@ -2476,7 +2477,7 @@ async def main():
         servers = []
         for p in PORTS:
             pl = int(p.split("=")[0]) if "=" in p else int(p)
-            s = await asyncio.start_server(handle_client, "0.0.0.0", pl)
+            s = await asyncio.start_server(handle_client, host="0.0.0.0", port=pl)
             servers.append(s)
         print(f"SMTP client forwarding {[int(p.split('=')[0]) if '=' in p else int(p) for p in PORTS]}", flush=True)
         await asyncio.gather(*[s.serve_forever() for s in servers])
