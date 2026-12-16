@@ -14,6 +14,7 @@ SGOCONF=$DIR/sgo.ini
 SMTPSCRIPT=$DIR/smtp_tunnel.py
 DNSUNIT=/etc/systemd/system/sb-tunnel-dns.service
 STATE=$DIR/state.conf
+REMOTESDIR=$DIR/remotes
 CERT=$DIR/cert.pem
 KEY=$DIR/key.pem
 LOG=$DIR/sb-tunnel.log
@@ -132,6 +133,9 @@ header() {
   else
     printf "   State: %s   ${D}|${N}   No tunnel installed yet.\n" "$(svc_state)"
   fi
+  local xcount=0
+  [ -d "$REMOTESDIR" ] && xcount=$(find "$REMOTESDIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+  [ "$xcount" -gt 0 ] && printf "   ${D}Extra tunnels: ${Y}%s${N}\n" "$xcount"
   hr
 }
 
@@ -1830,6 +1834,7 @@ menu() {
     printf "  ${G}7${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}8${N}) Stop / Remove Tunnel\n"
     printf "  ${G}9${N}) Backup / Restore\n"
+    printf "  ${G}10${N}) Multi-Foreign Tunnels ${D}(1 Iran -> N Foreign)${N}\n"
     printf "  ${D}0) Exit${N}\n"
     hr
     ask ch "Choice" ""
@@ -1870,6 +1875,7 @@ menu() {
           2) do_restore ;;
           *) do_backup ;;
         esac ;;
+      10) menu_multi_foreign ;;
       0|"")  exit 0 ;;
       *)     warn "Invalid choice." ;;
     esac
@@ -2509,6 +2515,400 @@ LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 EOF
+}
+
+# ---------- Multi-Foreign Tunnels (1 Iran -> N Foreign) ----------
+# Extra tunnels stored in $REMOTESDIR/<name>/ with isolated systemd units (sb-tunnel-x-<name>).
+# Primary tunnel (/opt/sb-tunnel, sb-tunnel.service) is 100% untouched.
+
+menu_multi_foreign() {
+  ttl "Multi-Foreign Tunnels ${D}(1 Iran -> N Foreign)${N}"
+  printf "  ${D}Primary tunnel stays active. Extra tunnels use isolated profiles.${N}\n\n"
+  printf "  1) Add / Start Extra Tunnel\n"
+  printf "  2) List & Status of Extra Tunnels\n"
+  printf "  3) Stop / Remove Extra Tunnel\n"
+  printf "  0) Back\n"
+  local ch
+  ask ch "Choice" "1"
+  case $ch in
+    1) _xremote_add ;;
+    2) _xremote_list ;;
+    3) _xremote_remove ;;
+    0) return 0 ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+_xremote_add() {
+  ttl "Add / Start Extra Tunnel"
+  load_state
+  [ "${ROLE:-}" = iran ] || die "Extra tunnels only for Iran (Entry) server."
+  
+  local name
+  ask name "Profile name (lowercase, no spaces)" ""
+  [ -n "$name" ] || die "Name required."
+  [[ $name =~ ^[a-z0-9_-]+$ ]] || die "Invalid name (use lowercase, digits, dash, underscore only)."
+  
+  local xdir="$REMOTESDIR/$name"
+  [ -d "$xdir" ] && die "Profile '$name' already exists."
+  
+  local xmode
+  printf "  ${B}Mode for ${name}:${N}\n"
+  printf "    1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) BackPack Reverse\n"
+  ask xmode "Choice" "1"
+  case $xmode in
+    2) xmode=hy2 ;;
+    3) xmode=sgo ;;
+    4) xmode=backpack ;;
+    *) xmode=reality ;;
+  esac
+  
+  warn "Use a FREE forwarded port (not in primary tunnel PORTS)."
+  warn "If BackPack Reverse, pick a FREE tunnel port (not ${PORT:-?})."
+  
+  local code xpeer xport xuuid xpub xsid xhypass xobfs xsni xsni_list xports
+  local xbp_transport xbp_token xbp_sni xbp_udp xsgo_port xfake_sni xfragment xsgo_list
+  
+  if [ "$xmode" = backpack ]; then
+    ask code "BackPack reverse code (from extra Foreign)" ""
+    [ -n "$code" ] || die "Reverse code required."
+    code=$(printf '%s' "${code#SB3R:}" | base64 -d 2>/dev/null) || die "Invalid reverse code."
+    code=${code#SB3R|}
+    IFS='|' read -r xpeer xport xbp_transport xbp_token xbp_sni xports xbp_udp <<< "$code"
+    [ "${xbp_udp:-}" = true ] || xbp_udp=false
+    valid_host "${xpeer:-}" && valid_port "${xport:-}" || die "Reverse code incomplete."
+  else
+    ask code "Connect code (SB2 from extra Foreign)" ""
+    [ -n "$code" ] || die "Connect code required."
+    code=${code#SB2:}
+    local payload
+    payload=$(printf '%s' "$code" | base64 -d 2>/dev/null) || die "Invalid connect code."
+    payload=${payload#SB2|}
+    IFS='|' read -r xpeer xport xuuid xsni xsni_list xpub xsid xhypass xobfs <<< "$payload"
+    valid_host "${xpeer:-}" && valid_port "${xport:-}" && [ -n "${xuuid:-}" ] || die "Connect code incomplete."
+    [ -z "${xsni_list:-}" ] && xsni_list=$xsni
+    xsni=${xsni_list%%,*}
+    
+    if [ "$xmode" = sgo ]; then
+      ask xsgo_list "SGO SNI list (comma-separated)" "hcaptcha.com,www.cloudflare.com,cdn.jsdelivr.net,www.bing.com"
+      xfake_sni=${xsgo_list%%,*}
+      xsgo_port=40443
+      # Auto-offset SGO port if primary uses 40443
+      [ -f "$SGOCONF" ] && xsgo_port=40444
+      xfragment=false
+    fi
+  fi
+  
+  ask xports "Forwarded ports for $name (single or comma list)" ""
+  [ -n "$xports" ] || die "At least one port required."
+  
+  install -d -m 0700 "$xdir"
+  
+  # Write state
+  cat > "$xdir/state.conf" <<EOF
+XROLE=iran
+XMODE=$xmode
+XPEER=${xpeer:-}
+XPORT=${xport:-}
+XUUID=${xuuid:-}
+XPUB=${xpub:-}
+XSID=${xsid:-}
+XHYPASS=${xhypass:-}
+XOBFS=${xobfs:-}
+XSNI=${xsni:-}
+XSNI_LIST=${xsni_list:-}
+XPORTS=$xports
+XBP_TRANSPORT=${xbp_transport:-}
+XBP_TOKEN=${xbp_token:-}
+XBP_SNI=${xbp_sni:-}
+XBP_UDP=${xbp_udp:-}
+XSGO_PORT=${xsgo_port:-}
+XFAKE_SNI=${xfake_sni:-}
+XFRAGMENT=${xfragment:-}
+XSGO_LIST=${xsgo_list:-}
+EOF
+  chmod 0600 "$xdir/state.conf"
+  
+  # Generate config
+  _xremote_gen_config "$name"
+  
+  # Write systemd unit
+  _xremote_write_unit "$name"
+  
+  systemctl daemon-reload
+  systemctl enable --now "sb-tunnel-x-$name" >/dev/null 2>&1
+  sleep 1
+  
+  if systemctl is-active --quiet "sb-tunnel-x-$name"; then
+    ok "Extra tunnel '$name' started."
+    if [ "$xmode" = sgo ]; then
+      systemctl is-active --quiet "sb-tunnel-x-$name-sgo" || warn "SGO helper did not start."
+    fi
+  else
+    warn "Service did not start; log:"
+    journalctl -u "sb-tunnel-x-$name" -n 15 --no-pager --output cat
+    return 1
+  fi
+}
+
+_xremote_list() {
+  ttl "List & Status of Extra Tunnels"
+  [ -d "$REMOTESDIR" ] || { ok "No extra tunnels yet."; return 0; }
+  local d name st mode peer ports
+  local found=0
+  for d in "$REMOTESDIR"/*; do
+    [ -d "$d" ] || continue
+    name=$(basename "$d")
+    found=1
+    . "$d/state.conf" 2>/dev/null || true
+    st=$(systemctl is-active "sb-tunnel-x-$name" 2>/dev/null || echo "inactive")
+    mode=${XMODE:-?}
+    peer="${XPEER:-?}:${XPORT:-?}"
+    ports=${XPORTS:-?}
+    printf "  ${B}%s${N}  %s  ${D}%s -> %s  ports: %s${N}\n" "$name" \
+      "$([ "$st" = active ] && printf "${G}ACTIVE${N}" || printf "${R}INACTIVE${N}")" \
+      "$mode" "$peer" "$ports"
+  done
+  [ "$found" = 0 ] && ok "No extra tunnels yet."
+}
+
+_xremote_remove() {
+  ttl "Stop / Remove Extra Tunnel"
+  [ -d "$REMOTESDIR" ] || { ok "No extra tunnels to remove."; return 0; }
+  local name
+  ask name "Profile name to remove" ""
+  [ -n "$name" ] || { warn "No name given."; return 0; }
+  local xdir="$REMOTESDIR/$name"
+  [ -d "$xdir" ] || die "Profile '$name' not found."
+  
+  systemctl disable --now "sb-tunnel-x-$name" >/dev/null 2>&1
+  systemctl disable --now "sb-tunnel-x-$name-sgo" >/dev/null 2>&1
+  systemctl disable --now "sb-tunnel-x-$name-udp" >/dev/null 2>&1
+  systemctl disable --now "sb-tunnel-x-$name-smtp" >/dev/null 2>&1
+  systemctl disable --now "sb-tunnel-x-$name-dns" >/dev/null 2>&1
+  
+  rm -f "/etc/systemd/system/sb-tunnel-x-$name.service"
+  rm -f "/etc/systemd/system/sb-tunnel-x-$name-sgo.service"
+  rm -f "/etc/systemd/system/sb-tunnel-x-$name-udp.service"
+  rm -f "/etc/systemd/system/sb-tunnel-x-$name-smtp.service"
+  rm -f "/etc/systemd/system/sb-tunnel-x-$name-dns.service"
+  
+  systemctl daemon-reload
+  rm -rf "$xdir"
+  ok "Extra tunnel '$name' removed."
+}
+
+_xremote_gen_config() {
+  local name=$1 xdir="$REMOTESDIR/$name"
+  . "$xdir/state.conf"
+  local xconf="$xdir/config.json"
+  local xbpconf="$xdir/backpack.toml"
+  local xsgoconf="$xdir/sgo.ini"
+  
+  case $XMODE in
+    backpack)
+      cat > "$xbpconf" <<EOF
+[client]
+remote_addr = "${XPEER}:${XPORT}"
+transport = "$XBP_TRANSPORT"
+token = "$XBP_TOKEN"
+connection_pool = 8
+retry_interval = 3
+nodelay = true
+log_level = "info"
+EOF
+      ;;
+    sgo)
+      cat > "$xsgoconf" <<EOF
+listen = 127.0.0.1:$XSGO_PORT
+connect = $XPEER:$XPORT
+fake-sni = $XFAKE_SNI
+utls = chrome
+fake-repeat = 1
+fake-delay = 2ms
+ack-timeout = 2s
+injector = active
+enable-fragment = $XFRAGMENT
+fragment-delay = 500ms
+sni-chunk = 3
+EOF
+      local p first=1 inb="" out
+      for p in $XPORTS; do
+        if [[ $p == *=* ]]; then
+          local listen=${p%%=*} target=${p#*=}
+          local tgt_addr=127.0.0.1 tgt_port=$target
+          if [[ $target == *:* ]]; then
+            tgt_addr=${target%%:*}; tgt_port=${target#*:}
+          fi
+          [ $first = 1 ] && first=0 || inb+=','
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
+        else
+          [ $first = 1 ] && first=0 || inb+=','
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
+        fi
+      done
+      out=$(cat <<EOFOUT
+    {
+      "type": "vless", "tag": "tunnel", "server": "127.0.0.1", "server_port": $XSGO_PORT,
+      "uuid": "$XUUID",
+      "tcp_fast_open": true,
+      "tls": {
+        "enabled": true, "server_name": "$XSNI",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "$XPUB", "short_id": "$XSID" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOFOUT
+)
+      cat > "$xconf" <<EOF
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+$inb
+  ],
+  "outbounds": [
+$out
+  ]
+}
+EOF
+      ;;
+    hy2)
+      local p first=1 inb="" out
+      for p in $XPORTS; do
+        if [[ $p == *=* ]]; then
+          local listen=${p%%=*} target=${p#*=}
+          local tgt_addr=127.0.0.1 tgt_port=$target
+          if [[ $target == *:* ]]; then
+            tgt_addr=${target%%:*}; tgt_port=${target#*:}
+          fi
+          [ $first = 1 ] && first=0 || inb+=','
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
+        else
+          [ $first = 1 ] && first=0 || inb+=','
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
+        fi
+      done
+      out=$(cat <<EOFOUT
+    {
+      "type": "hysteria2", "tag": "tunnel", "server": "$XPEER", "server_port": $XPORT,
+      "password": "$XHYPASS",
+      "obfs": { "type": "salamander", "password": "$XOBFS" },
+      "tls": { "enabled": true, "server_name": "$XSNI", "alpn": [ "h3" ], "insecure": true }
+    }
+EOFOUT
+)
+      cat > "$xconf" <<EOF
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+$inb
+  ],
+  "outbounds": [
+$out
+  ]
+}
+EOF
+      ;;
+    reality)
+      local p first=1 inb="" out
+      for p in $XPORTS; do
+        if [[ $p == *=* ]]; then
+          local listen=${p%%=*} target=${p#*=}
+          local tgt_addr=127.0.0.1 tgt_port=$target
+          if [[ $target == *:* ]]; then
+            tgt_addr=${target%%:*}; tgt_port=${target#*:}
+          fi
+          [ $first = 1 ] && first=0 || inb+=','
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
+        else
+          [ $first = 1 ] && first=0 || inb+=','
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
+        fi
+      done
+      out=$(cat <<EOFOUT
+    {
+      "type": "vless", "tag": "tunnel", "server": "$XPEER", "server_port": $XPORT,
+      "uuid": "$XUUID",
+      "tcp_fast_open": true,
+      "tls": {
+        "enabled": true, "server_name": "$XSNI",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "$XPUB", "short_id": "$XSID" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOFOUT
+)
+      cat > "$xconf" <<EOF
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+$inb
+  ],
+  "outbounds": [
+$out
+  ]
+}
+EOF
+      ;;
+  esac
+}
+
+_xremote_write_unit() {
+  local name=$1 xdir="$REMOTESDIR/$name"
+  . "$xdir/state.conf"
+  local xunit="/etc/systemd/system/sb-tunnel-x-$name.service"
+  local exec_cmd
+  
+  case $XMODE in
+    backpack)
+      exec_cmd="$BIN/backpack -c $xdir/backpack.toml"
+      ;;
+    sgo|reality|hy2)
+      exec_cmd="$BIN/sing-box run -c $xdir/config.json"
+      ;;
+  esac
+  
+  cat > "$xunit" <<EOF
+[Unit]
+Description=sb-tunnel extra: $name ($XMODE)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=$exec_cmd
+WorkingDirectory=$xdir
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  
+  if [ "$XMODE" = sgo ]; then
+    local xsgounit="/etc/systemd/system/sb-tunnel-x-$name-sgo.service"
+    cat > "$xsgounit" <<EOF
+[Unit]
+Description=sb-tunnel extra $name SNI-Spoofing helper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=$xdir
+ExecStart=$BIN/sni-spoofing -config $xdir/sgo.ini
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl enable --now "sb-tunnel-x-$name-sgo" >/dev/null 2>&1
+  fi
 }
 
 # ---------- Entry point ----------
