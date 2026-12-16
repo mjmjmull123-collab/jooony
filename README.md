@@ -1,20 +1,24 @@
 # jooony
 
-A lightweight, isolated, zero-bloat CLI tunnel manager for **Iran ⇄ Foreign** servers powered by **sing-box**, **SNI-Spoofing-Go**, and **BackPack**.
+A lightweight, isolated, zero-bloat CLI tunnel manager for **Iran ⇄ Foreign** servers powered by **sing-box** and **BackPack**.
 
 اسکریپت سبک، ایزوله و بدون وابستگی برای راه‌اندازی سریع تانل‌های مستقیم و معکوس بین سرور **ایران و خارج** (بدون تداخل با پنل‌های `3x-ui` یا مرزبان).
 
-**Current beta build: `v1.2.0-beta.1`** — test before switching from stable.
+**Current stable release: `v1.2.0`**
 
 ## Quick Install
 
-**Primary (via jooony domain — beta):**
+**Primary (GitHub — stable):**
 
-    bash <(curl -fsSL http://sb.jooony.ir/jooony-beta.sh)
+    bash <(curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh)
 
-**Backup (GitHub, with Iran mirror fallback — for outages on sb.jooony.ir):**
+**Backup (ghfast.top mirror — for GitHub outages):**
 
-    mkdir -p /opt/sb-tunnel && (curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh -o /opt/sb-tunnel/jooony-beta.sh || curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/sb-tunnel/main/jooony-beta.sh -o /opt/sb-tunnel/jooony-beta.sh) && chmod +x /opt/sb-tunnel/jooony-beta.sh && /opt/sb-tunnel/jooony-beta.sh
+    bash <(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh)
+
+**Fallback (direct domain):**
+
+    bash <(curl -fsSL http://sb.jooony.ir/jooony.sh)
 
 Run menu anytime:
 
@@ -34,7 +38,6 @@ Run menu anytime:
 Run on the **Foreign (Exit)** server first, copy the generated `SB2:...` code, then run on the **Iran (Entry)** server:
 - **VLESS + Reality + Auto-SNI:** Daily use with real TLS camouflage and automatic SNI failover.
 - **Hysteria2 (UDP + Salamander):** High-speed UDP/QUIC transport for lossy networks.
-- **SNI-Spoofing-Go (SNI Spoof):** Direct TLS SNI spoofing (with optional Fragment) for DPI-filtered routes.
 
 ### 2. Reverse Tunnel (`Iran first -> Foreign second`)
 Run on the **Iran (Entry)** server first, copy the generated `SB3R:...` code, then run on the **Foreign (Exit)** server:
@@ -48,4 +51,4 @@ Run on the **Iran (Entry)** server first, copy the generated `SB3R:...` code, th
 ## Management
 - **Status/Test:** Check active services, listening ports, and live connection logs.
 - **Stop/Remove:** Cleanly removes `/opt/sb-tunnel/` and its systemd services without touching other apps.
-- **Update:** Updates `sb-tunnel.sh` while preserving active configs and tunnels.
+- **Update:** Updates `jooony.sh` while preserving active configs and tunnels.
