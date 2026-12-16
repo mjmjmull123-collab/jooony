@@ -4,7 +4,7 @@ A lightweight, isolated, zero-bloat CLI tunnel manager for **Iran ⇄ Foreign** 
 
 اسکریپت سبک، ایزوله و بدون وابستگی برای راه‌اندازی سریع تانل‌های مستقیم و معکوس بین سرور **ایران و خارج** (بدون تداخل با پنل‌های `3x-ui` یا مرزبان).
 
-**Current stable release: `v1.2.0`**
+**Current stable release: `v1.2.1`**
 
 ## Quick Install
 
@@ -30,7 +30,10 @@ Run menu anytime:
 - **Fully Isolated:** All binaries and configs live strictly inside `/opt/sb-tunnel/` (no `apt` bloat, safe alongside `3x-ui`, `Marzban`, or Docker).
 - **1-Line Connect Code:** Generates a single copy-paste code (`SB2:...` / `SB3R:...`) on Step 1 for fast setup on Step 2.
 - **Multi-Port & Port Range:** Supports single ports (`443`), comma-separated ports (`443,8443,2096`), ranges (`10000-10005`), and mappings (`443=127.0.0.1:2096`).
-- **BBR & Auto-Update:** Built-in BBR (`fq`) tuning and non-destructive script updates.
+- **BBR & Auto-Update:** Built-in TCP/UDP + BBR tuning and non-destructive script updates.
+- **Auto-Heal:** Optional 60s watchdog restarts a tunnel that fails its service and peer-port check twice in a row.
+- **Backup / Restore:** Export and reimport `/opt/sb-tunnel` configs, keys, and state (binaries excluded).
+- **Pre-Install Benchmark:** ICMP loss, latency, jitter, TCP, and TLS probe with a mode recommendation, before anything is installed.
 
 ## Tunnel Modes & Setup Order
 
@@ -50,5 +53,6 @@ Run on the **Iran (Entry)** server first, copy the generated `SB3R:...` code, th
 
 ## Management
 - **Status/Test:** Check active services, listening ports, and live connection logs.
+- **Edit / Switch:** Change ports, SNI, Auto-Heal, or fast-swap the direct mode without a reinstall.
 - **Stop/Remove:** Cleanly removes `/opt/sb-tunnel/` and its systemd services without touching other apps.
-- **Update:** Updates `jooony.sh` while preserving active configs and tunnels.
+- **Update:** Updates `jooony.sh` (stable) or `jooony-beta.sh` (testing) while preserving active configs and tunnels.

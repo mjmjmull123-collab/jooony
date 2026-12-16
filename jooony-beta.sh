@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jooony v1.2.1-beta.1 - Powered by sing-box / BackPack
+# jooony v1.2.1-beta.2 - Powered by sing-box / BackPack
 # Portable, isolated, English-only. GPL-3.0. BETA BUILD.
 
 set -uo pipefail
@@ -28,7 +28,7 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.1-beta.1
+VER=1.2.1-beta.2
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -1450,8 +1450,11 @@ route_bench() {
   local raw_ping
   raw_ping=$(ping -c 3 -W 2 "$ip" 2>/dev/null) || true
   if [ -n "$raw_ping" ]; then
-    loss=$(echo "$raw_ping" | awk -F'/' '/packet loss/ {print $5; exit}')
-    [ -n "$loss" ] && loss="${loss}%" || loss="unknown"
+    # Linux iputils: "3 packets transmitted, 3 received, 0% packet loss, time 2000ms"
+    # BusyBox: "3 packets transmitted, 3 packets received, 0% packet loss"
+    # Field-split on '/' misses both (no slash on that line) and always reports unknown.
+    loss=$(echo "$raw_ping" | sed -n 's/.*[[:space:]]\([0-9.]\{1,\}%\) packet loss.*/\1/p' | head -1)
+    [ -n "$loss" ] || loss="unknown"
     read -ra lat_samples <<< "$(echo "$raw_ping" | grep -oE 'time=[0-9.]+ ?ms' | sed 's/time=//;s/ *ms//' | tr '\n' ' ')"
     if [ ${#lat_samples[@]} -gt 0 ]; then
       min_lat=$(printf '%s\n' "${lat_samples[@]}" | sort -n | head -1)
@@ -1485,11 +1488,11 @@ route_bench() {
   # Recommendation
   local rec
   if [ "$t1" = ok ] && [ "$t2" = ok ]; then
-    rec="1) VLESS + Reality + Auto-SNI  ${D}open TCP+TLS, 443 camouflage${N}"
+    rec="1) VLESS+Reality+Auto-SNI (TCP+TLS open)"
   elif [ "$t1" = ok ]; then
-    rec="2) Hysteria2 (UDP)  ${D}TCP open, TLS blocked, try UDP${N}"
+    rec="2) Hysteria2 UDP (TCP open, TLS blocked)"
   else
-    rec="4) BackPack Reverse  ${D}direct route blocked, Iran-first reverse${N}"
+    rec="4) BackPack Reverse (direct blocked)"
   fi
 
   {
@@ -1761,7 +1764,7 @@ menu() {
     printf "  ${G}4${N}) BackPack Reverse  ${D}(TCP Mux / Stealth / WSS / PCK / ICMP)${N}\n"
     printf "  ${M}Manage${N}\n"
     printf "  ${G}5${N}) Status & Live Test\n"
-    printf "  ${G}6${N}) Edit / Switch Active Tunnel  ${D}(Ports / SNI / Auto-Heal / Fast Swap / Restart)${N}\n"
+    printf "  ${G}6${N}) Edit / Switch Tunnel (Ports / SNI / Heal / Swap)\n"
     printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
     printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}9${N}) Stop / Remove Tunnel\n"

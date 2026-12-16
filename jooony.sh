@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jooony v1.2.0 - Powered by sing-box / BackPack
+# jooony v1.2.1 - Powered by sing-box / BackPack
 # Portable, isolated, English-only. GPL-3.0.
 
 set -uo pipefail
@@ -20,12 +20,15 @@ SGOUNIT=/etc/systemd/system/sb-tunnel-sgo.service
 BPUUNIT=/etc/systemd/system/sb-tunnel-udp.service
 WDUNIT=/etc/systemd/system/sb-tunnel-watchdog.service
 WDTIMER=/etc/systemd/system/sb-tunnel-watchdog.timer
+HEALUNIT=/etc/systemd/system/sb-tunnel-heal.service
+HEALTIMER=/etc/systemd/system/sb-tunnel-heal.timer
+HEALSCRIPT=$DIR/heal-check.sh
 WRAP=/usr/local/bin/jooony
 SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 
-VER=1.2.0
+VER=1.2.1
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -77,7 +80,7 @@ save_state() {
   local k
   {
     for k in ROLE MODE IP PEER PORT UUID PRIV PUB SID SNI SNI_LIST HYPASS OBFS \
-             BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST; do
+             BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST HEAL_ON; do
       printf '%s="%s"\n' "$k" "${!k:-}"
     done
   } > "$STATE"
@@ -490,7 +493,7 @@ ensure_full_script() {
     /opt/sb-tunnel/jooony.sh) ;;
     /dev/fd/*|/dev/fd/63|/dev/fd/64)
       if [ -s "$DIR/jooony.sh" ]; then return 0; fi
-      local tmp=$DIR/.jooony.self url got=0
+      local tmp=$DIR/.jooony-beta.self url got=0
       for url in "${UPDATE_URLS[@]}"; do
         if curl -fsSL --max-time 60 "$url" -o "$tmp" 2>/dev/null; then
           [ "$(stat -c%s "$tmp" 2>/dev/null || echo 0)" -gt 5000 ] && got=1 && break
@@ -516,10 +519,150 @@ ensure_full_script() {
   esac
 }
 
-# ---------- Edit Active Tunnel (menu 10) ----------
+# ---------- Auto-Heal Watchdog ----------
+# Runs every 60s via systemd timer. If tunnel service + peer/port check
+# fails 2 consecutive times, restarts the tunnel service and logs to heal.log.
+install_heal_if_on() {
+  load_state
+  [ "${HEAL_ON:-}" = true ] || return 0
+  install_heal
+}
+
+install_heal() {
+  # Write the heal-check script (self-contained, reads state.conf directly)
+  cat > "$HEALSCRIPT" <<'EOFHEAL'
+#!/usr/bin/env bash
+# jooony Auto-Heal check
+set -uo pipefail
+DIR=/opt/sb-tunnel
+HEALLOG=$DIR/heal.log
+FAILFILE=$DIR/.heal_fail_count
+FAILS=2
+
+load_state() { [ -f "$DIR/state.conf" ] && . "$DIR/state.conf"; }
+
+check() {
+  local rc=0
+  load_state
+  [ -n "${ROLE:-}" ] || return 0   # nothing installed, skip
+  case "${MODE:-}" in
+    backpack|sgo|reality|hy2) ;;
+    *) return 0 ;;
+  esac
+  # Check main service
+  case "${MODE:-}" in
+    sgo)
+      systemctl is-active --quiet sb-tunnel-sgo || rc=1
+      ;;
+    *)
+      systemctl is-active --quiet sb-tunnel || rc=1
+      ;;
+  esac
+  # Check UDP companion if enabled
+  [ "${BP_UDP:-}" = true ] && { systemctl is-active --quiet sb-tunnel-udp || rc=1; }
+  # Check peer/port if Iran role
+  if [ "${ROLE:-}" = iran ] && [ -n "${PEER:-}" ] && [ -n "${PORT:-}" ]; then
+    timeout 6 bash -c ": <>/dev/tcp/$PEER/$PORT" 2>/dev/null || rc=1
+  fi
+  return $rc
+}
+
+if check; then
+  rm -f "$FAILFILE"
+  printf '%s healthy - service+port OK\n' "$(date -Is)" >> "$HEALLOG" 2>/dev/null || true
+else
+  cnt=$(cat "$FAILFILE" 2>/dev/null || echo 0)
+  cnt=$((cnt + 1))
+  printf '%s' "$cnt" > "$FAILFILE"
+  if [ "$cnt" -ge "$FAILS" ]; then
+    printf '%s FAIL x%s - restarting services\n' "$(date -Is)" "$cnt" >> "$HEALLOG"
+    load_state
+    case "${MODE:-}" in
+      sgo) systemctl restart sb-tunnel-sgo sb-tunnel 2>/dev/null || true ;;
+      backpack)
+        systemctl restart sb-tunnel 2>/dev/null || true
+        [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp 2>/dev/null || true
+        ;;
+      *) systemctl restart sb-tunnel 2>/dev/null || true ;;
+    esac
+    sleep 2
+    # Trim heal log to last 200 lines
+    tail -200 "$HEALLOG" > "$HEALLOG.tmp" 2>/dev/null && mv "$HEALLOG.tmp" "$HEALLOG" || true
+  else
+    printf '%s FAIL x%s (waiting for %s)\n' "$(date -Is)" "$cnt" "$FAILS" >> "$HEALLOG" 2>/dev/null || true
+  fi
+fi
+exit 0
+EOFHEAL
+  chmod 0755 "$HEALSCRIPT"
+
+  cat > "$HEALUNIT" <<EOF
+[Unit]
+Description=jooony Auto-Heal Watchdog Check
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$HEALSCRIPT
+EOF
+
+  cat > "$HEALTIMER" <<EOF
+[Unit]
+Description=jooony Auto-Heal Watchdog (every 60s)
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+Unit=sb-tunnel-heal.service
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable --now sb-tunnel-heal.timer >/dev/null 2>&1
+  ok "Auto-Heal watchdog installed (sb-tunnel-heal.timer, every 60s)."
+}
+
+enable_heal() {
+  load_state
+  [ "${HEAL_ON:-}" = true ] && { ok "Auto-Heal is already ON."; return 0; }
+  HEAL_ON=true
+  save_state
+  install_heal
+}
+
+disable_heal() {
+  load_state
+  [ "${HEAL_ON:-}" != true ] && { ok "Auto-Heal is already OFF."; return 0; }
+  HEAL_ON=
+  save_state
+  systemctl disable --now sb-tunnel-heal.timer 2>/dev/null || true
+  rm -f "$HEALUNIT" "$HEALTIMER" "$HEALSCRIPT" "$HEALLOG" "$DIR/.heal_fail_count"
+  systemctl daemon-reload 2>/dev/null || true
+  ok "Auto-Heal watchdog disabled and removed."
+}
+
+toggle_heal() {
+  load_state
+  [ -n "${ROLE:-}" ] || { warn "No tunnel installed; Auto-Heal needs a tunnel."; return 0; }
+  local cur
+  if [ "${HEAL_ON:-}" = true ]; then cur="ON"; else cur="OFF"; fi
+  local a
+  ask a "Auto-Heal is $cur. Enable? (y) / Disable? (n) / enter=keep" ""
+  case $a in
+    [yY]*) enable_heal ;;
+    [nN]*) disable_heal ;;
+    *) ok "Auto-Heal left as $cur." ;;
+  esac
+}
+
+# ---------- Edit Active Tunnel (menu 6) ----------
 # Edit the currently active tunnel without removing/re-creating it:
 #  - add / remove forwarded ports (Direct + BackPack)
 #  - change the SNI list (Reality / SNI-Spoofing-Go)
+#  - toggle Auto-Heal Watchdog
 #  - regenerate configs and restart the active service(s)
 edit_active_tunnel() {
   load_state
@@ -532,17 +675,15 @@ edit_active_tunnel() {
   ttl "Edit Active Tunnel  ${D}$(mode_name)${N}"
   printf "  1) Edit Forwarded Ports        ${D}(add / remove, Direct + BackPack)${N}\n"
   printf "  2) Edit SNI List               ${D}(Reality: SNI_LIST / SGO: SGO_LIST)${N}\n"
-  printf "  3) Regenerate + Restart        ${D}clean rebuild of config(s), service restart${N}\n"
+  printf "  3) Toggle Auto-Heal            ${D}(enable/disable heal watchdog)${N}\n"
+  printf "  4) Regenerate + Restart        ${D}clean rebuild of config(s), service restart${N}\n"
   ask m "Choice" "1"
   case $m in
-    1)
-      _eat_ports ;;
-    2)
-      _eat_sni ;;
-    3)
-      _eat_restart ;;
-    *)
-      warn "No choice made." ;;
+    1)  _eat_ports ;;
+    2)  _eat_sni ;;
+    3)  toggle_heal ;;
+    4)  _eat_restart ;;
+    *)  warn "No choice made." ;;
   esac
   load_state
   ok "Tunnel updated. Mode: $(mode_name)"
@@ -657,6 +798,7 @@ _eat_restart() {
       ;;
   esac
   [ "$ROLE" = iran ] && install_watchdog
+  install_heal_if_on
   svc_up || return 1
   ok "Configs regenerated and services restarted."
 }
@@ -989,7 +1131,7 @@ bp_transport_menu() {
 }
 
 install_iran() {
-  local m code t
+  local m code t heal_yn
   ttl "Install Iran (Entry) server"
 
   if [ -z "${MODE:-}" ]; then
@@ -1069,6 +1211,12 @@ install_iran() {
   ask_ports ""
   ROLE=iran; install -d -m 0700 "$DIR"
   apply_low_latency_tuning
+  # Ask about Auto-Heal during install
+  ask heal_yn "Enable Auto-Heal Watchdog? (y/N)" "n"
+  case "$heal_yn" in
+    [yY]*) HEAL_ON=true; save_state; install_heal ;;
+    *) HEAL_ON= ;;
+  esac
   save_state; gen_iran_config
   "$BIN/sing-box" check -c "$CONF" || die "Config is invalid."
   write_unit
@@ -1084,6 +1232,7 @@ install_iran() {
     [ "$MODE" = sgo ] && printf "Helper    : 127.0.0.1:%s\n" "$SGO_PORT"
     [ "$MODE" = sgo ] && printf "FakeSNI   : %s (fragment %s)\n" "$FAKE_SNI" "$FRAGMENT"
     [ "$MODE" = reality ] && printf "Auto-SNI  : every 10 min on %s\n" "$SNI_LIST"
+    printf "Auto-Heal : %s\n" "$([ "${HEAL_ON:-}" = true ] && echo "ON (60s timer)" || echo "OFF")"
   } | box
 }
 
@@ -1143,7 +1292,45 @@ show_status() {
   [ "$MODE" = sgo ] && kv "Helper" "$(systemctl is-active "$SGOSVC" 2>/dev/null)"
   [ "$MODE" = backpack ] && kv "UDP" "$(systemctl is-active "$BPSVC" 2>/dev/null)"
   [ "$MODE" = reality ] && kv "watchdog" "$(systemctl is-active sb-tunnel-watchdog.timer 2>/dev/null)"
+  local heal_status
+  if [ "${HEAL_ON:-}" = true ]; then
+    if systemctl is-active --quiet sb-tunnel-heal.timer 2>/dev/null; then
+      heal_status="${G}ON${N} (timer active)"
+    else
+      heal_status="${Y}ON${N} (timer stopped)"
+    fi
+  else
+    heal_status="${R}OFF${N}"
+  fi
+  kv "Auto-Heal" "$heal_status"
   kv "Binaries" "$(ls "$BIN" 2>/dev/null | tr '\n' ' ')"
+  hr
+  ttl "Live stats"
+  # Service uptime
+  local svc_ts uptime_str
+  svc_ts=$(systemctl show "$SVC" --property=ActiveEnterTimestamp --value 2>/dev/null || echo "")
+  if [ -n "$svc_ts" ]; then
+    local t_now t_enter delta
+    t_now=$(date +%s)
+    t_enter=$(date -d "$svc_ts" +%s 2>/dev/null || echo 0)
+    if [ "$t_enter" -gt 0 ] 2>/dev/null; then
+      delta=$((t_now - t_enter))
+      uptime_str=$(printf "%dd %dh %dm" $((delta/86400)) $(((delta%86400)/3600)) $(((delta%3600)/60)))
+    else
+      uptime_str="unknown"
+    fi
+  else
+    uptime_str="inactive"
+  fi
+  # RAM (used/total MB)
+  local ram_line
+  ram_line=$(free -m 2>/dev/null | awk '/Mem:/{printf "%s/%s MB", $3, $2}')
+  # CPU load (1m avg)
+  local cpu_load
+  cpu_load=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo "?")
+  kv "Uptime" "$uptime_str"
+  kv "RAM" "${ram_line:-unknown}"
+  kv "CPU load (1m)" "$cpu_load"
   hr
   ttl "Live test"
   if [ "$ROLE" = iran ]; then
@@ -1177,10 +1364,12 @@ remove_all() {
   ask a "Type 'yes' to confirm:" ""
   [ "$a" = yes ] || { warn "Cancelled."; return 0; }
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service \
+           sb-tunnel-heal.timer sb-tunnel-heal.service; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
-  rm -f "$UNIT" "$SGOUNIT" "$WDUNIT" "$WDTIMER" "$WRAP" "$BPUUNIT"
+  rm -f "$UNIT" "$SGOUNIT" "$WDUNIT" "$WDTIMER" "$HEALUNIT" "$HEALTIMER" "$HEALSCRIPT" \
+        "$WRAP" "$BPUUNIT"
   systemctl daemon-reload
   systemctl reset-failed "$SVC" "$SGOSVC" "$BPSVC" >/dev/null 2>&1
   cd /; rm -rf "$DIR"
@@ -1191,10 +1380,59 @@ stop_tunnel() {
   ttl "Stop tunnel"
   warn "sb-tunnel services stop; configs are kept."
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   ok "Stopped. Restart via menu 5 (Status) or reinstall."
+}
+
+# ---------- Backup / Restore ----------
+do_backup() {
+  local ts file sz
+  ts=$(date +%Y%m%d-%H%M)
+  file="/root/jooony-backup-${ts}.tar.gz"
+  ttl "Backup"
+  warn "Creating: $file"
+  warn "Includes: configs, keys, state — excludes $BIN (binaries)."
+  local a
+  ask a "Proceed? (y/N)" "n"
+  case $a in
+    [yY]*) ;;
+    *) ok "Backup cancelled."; return 0 ;;
+  esac
+  [ -d "$DIR" ] || die "No tunnel data found at $DIR."
+  tar -czf "$file" \
+    --exclude="$BIN" \
+    -C / opt/sb-tunnel 2>/dev/null
+  sz=$(du -sh "$file" 2>/dev/null | awk '{print $1}')
+  ok "Backup saved: $file (${sz})"
+  printf "\n${B}Restore later: menu 10 -> 2${N}\n"
+}
+
+do_restore() {
+  ttl "Restore"
+  local file
+  ask file "Path to backup .tar.gz" ""
+  [ -n "$file" ] || die "No path given."
+  [ -f "$file" ] || die "File not found: $file"
+  local a
+  ask a "This will overwrite current /opt/sb-tunnel configs. Continue? (y/N)" "n"
+  case $a in
+    [yY]*) ;;
+    *) ok "Restore cancelled."; return 0 ;;
+  esac
+  # Stop active services before restoring
+  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
+    systemctl disable --now "$u" >/dev/null 2>&1
+  done
+  tar -xzf "$file" -C / 2>/dev/null || die "Extract failed."
+  chmod 0600 "$STATE" 2>/dev/null || true
+  # Restart service
+  systemctl daemon-reload
+  systemctl start "$SVC" 2>/dev/null || true
+  sleep 1
+  systemctl is-active --quiet "$SVC" && ok "Restored + sb-tunnel started." \
+    || warn "Restore done but sb-tunnel did not start. Check: journalctl -u sb-tunnel -n 20"
 }
 
 # ---------- Pre-Install Route Benchmark ----------
@@ -1205,26 +1443,132 @@ route_bench() {
   valid_host "$ip" || die "Invalid IP."
   ask port "Test port (443 | 8443)" "443"
   valid_port "$port" || port=443
-  local t1=no t2=no rec
-  p=$(ping -c 3 -W 2 "$ip" 2>/dev/null | awk -F'/' '/packet loss/ {print $5; exit}')
-  [ -n "$p" ] && p="${p}%" || p="unknown"
+
+  # Multi-sample latency / jitter / packet-loss check (3 pings, 2s timeout)
+  local loss="unknown" min_lat="" max_lat="" avg_lat="" jitter="" lat_samples=()
+  printf "  ${D}Running multi-sample ICMP check (3 pings, 2s timeout) ...${N}\n"
+  local raw_ping
+  raw_ping=$(ping -c 3 -W 2 "$ip" 2>/dev/null) || true
+  if [ -n "$raw_ping" ]; then
+    # Linux iputils: "3 packets transmitted, 3 received, 0% packet loss, time 2000ms"
+    # BusyBox: "3 packets transmitted, 3 packets received, 0% packet loss"
+    # Field-split on '/' misses both (no slash on that line) and always reports unknown.
+    loss=$(echo "$raw_ping" | sed -n 's/.*[[:space:]]\([0-9.]\{1,\}%\) packet loss.*/\1/p' | head -1)
+    [ -n "$loss" ] || loss="unknown"
+    read -ra lat_samples <<< "$(echo "$raw_ping" | grep -oE 'time=[0-9.]+ ?ms' | sed 's/time=//;s/ *ms//' | tr '\n' ' ')"
+    if [ ${#lat_samples[@]} -gt 0 ]; then
+      min_lat=$(printf '%s\n' "${lat_samples[@]}" | sort -n | head -1)
+      max_lat=$(printf '%s\n' "${lat_samples[@]}" | sort -n | tail -1)
+      local sum=0 s n=${#lat_samples[@]}
+      for s in "${lat_samples[@]}"; do sum=$(awk "BEGIN{printf \"%.1f\", $sum+$s}"); done
+      avg_lat=$(awk "BEGIN{printf \"%.1f\", $sum/$n}")
+      jitter=$(awk "BEGIN{printf \"%.1f\", ($max_lat-$min_lat)/2}")
+    fi
+  fi
+
+  # TCP connectivity check
+  local t1=no t2=no
   if timeout 6 bash -c ": <>/dev/tcp/$ip/$port" 2>/dev/null; then t1=ok; fi
   if [ "$t1" = ok ] && timeout 12 openssl s_client -connect "$ip:$port" -servername www.bing.com -tls1_3 </dev/null 2>/dev/null | grep -qE "CONNECTION ESTABLISHED|Cipher is"; then t2=ok; fi
-  if [ "$t1" = ok ] && [ "$t2" = ok ]; then
-    rec="1) VLESS + Reality + Auto-SNI  ${D}open TCP+TLS, 443 camouflage${N}"
-  elif [ "$t1" = ok ]; then
-    rec="2) Hysteria2 (UDP)  ${D}TCP open, TLS blocked, try UDP${N}"
-  else
-    rec="4) BackPack Reverse  ${D}direct route blocked, Iran-first reverse${N}"
+
+  # Transfer / connectivity check if tunnel is active
+  local transfer_msg="skipped (no tunnel active)"
+  load_state
+  if [ -n "${ROLE:-}" ] && systemctl is-active --quiet "$SVC" 2>/dev/null; then
+    transfer_msg="tunnel is active; check via menu 5 -> Live test"
+    if [ "${ROLE:-}" = iran ] && [ -n "${PEER:-}" ] && [ -n "${PORT:-}" ]; then
+      if probe_tcp "$PEER" "$PORT"; then
+        transfer_msg="tunnel active, peer port reachable"
+      else
+        transfer_msg="tunnel active, peer port UNREACHABLE"
+      fi
+    fi
   fi
+
+  # Recommendation
+  local rec
+  if [ "$t1" = ok ] && [ "$t2" = ok ]; then
+    rec="1) VLESS+Reality+Auto-SNI (TCP+TLS open)"
+  elif [ "$t1" = ok ]; then
+    rec="2) Hysteria2 UDP (TCP open, TLS blocked)"
+  else
+    rec="4) BackPack Reverse (direct blocked)"
+  fi
+
   {
     printf "ROUTE BENCHMARK  target %s:%s\n" "$ip" "$port"
-    printf "ICMP loss  : %s\n" "$p"
-    printf "TCP %s   : %s\n" "$port" "$t1"
-    printf "TLS %s   : %s\n" "$port" "$t2"
+    printf "ICMP loss      : %s\n" "$loss"
+    [ -n "$avg_lat" ] && printf "Latency        : min %s ms / avg %s ms / max %s ms\n" "$min_lat" "$avg_lat" "$max_lat"
+    [ -n "$jitter" ] && printf "Jitter         : ~%s ms\n" "$jitter"
+    printf "TCP %s    : %s\n" "$port" "$t1"
+    printf "TLS %s    : %s\n" "$port" "$t2"
+    printf "Transfer check : %s\n" "$transfer_msg"
     printf "RECOMMENDATION: %s\n" "$rec"
   } | box 74
   printf "  ${D}Note: 3) SNI-Spoof-Go suits TLS-open routes with DPI SNI filtering.${N}\n"
+  printf "  ${D}Network tuning option available below.${N}\n"
+
+  # Optional: apply full network tuning
+  local tun_opt
+  ask tun_opt "Apply TCP/UDP + BBR Network Tuning? (y/N)" "n"
+  case $tun_opt in
+    [yY]*) apply_full_network_tuning ;;
+  esac
+}
+
+# ---------- Full Network Tuning (TCP/UDP + BBR) ----------
+apply_full_network_tuning() {
+  local conf=/etc/sysctl.d/99-jooony.conf
+  ttl "TCP/UDP + BBR Network Tuning"
+  warn "Writes: $conf"
+
+  # Check BBR support
+  local bbr_ok=0
+  modprobe tcp_bbr 2>/dev/null && bbr_ok=1
+  [ -f /sys/module/tcp_bbr ] && bbr_ok=1
+
+  if [ "$bbr_ok" = 1 ]; then
+    ok "BBR supported and loaded."
+  else
+    warn "BBR not available on this kernel; skipping congestion control setting."
+  fi
+
+  cat > "$conf" <<EOF
+# jooony v$VER - TCP/UDP + BBR Network Tuning
+# Generated: $(date -Is)
+
+$( [ "$bbr_ok" = 1 ] && echo "net.ipv4.tcp_congestion_control = bbr" || echo "# net.ipv4.tcp_congestion_control = bbr  (not available)" )
+
+# Buffer sizes
+net.core.rmem_max = 31457280
+net.core.wmem_max = 31457280
+net.ipv4.tcp_rmem = 4096 87380 31457280
+net.ipv4.tcp_wmem = 4096 65536 31457280
+
+# UDP socket buffers (tunnel-friendly)
+net.core.netdev_max_backlog = 5000
+net.core.rmem_default = 262144
+net.core.wmem_default = 262144
+
+# TCP performance
+net.ipv4.tcp_fastopen = 3
+net.ipv4.tcp_slowstart_after_idle = 0
+net.ipv4.tcp_mtu_probing = 1
+net.ipv4.tcp_no_metrics_cache = 1
+net.ipv4.tcp_syncookies = 1
+net.ipv4.tcp_tw_reuse = 1
+
+# ICMP
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.icmp_ratelimit = 1000
+
+# Netfilter / connection tracking
+net.netfilter.nf_conntrack_max = 262144
+EOF
+
+  sysctl --system 2>/dev/null || true
+  ok "Network tuning written to $conf and applied via sysctl."
+  printf "  ${D}Settings persist across reboots.${N}\n"
 }
 
 update_self() {
@@ -1420,10 +1764,11 @@ menu() {
     printf "  ${G}4${N}) BackPack Reverse  ${D}(TCP Mux / Stealth / WSS / PCK / ICMP)${N}\n"
     printf "  ${M}Manage${N}\n"
     printf "  ${G}5${N}) Status & Live Test\n"
-    printf "  ${G}6${N}) Edit / Switch Active Tunnel  ${D}(Ports / SNI / Fast Swap / Restart)${N}\n"
+    printf "  ${G}6${N}) Edit / Switch Tunnel (Ports / SNI / Heal / Swap)\n"
     printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
     printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}9${N}) Stop / Remove Tunnel\n"
+    printf "  ${G}10${N}) Backup / Restore\n"
     printf "  ${D}0) Exit${N}\n"
     hr
     ask ch "Choice" ""
@@ -1440,7 +1785,7 @@ menu() {
       6)
         local s
         ttl "Edit / Switch Active Tunnel"
-        printf "  1) ${G}Edit${N}  ${D}(Ports / SNI lists / Restart)${N}\n"
+        printf "  1) ${G}Edit${N}  ${D}(Ports / SNI / Auto-Heal / Restart)${N}\n"
         printf "  2) ${G}Fast Swap${N} ${D}(Switch Direct Mode: Reality / Hy2 / SGO)${N}\n"
         ask s "Choice" "1"
         case $s in
@@ -1458,6 +1803,16 @@ menu() {
         case $r in
           2) remove_all ;;
           *) stop_tunnel ;;
+        esac ;;
+      10)
+        local bk
+        ttl "Backup / Restore"
+        printf "  1) ${G}Backup${N}  ${D}(export configs/keys/state -> /root/jooony-backup-*.tar.gz)${N}\n"
+        printf "  2) ${G}Restore${N} ${D}(import from a .tar.gz backup)${N}\n"
+        ask bk "Choice" "1"
+        case $bk in
+          2) do_restore ;;
+          *) do_backup ;;
         esac ;;
       0|"")  exit 0 ;;
       *)     warn "Invalid choice." ;;
