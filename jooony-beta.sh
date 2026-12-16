@@ -1588,12 +1588,13 @@ update_self() {
 _update_stable() {
   local tmp=$DIR/.jooony.new url ok_dl=0
   for url in \
-    "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh" \
-    "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh" \
-    "http://sb.jooony.ir/jooony-beta.sh"; do
+    "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh" \
+    "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh" \
+    "http://sb.jooony.ir/jooony.sh"; do
     printf "  ${D}downloading %s${N}\n" "$url"
     if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
-      [ "$(stat -c%s "$tmp")" -gt 5000 ] && ok_dl=1 && break
+      [ "$(stat -c%s "$tmp")" -gt 5000 ] && grep -q 'jooony v' "$tmp" \
+        && ! grep -q 'BETA BUILD' "$tmp" && ok_dl=1 && break
     fi
   done
   [ "$ok_dl" = 1 ] || die "Stable download failed from all URLs."
