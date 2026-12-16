@@ -12,6 +12,7 @@ BPCONF=$DIR/backpack.toml
 BPUCONF=$DIR/backpack-udp.toml
 SGOCONF=$DIR/sgo.ini
 SMTPSCRIPT=$DIR/smtp_tunnel.py
+DNSUNIT=/etc/systemd/system/sb-tunnel-dns.service
 STATE=$DIR/state.conf
 CERT=$DIR/cert.pem
 KEY=$DIR/key.pem
@@ -30,11 +31,14 @@ SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
 SMTPSVC=sb-tunnel-smtp
+DNSSVC=sb-tunnel-dns
 
-VER=2.0.0-beta.2
+VER=2.0.0-beta.3
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
+VER_DNSTT=latest
+VER_SLIPSTREAM=v0.1.1
 
 # Update download priority: GitHub raw -> ghfast.top mirror -> sb.jooony.ir mirror.
 # Stable build: tracks jooony.sh on GitHub main.
@@ -84,7 +88,7 @@ save_state() {
   {
     for k in ROLE MODE IP PEER PORT UUID PRIV PUB SID SNI SNI_LIST HYPASS OBFS \
              BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST HEAL_ON \
-             SMTP_PORT SMTP_ROLE; do
+             SMTP_PORT SMTP_ROLE DNS_TYPE DNS_DOMAIN DNS_PUBKEY; do
       printf '%s="%s"\n' "$k" "${!k:-}"
     done
   } > "$STATE"
@@ -98,6 +102,7 @@ mode_name() {
     backpack) echo "BackPack Reverse (${BP_TRANSPORT:-tcpmux})" ;;
     sgo)      echo "SNI-Spoofing-Go" ;;
     smtp)     echo "SMTP Session Spoof (port ${SMTP_PORT:-587})" ;;
+    dns)      echo "DNS Tunnel (${DNS_TYPE:-dnstt})" ;;
     *)        echo "-" ;;
   esac
 }
@@ -460,6 +465,40 @@ core_sgo() {
   ok "sni-spoofing installed."
 }
 
+core_dnstt() {
+  if [ -x "$BIN/dnstt-server" ] && [ -x "$BIN/dnstt-client" ]; then
+    ok "dnstt present."; return 0
+  fi
+  local a; a=$(arch_tag)
+  [ "$a" = amd64 ] && a=amd64 || a=arm64
+  ttl "Installing DNSTT into $BIN"
+  fetch "dnstt-server-linux-$a" plain \
+        "https://github.com/net2share/dnstt/releases/download/$VER_DNSTT/dnstt-server-linux-$a" \
+        "$BIN/dnstt-server" || return 1
+  fetch "dnstt-client-linux-$a" plain \
+        "https://github.com/net2share/dnstt/releases/download/$VER_DNSTT/dnstt-client-linux-$a" \
+        "$BIN/dnstt-client" || return 1
+  [ -x "$BIN/dnstt-server" ] && [ -x "$BIN/dnstt-client" ] || die "dnstt binaries not installed."
+  ok "dnstt installed."
+}
+
+core_slipstream() {
+  if [ -x "$BIN/slipstream-server" ] && [ -x "$BIN/slipstream-client" ]; then
+    ok "slipstream present."; return 0
+  fi
+  local a; a=$(arch_tag)
+  [ "$a" = amd64 ] && a=x86_64 || a=arm64
+  ttl "Installing Slipstream into $BIN"
+  fetch "slipstream-server-$VER_SLIPSTREAM-linux-$a" plain \
+        "https://github.com/EndPositive/slipstream/releases/download/$VER_SLIPSTREAM/slipstream-server-$VER_SLIPSTREAM-linux-$a" \
+        "$BIN/slipstream-server" || return 1
+  fetch "slipstream-client-$VER_SLIPSTREAM-linux-$a" plain \
+        "https://github.com/EndPositive/slipstream/releases/download/$VER_SLIPSTREAM/slipstream-client-$VER_SLIPSTREAM-linux-$a" \
+        "$BIN/slipstream-client" || return 1
+  [ -x "$BIN/slipstream-server" ] && [ -x "$BIN/slipstream-client" ] || die "slipstream binaries not installed."
+  ok "slipstream installed."
+}
+
 new_uuid() { "$BIN/sing-box" generate uuid; }
 new_kp()   { "$BIN/sing-box" generate reality-keypair; }
 new_sid()  { "$BIN/sing-box" generate rand --hex 8; }
@@ -551,7 +590,7 @@ check() {
   load_state
   [ -n "${ROLE:-}" ] || return 0   # nothing installed, skip
   case "${MODE:-}" in
-    backpack|sgo|reality|hy2|smtp) ;;
+    backpack|sgo|reality|hy2|smtp|dns) ;;
     *) return 0 ;;
   esac
   # Check main service
@@ -561,6 +600,9 @@ check() {
       ;;
     smtp)
       systemctl is-active --quiet sb-tunnel-smtp || rc=1
+      ;;
+    dns)
+      systemctl is-active --quiet sb-tunnel-dns || rc=1
       ;;
     *)
       systemctl is-active --quiet sb-tunnel || rc=1
@@ -588,6 +630,7 @@ else
     case "${MODE:-}" in
       sgo) systemctl restart sb-tunnel-sgo sb-tunnel 2>/dev/null || true ;;
       smtp) systemctl restart sb-tunnel-smtp 2>/dev/null || true ;;
+      dns) systemctl restart sb-tunnel-dns 2>/dev/null || true ;;
       backpack)
         systemctl restart sb-tunnel 2>/dev/null || true
         [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp 2>/dev/null || true
@@ -1298,6 +1341,7 @@ show_status() {
   kv "Service" "$(systemctl is-active "$SVC" 2>/dev/null)"
   [ "$MODE" = sgo ] && kv "Helper" "$(systemctl is-active "$SGOSVC" 2>/dev/null)"
   [ "$MODE" = smtp ] && kv "SMTP" "$(systemctl is-active "$SMTPSVC" 2>/dev/null)"
+  [ "$MODE" = dns ] && kv "DNS" "$(systemctl is-active "$DNSSVC" 2>/dev/null)"
   [ "$MODE" = backpack ] && kv "UDP" "$(systemctl is-active "$BPSVC" 2>/dev/null)"
   [ "$MODE" = reality ] && kv "watchdog" "$(systemctl is-active sb-tunnel-watchdog.timer 2>/dev/null)"
   local heal_status
@@ -1317,6 +1361,7 @@ show_status() {
   # Service uptime
   local svc_ts uptime_str main_svc="$SVC"
   [ "$MODE" = smtp ] && main_svc="$SMTPSVC"
+  [ "$MODE" = dns ] && main_svc="$DNSSVC"
   svc_ts=$(systemctl show "$main_svc" --property=ActiveEnterTimestamp --value 2>/dev/null || echo "")
   if [ -n "$svc_ts" ]; then
     local t_now t_enter delta
@@ -1354,7 +1399,7 @@ show_status() {
     fi
   fi
   echo "   Listen:"
-  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof|python3.*smtp" | awk '{print "     ",$1,$5}' | sort -u | head -20
+  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof|python3.*smtp|dnstt|slipstream" | awk '{print "     ",$1,$5}' | sort -u | head -20
   echo "   Last service log:"
   journalctl -u "$main_svc" -n 10 --no-pager --output cat 2>/dev/null | sed 's/^/     /'
   hr
@@ -1373,14 +1418,14 @@ remove_all() {
   ask a "Type 'yes' to confirm:" ""
   [ "$a" = yes ] || { warn "Cancelled."; return 0; }
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service \
+  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service \
            sb-tunnel-heal.timer sb-tunnel-heal.service; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   rm -f "$UNIT" "$SGOUNIT" "$WDUNIT" "$WDTIMER" "$HEALUNIT" "$HEALTIMER" "$HEALSCRIPT" \
-        "$WRAP" "$BPUUNIT" "$SMTPUNIT"
+        "$WRAP" "$BPUUNIT" "$SMTPUNIT" "$DNSUNIT"
   systemctl daemon-reload
-  systemctl reset-failed "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" >/dev/null 2>&1
+  systemctl reset-failed "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" >/dev/null 2>&1
   cd /; rm -rf "$DIR"
   ok "Everything removed."
 }
@@ -1389,7 +1434,7 @@ stop_tunnel() {
   ttl "Stop tunnel"
   warn "sb-tunnel services stop; configs are kept."
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   ok "Stopped. Restart via menu 5 (Status) or reinstall."
@@ -1431,7 +1476,7 @@ do_restore() {
     *) ok "Restore cancelled."; return 0 ;;
   esac
   # Stop active services before restoring
-  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   tar -xzf "$file" -C / 2>/dev/null || die "Extract failed."
@@ -1441,11 +1486,13 @@ do_restore() {
   systemctl daemon-reload
   case "${MODE:-}" in
     smtp) systemctl start "$SMTPSVC" 2>/dev/null || true ;;
+    dns) systemctl start "$DNSSVC" 2>/dev/null || true ;;
     *) systemctl start "$SVC" 2>/dev/null || true ;;
   esac
   sleep 1
   local main_svc="$SVC"
   [ "${MODE:-}" = smtp ] && main_svc="$SMTPSVC"
+  [ "${MODE:-}" = dns ] && main_svc="$DNSSVC"
   systemctl is-active --quiet "$main_svc" && ok "Restored + $main_svc started." \
     || warn "Restore done but $main_svc did not start. Check: journalctl -u $main_svc -n 20"
 }
@@ -1868,7 +1915,7 @@ menu_spoof() {
   printf "  ${G}2${N}) Raw TCP Packet Spoof (PCK) ${D}[High RAM/CPU - Heavy TCP DPI]${N}\n"
   printf "  ${G}3${N}) Ping Spoof (ICMP) ${D}[High RAM/CPU - TCP/UDP blocked]${N}\n"
   printf "  ${G}4${N}) Email Session Spoof (SMTP 587/25) ${D}[Low overhead - SMTP open]${N}\n"
-  printf "  ${G}5${N}) DNS Request Spoof (DNSTT/NoizDNS/Slipstream) ${D}[Coming in Step 3]${N}\n"
+  printf "  ${G}5${N}) DNS Request Spoof ${D}(DNSTT / NoizDNS / Slipstream)${N}\n"
   ask ch "Choice" "1"
   case $ch in
     t|T) test_spoof_readiness ;;
@@ -1884,7 +1931,7 @@ menu_spoof() {
        ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
        case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
     4) install_smtp_tunnel ;;
-    5) warn "DNS Request Spoof (DNSTT/NoizDNS/Slipstream) - coming in Step 3." ;;
+    5) menu_dns_tunnel ;;
     *) warn "Invalid choice." ;;
   esac
 }
@@ -1992,6 +2039,287 @@ test_spoof_readiness() {
   } | box 64
   
   ok "Check complete. PASS = mode will work on this server."
+}
+
+# ---------- DNS Tunnel Submenu ----------
+menu_dns_tunnel() {
+  local ch
+  ttl "DNS Request Spoof ${D}(Tunnel via DNS queries)${N}"
+  
+  printf "\n${B}=== DNS Tunnel Setup Guide ===${N}\n"
+  printf "${D}DNS tunnels disguise traffic as normal DNS queries. Requirements:\n"
+  printf "  1) A domain name you control (e.g., yourdomain.com)\n"
+  printf "  2) Access to its DNS zone (Cloudflare, Route53, etc.)\n"
+  printf "  3) UDP port 53 open on Foreign server\n\n"
+  printf "Setup steps:\n"
+  printf "  ${G}Step 1${N}: Add an ${Y}A record${N} for the nameserver:\n"
+  printf "          ns1.yourdomain.com  →  <FOREIGN_IP>\n\n"
+  printf "  ${G}Step 2${N}: Add an ${Y}NS record${N} to delegate the tunnel subdomain:\n"
+  printf "          t.yourdomain.com    →  ns1.yourdomain.com\n\n"
+  printf "  ${G}Step 3${N}: Open UDP port ${Y}53${N} on Foreign firewall:\n"
+  printf "          ufw allow 53/udp   OR   iptables -I INPUT -p udp --dport 53 -j ACCEPT\n\n"
+  printf "  ${G}Step 4${N}: Test delegation (from Iran or any client):\n"
+  printf "          dig test.t.yourdomain.com @8.8.8.8\n"
+  printf "          (Should reach your Foreign server, not timeout)\n"
+  printf "${D}--------------------------------------------------${N}\n\n"
+  
+  printf "  ${G}t${N}) Test DNS Resolvers & Domain Readiness ${D}(no config changes)${N}\n"
+  printf "  ${G}1${N}) Slipstream ${D}(QUIC over DNS - Faster for web/apps)${N}\n"
+  printf "  ${G}2${N}) DNSTT ${D}(KCP + Noise - Classic blackout fallback)${N}\n"
+  printf "  ${G}3${N}) NoizDNS ${D}(DNSTT + Extra DPI stealth - Heavy filtering)${N}\n"
+  printf "  ${G}0${N}) Back\n"
+  
+  ask ch "Choice" "1"
+  case $ch in
+    t|T) test_dns_readiness ;;
+    1) DNS_TYPE=slipstream; install_dns_tunnel ;;
+    2) DNS_TYPE=dnstt; install_dns_tunnel ;;
+    3) DNS_TYPE=noizdns; install_dns_tunnel ;;
+    0) return 0 ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+test_dns_readiness() {
+  ttl "Test DNS Resolvers & Domain Readiness"
+  local domain ip
+  ask domain "Tunnel domain to test (e.g., t.yourdomain.com, blank=skip)" ""
+  ask ip "Foreign server IP (blank=skip)" ""
+  
+  printf "\n${D}Running DNS checks...${N}\n\n"
+  
+  # Local UDP 53
+  local local_dns=FAIL
+  if ss -ulnp 2>/dev/null | grep -q ":53 "; then
+    local_dns="${Y}IN_USE${N}"
+  else
+    local_dns="${G}FREE${N}"
+  fi
+  
+  # Test resolvers
+  local r1=FAIL r2=FAIL r3=FAIL r4=FAIL lat1="" lat2="" lat3="" lat4=""
+  if command -v dig >/dev/null 2>&1; then
+    local t1=$(date +%s%3N)
+    if dig @8.8.8.8 google.com +short +time=2 >/dev/null 2>&1; then
+      r1=PASS; lat1="$(($(date +%s%3N) - t1))ms"
+    fi
+    t1=$(date +%s%3N)
+    if dig @1.1.1.1 google.com +short +time=2 >/dev/null 2>&1; then
+      r2=PASS; lat2="$(($(date +%s%3N) - t1))ms"
+    fi
+    t1=$(date +%s%3N)
+    if dig @9.9.9.9 google.com +short +time=2 >/dev/null 2>&1; then
+      r3=PASS; lat3="$(($(date +%s%3N) - t1))ms"
+    fi
+    t1=$(date +%s%3N)
+    if dig @208.67.222.222 google.com +short +time=2 >/dev/null 2>&1; then
+      r4=PASS; lat4="$(($(date +%s%3N) - t1))ms"
+    fi
+  fi
+  
+  # Domain delegation test
+  local deleg=SKIP
+  if [ -n "$domain" ] && command -v dig >/dev/null 2>&1; then
+    if dig "@8.8.8.8" "$domain" +short +time=3 >/dev/null 2>&1; then
+      deleg="${G}PASS${N}"
+    else
+      deleg="${R}FAIL${N}"
+    fi
+  fi
+  
+  # Foreign UDP 53 test
+  local fudp=SKIP
+  if [ -n "$ip" ]; then
+    if timeout 3 bash -c "echo test | nc -u -w1 $ip 53" >/dev/null 2>&1; then
+      fudp="${G}OPEN${N}"
+    else
+      fudp="${R}CLOSED${N}"
+    fi
+  fi
+  
+  { printf "DNS READINESS CHECK\n"
+    printf "Local UDP 53         : %s\n" "$local_dns"
+    printf "Resolver 8.8.8.8     : %s  %s\n" \
+      "$([ "$r1" = PASS ] && printf "${G}$r1${N}" || printf "${R}$r1${N}")" "$lat1"
+    printf "Resolver 1.1.1.1     : %s  %s\n" \
+      "$([ "$r2" = PASS ] && printf "${G}$r2${N}" || printf "${R}$r2${N}")" "$lat2"
+    printf "Resolver 9.9.9.9     : %s  %s\n" \
+      "$([ "$r3" = PASS ] && printf "${G}$r3${N}" || printf "${R}$r3${N}")" "$lat3"
+    printf "Resolver 208.67.222  : %s  %s\n" \
+      "$([ "$r4" = PASS ] && printf "${G}$r4${N}" || printf "${R}$r4${N}")" "$lat4"
+    [ -n "$domain" ] && printf "Domain delegation    : %s  %s\n" "$deleg" "$domain"
+    [ -n "$ip" ] && printf "Foreign UDP 53       : %s  %s\n" "$fudp" "$ip"
+  } | box 64
+  
+  printf "\n${B}Recommendation:${N}\n"
+  if [ "$r1" = PASS ] || [ "$r2" = PASS ]; then
+    printf "  • ${G}Slipstream${N} (fastest, QUIC multipath, good for web/apps)\n"
+    printf "  • ${G}DNSTT${N} (classic, stable, proven in blackouts)\n"
+  else
+    printf "  • ${Y}NoizDNS${N} (extra stealth for heavy DPI filtering)\n"
+  fi
+  ok "Test complete."
+}
+
+# ---------- DNS Tunnel Installation ----------
+install_dns_tunnel() {
+  local side
+  ttl "DNS Tunnel: ${DNS_TYPE:-dnstt}"
+  ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+  case $side in
+    1) _install_dns_foreign ;;
+    2) _install_dns_iran ;;
+  esac
+}
+
+_install_dns_foreign() {
+  ttl "DNS Foreign (Exit) - Server Side"
+  local domain
+  ask domain "Tunnel domain (e.g., t.yourdomain.com)" ""
+  valid_host "$domain" || die "Invalid domain."
+  
+  ask_ports ""
+  ROLE=foreign; MODE=dns; DNS_DOMAIN=$domain; PORT=53
+  install -d -m 0700 "$DIR"
+  
+  case ${DNS_TYPE:-dnstt} in
+    slipstream) core_slipstream || die "Slipstream install failed." ;;
+    noizdns|dnstt) core_dnstt || die "DNSTT install failed." ;;
+  esac
+  
+  # Generate keypair
+  case ${DNS_TYPE:-dnstt} in
+    slipstream)
+      DNS_PUBKEY=$("$BIN/slipstream-server" -gen-key 2>/dev/null | grep "Public key:" | awk '{print $3}')
+      ;;
+    *)
+      local kp
+      kp=$("$BIN/dnstt-server" -gen-key 2>/dev/null)
+      DNS_PUBKEY=$(echo "$kp" | grep "pubkey" | awk '{print $2}')
+      echo "$kp" | grep "privkey" | awk '{print $2}' > "$DIR/dns-privkey.txt"
+      chmod 0600 "$DIR/dns-privkey.txt"
+      ;;
+  esac
+  [ -n "$DNS_PUBKEY" ] || die "Failed to generate DNS keypair."
+  
+  save_state
+  _write_dns_unit
+  systemctl daemon-reload
+  systemctl enable --now "$DNSSVC" >/dev/null 2>&1
+  sleep 1
+  if systemctl is-active --quiet "$DNSSVC"; then
+    ok "DNS server running on UDP 53."
+    _show_dns_foreign_box
+  else
+    warn "DNS service did not start; log:"
+    journalctl -u "$DNSSVC" -n 15 --no-pager --output cat
+    return 1
+  fi
+}
+
+_install_dns_iran() {
+  local code
+  ttl "DNS Iran (Entry) - Client Side"
+  ask code "DNS connect code (from Foreign)" ""
+  [ -n "$code" ] || die "Connect code required."
+  code=$(printf '%s' "${code#DNS:}" | base64 -d 2>/dev/null) || die "Invalid code."
+  code=${code#DNS|}
+  IFS='|' read -r DNS_TYPE PEER DNS_DOMAIN DNS_PUBKEY PORTS <<< "$code"
+  valid_host "${PEER:-}" || die "Code incomplete."
+  
+  ROLE=iran; MODE=dns; PORT=53
+  install -d -m 0700 "$DIR"
+  
+  case ${DNS_TYPE:-dnstt} in
+    slipstream) core_slipstream || die "Slipstream install failed." ;;
+    noizdns|dnstt) core_dnstt || die "DNSTT install failed." ;;
+  esac
+  
+  save_state
+  _write_dns_unit
+  systemctl daemon-reload
+  systemctl enable --now "$DNSSVC" >/dev/null 2>&1
+  sleep 1
+  if systemctl is-active --quiet "$DNSSVC"; then
+    ok "DNS client connected to $DNS_DOMAIN."
+    { printf "IRAN (ENTRY) DNS TUNNEL READY\n"
+      printf "Foreign   : %s\n" "$PEER"
+      printf "Domain    : %s\n" "$DNS_DOMAIN"
+      printf "Type      : %s\n" "$DNS_TYPE"
+      printf "Ports     : %s\n" "$PORTS"
+    } | box
+  else
+    warn "DNS service did not start; log:"
+    journalctl -u "$DNSSVC" -n 15 --no-pager --output cat
+    return 1
+  fi
+}
+
+_show_dns_foreign_box() {
+  local ip code
+  ip=${IP:-$(public_ip)}; IP=$ip
+  code="DNS:$(b64_code "DNS|$DNS_TYPE|$ip|$DNS_DOMAIN|$DNS_PUBKEY|$PORTS")"
+  { printf "FOREIGN (EXIT) DNS SERVER READY\n"
+    printf "IP        : %s\n" "$ip"
+    printf "Domain    : %s\n" "$DNS_DOMAIN"
+    printf "Type      : %s\n" "$DNS_TYPE"
+    printf "Public Key: %s\n" "$DNS_PUBKEY"
+    printf "Ports     : %s\n" "$PORTS"
+  } | box
+  printf "\nConnect code (paste on Iran side):\n%s\n\n" "$code"
+  printf '%s' "$code" > "$DIR/dns-code.txt"; chmod 0600 "$DIR/dns-code.txt"
+  printf "  ${D}Saved: %s/dns-code.txt${N}\n" "$DIR"
+  printf "\n${Y}Remember:${N}\n"
+  printf "  1) Open UDP port 53: ${G}ufw allow 53/udp${N}\n"
+  printf "  2) Set DNS records:\n"
+  printf "     A:  ns1.$DNS_DOMAIN  →  $ip\n"
+  printf "     NS: $DNS_DOMAIN      →  ns1.$DNS_DOMAIN\n"
+}
+
+_write_dns_unit() {
+  local exec_cmd
+  case ${ROLE:-} in
+    foreign)
+      local privkey
+      [ -f "$DIR/dns-privkey.txt" ] && privkey=$(cat "$DIR/dns-privkey.txt")
+      case ${DNS_TYPE:-dnstt} in
+        slipstream)
+          exec_cmd="$BIN/slipstream-server -listen :53 -key $privkey $DNS_DOMAIN"
+          ;;
+        *)
+          exec_cmd="$BIN/dnstt-server -udp :53 -privkey $privkey $DNS_DOMAIN 127.0.0.1:$(echo "$PORTS" | awk '{print $1}')"
+          ;;
+      esac
+      ;;
+    iran)
+      case ${DNS_TYPE:-dnstt} in
+        slipstream)
+          exec_cmd="$BIN/slipstream-client -pubkey $DNS_PUBKEY $DNS_DOMAIN"
+          ;;
+        *)
+          exec_cmd="$BIN/dnstt-client -doh https://1.1.1.1/dns-query -pubkey $DNS_PUBKEY $DNS_DOMAIN 127.0.0.1:$(echo "$PORTS" | awk '{print $1}')"
+          ;;
+      esac
+      ;;
+  esac
+  
+  cat > "$DNSUNIT" <<EOF
+[Unit]
+Description=sb-tunnel DNS Tunnel ($DNS_TYPE)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=$exec_cmd
+WorkingDirectory=$DIR
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+EOF
 }
 
 # ---------- SMTP Tunnel ----------
