@@ -1879,15 +1879,15 @@ menu() {
 menu_direct() {
   local ch side
   ttl "Direct Tunnels ${D}(Foreign first -> Iran second)${N}"
-  printf "  ${G}t${N}) Test Direct Route ${D}(TLS/SNI & UDP check - no config change)${N}\n"
-  printf "  ${G}1${N}) VLESS + Reality + Auto-SNI\n"
-  printf "  ${G}2${N}) Hysteria2 (UDP + Salamander)\n"
-  ask ch "Choice" "1"
+  printf "  ${G}1${N}) Test Direct Route ${D}(TLS/SNI & UDP check - no config change)${N}\n"
+  printf "  ${G}2${N}) VLESS + Reality + Auto-SNI\n"
+  printf "  ${G}3${N}) Hysteria2 (UDP + Salamander)\n"
+  ask ch "Choice" "2"
   case $ch in
-    t|T) test_direct_route ;;
-    1) MODE=reality; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+    1) test_direct_route ;;
+    2) MODE=reality; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
        case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
-    2) MODE=hy2; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+    3) MODE=hy2; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
        case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
     *) warn "Invalid choice." ;;
   esac
@@ -1896,12 +1896,12 @@ menu_direct() {
 menu_reverse() {
   local ch side
   ttl "Reverse Tunnels ${D}(Iran first -> Foreign second)${N}"
-  printf "  ${G}t${N}) Test Reverse Route ${D}(TCP & TLS/WSS check - no config change)${N}\n"
-  printf "  ${G}1${N}) BackPack Reverse (TCP Mux / Stealth / WSS)\n"
-  ask ch "Choice" "1"
+  printf "  ${G}1${N}) Test Reverse Route ${D}(TCP & TLS/WSS check - no config change)${N}\n"
+  printf "  ${G}2${N}) BackPack Reverse (TCP Mux / Stealth / WSS)\n"
+  ask ch "Choice" "2"
   case $ch in
-    t|T) test_reverse_route ;;
-    1) MODE=backpack; ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
+    1) test_reverse_route ;;
+    2) MODE=backpack; ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
        case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
     *) warn "Invalid choice." ;;
   esac
@@ -1910,28 +1910,28 @@ menu_reverse() {
 menu_spoof() {
   local ch side
   ttl "Spoof & Emergency ${D}(National-Net / Heavy Filtering)${N}"
-  printf "  ${G}t${N}) Test Spoof Readiness ${D}(TLS/SNI, Raw Socket, ICMP, SMTP, DNS)${N}\n"
-  printf "  ${G}1${N}) TLS Domain Spoof + Fragment ${D}[Low RAM/CPU - TLS/SNI DPI]${N}\n"
-  printf "  ${G}2${N}) Raw TCP Packet Spoof (PCK) ${D}[High RAM/CPU - Heavy TCP DPI]${N}\n"
-  printf "  ${G}3${N}) Ping Spoof (ICMP) ${D}[High RAM/CPU - TCP/UDP blocked]${N}\n"
-  printf "  ${G}4${N}) Email Session Spoof (SMTP 587/25) ${D}[Low overhead - SMTP open]${N}\n"
-  printf "  ${G}5${N}) DNS Request Spoof ${D}(DNSTT / NoizDNS / Slipstream)${N}\n"
-  ask ch "Choice" "1"
+  printf "  ${G}1${N}) Test Spoof Readiness ${D}(TLS/SNI, Raw Socket, ICMP, SMTP, DNS)${N}\n"
+  printf "  ${G}2${N}) TLS Domain Spoof + Fragment ${D}[Low RAM/CPU - TLS/SNI DPI]${N}\n"
+  printf "  ${G}3${N}) Raw TCP Packet Spoof (PCK) ${D}[High RAM/CPU - Heavy TCP DPI]${N}\n"
+  printf "  ${G}4${N}) Ping Spoof (ICMP) ${D}[High RAM/CPU - TCP/UDP blocked]${N}\n"
+  printf "  ${G}5${N}) Email Session Spoof (SMTP 587/25) ${D}[Low overhead - SMTP open]${N}\n"
+  printf "  ${G}6${N}) DNS Request Spoof ${D}(DNSTT / NoizDNS / Slipstream)${N}\n"
+  ask ch "Choice" "2"
   case $ch in
-    t|T) test_spoof_readiness ;;
-    1) MODE=sgo; printf "  ${Y}Note: SNI-Spoofing-Go adds extra ping; prefer Direct when route allows.${N}\n"
+    1) test_spoof_readiness ;;
+    2) MODE=sgo; printf "  ${Y}Note: SNI-Spoofing-Go adds extra ping; prefer Direct when route allows.${N}\n"
        ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
        case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
-    2) MODE=backpack; BP_TRANSPORT=pck
-       printf "  ${Y}Warning: PCK mode uses raw socket + high CPU. Run Test (t) first.${N}\n"
+    3) MODE=backpack; BP_TRANSPORT=pck
+       printf "  ${Y}Warning: PCK mode uses raw socket + high CPU. Run Test (1) first.${N}\n"
        ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
        case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
-    3) MODE=backpack; BP_TRANSPORT=xdi
+    4) MODE=backpack; BP_TRANSPORT=xdi
        printf "  ${Y}Warning: ICMP mode high RAM/CPU; use when TCP/UDP fully blocked.${N}\n"
        ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
        case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
-    4) install_smtp_tunnel ;;
-    5) menu_dns_tunnel ;;
+    5) install_smtp_tunnel ;;
+    6) menu_dns_tunnel ;;
     *) warn "Invalid choice." ;;
   esac
 }
@@ -2063,18 +2063,18 @@ menu_dns_tunnel() {
   printf "          (Should reach your Foreign server, not timeout)\n"
   printf "${D}--------------------------------------------------${N}\n\n"
   
-  printf "  ${G}t${N}) Test DNS Resolvers & Domain Readiness ${D}(no config changes)${N}\n"
-  printf "  ${G}1${N}) Slipstream ${D}(QUIC over DNS - Faster for web/apps)${N}\n"
-  printf "  ${G}2${N}) DNSTT ${D}(KCP + Noise - Classic blackout fallback)${N}\n"
-  printf "  ${G}3${N}) NoizDNS ${D}(DNSTT + Extra DPI stealth - Heavy filtering)${N}\n"
+  printf "  ${G}1${N}) Test DNS Resolvers & Domain Readiness ${D}(no config changes)${N}\n"
+  printf "  ${G}2${N}) Slipstream ${D}(QUIC over DNS - Faster for web/apps)${N}\n"
+  printf "  ${G}3${N}) DNSTT ${D}(KCP + Noise - Classic blackout fallback)${N}\n"
+  printf "  ${G}4${N}) NoizDNS ${D}(DNSTT + Extra DPI stealth - Heavy filtering)${N}\n"
   printf "  ${G}0${N}) Back\n"
   
-  ask ch "Choice" "1"
+  ask ch "Choice" "2"
   case $ch in
-    t|T) test_dns_readiness ;;
-    1) DNS_TYPE=slipstream; install_dns_tunnel ;;
-    2) DNS_TYPE=dnstt; install_dns_tunnel ;;
-    3) DNS_TYPE=noizdns; install_dns_tunnel ;;
+    1) test_dns_readiness ;;
+    2) DNS_TYPE=slipstream; install_dns_tunnel ;;
+    3) DNS_TYPE=dnstt; install_dns_tunnel ;;
+    4) DNS_TYPE=noizdns; install_dns_tunnel ;;
     0) return 0 ;;
     *) warn "Invalid choice." ;;
   esac
