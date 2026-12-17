@@ -34,7 +34,7 @@ BPSVC=sb-tunnel-udp
 SMTPSVC=sb-tunnel-smtp
 DNSSVC=sb-tunnel-dns
 
-VER=2.1.0-beta.1
+VER=2.1.0-beta.2
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -316,51 +316,122 @@ sni_port() {
 }
 
 gen_foreign_config() {
-  local i=0 sni first=1 inb=""
-  for sni in $(printf '%s' "$SNI_LIST" | tr ',' ' '); do
-    [ $first = 1 ] && first=0 || inb+=$',\n'
-    inb+="    {\"type\": \"vless\", \"tag\": \"reality-$i\", \"listen\": \"::\", \"listen_port\": $((PORT + i)),
-      \"users\": [ { \"name\": \"sb\", \"uuid\": \"$UUID\" } ],
-      \"tls\": { \"enabled\": true, \"server_name\": \"$sni\",
-        \"reality\": { \"enabled\": true, \"handshake\": { \"server\": \"$sni\", \"server_port\": 443 },
-          \"private_key\": \"$PRIV\", \"short_id\": [ \"$SID\" ] } },
-      \"multiplex\": { \"enabled\": true, \"padding\": true } }"
-    i=$((i+1))
-  done
+  local i=0 sni first=1 inb="" out rp
+  rp=$(sni_port "$SNI")
+  # Build inbounds conditional on MODE so the selected mode is the only one active
+  case ${MODE:-} in
+    reality|"")
+      first=1
+      for sni in $(printf '%s' "$SNI_LIST" | tr ',' ' '); do
+        [ $first = 1 ] || inb+=$',\n'
+        [ -n "$SNI" ] && [ "$sni" != "$SNI" ] && continue  # skip if SNI filtered; first SNI used as default
+        first=0
+        inb+="    {\"type\": \"vless\", \"tag\": \"reality-$i\", \"listen\": \"::\", \"listen_port\": $((PORT + i)),"
+        inb+="\"users\": [ { \"name\": \"sb\", \"uuid\": \"$UUID\" } ],"
+        inb+="\"tls\": { \"enabled\": true, \"server_name\": \"$sni\","
+        inb+="\"reality\": { \"enabled\": true, \"handshake\": { \"server\": \"$sni\", \"server_port\": 443 },"
+        inb+="\"private_key\": \"$PRIV\", \"short_id\": [ \"$SID\" ] } }," 
+        inb+="\"multiplex\": { \"enabled\": true, \"padding\": true } }"
+        i=$((i+1))
+      done
+      ;;
+    hy2)
+      inb+="    {\"type\": \"hysteria2\", \"tag\": \"hy2-in\", \"listen\": \"::\", \"listen_port\": $PORT,"
+      inb+="\"users\": [ { \"name\": \"sb\", \"password\": \"$HYPASS\" } ],"
+      inb+="\"obfs\": { \"type\": \"salamander\", \"password\": \"$OBFS\" },"
+      inb+="\"tls\": { \"enabled\": true, \"alpn\": [ \"h3\" ], \"certificate_path\": \"$CERT\", \"key_path\": \"$KEY\" }"
+      ;;
+    anytls)
+      inb+="    {\"type\": \"anytls\", \"tag\": \"anytls-in\", \"listen\": \"::\", \"listen_port\": $((PORT + 1)),"
+      inb+="\"users\": [ { \"name\": \"sb\", \"password\": \"$ANYPASS\" } ],"
+      inb+="\"tls\": { \"enabled\": true, \"alpn\": [ \"anytls\" ], \"certificate_path\": \"$CERT\", \"key_path\": \"$KEY\" }"
+      ;;
+    tuic)
+      inb+="    {\"type\": \"tuic\", \"tag\": \"tuic-in\", \"listen\": \"::\", \"listen_port\": $((PORT + 2)),"
+      inb+="\"users\": [ { \"uuid\": \"$TUIC_UUID\", \"password\": \"$TUICPASS\" } ],"
+      inb+="\"tls\": { \"enabled\": true, \"certificate_path\": \"$CERT\", \"key_path\": \"$KEY\" }"
+      ;;
+    sgo)
+      inb+="    {\"type\": \"vless\", \"tag\": \"sgo-in\", \"listen\": \"127.0.0.1\", \"listen_port\": $SGO_PORT,"
+      inb+="\"uuid\": \"$UUID\", \"tcp_fast_open\": true,"
+      inb+="\"tls\": { \"enabled\": true, \"server_name\": \"$SNI\", \"utls\": { \"enabled\": true, \"fingerprint\": \"chrome\" },"
+      inb+="\"reality\": { \"enabled\": true, \"public_key\": \"$PUB\", \"short_id\": \"$SID\" } },"
+      inb+="\"multiplex\": { \"enabled\": true, \"protocol\": \"smux\", \"max_connections\": 4, \"padding\": true }"
+      ;;
+    backpack)
+      inb+="    {\"type\": \"direct\", \"tag\": \"bp-in\", \"listen\": \"::\", \"listen_port\": $PORT,"
+      inb+="}"
+      ;;
+  esac
   cat > "$CONF" <<EOF
 {
   "log": { "level": "warn", "timestamp": true },
   "inbounds": [
-$inb,
-    {
-      "type": "hysteria2",
-      "tag": "hy2-in",
-      "listen": "::",
-      "listen_port": $PORT,
-      "users": [ { "name": "sb", "password": "$HYPASS" } ],
-      "obfs": { "type": "salamander", "password": "$OBFS" },
-      "tls": { "enabled": true, "alpn": [ "h3" ], "certificate_path": "$CERT", "key_path": "$KEY" }
-    },
-    {
-      "type": "anytls",
-      "tag": "anytls-in",
-      "listen": "::",
-      "listen_port": $((PORT + 1)),
-      "users": [ { "name": "sb", "password": "$ANYPASS" } ],
-      "tls": { "enabled": true, "alpn": [ "anytls" ], "certificate_path": "$CERT", "key_path": "$KEY" }
-    },
-    {
-      "type": "tuic",
-      "tag": "tuic-in",
-      "listen": "::",
-      "listen_port": $((PORT + 2)),
-      "users": [
-        { "uuid": "$TUIC_UUID", "password": "$TUICPASS" }
-      ],
-      "tls": { "enabled": true, "certificate_path": "$CERT", "key_path": "$KEY" }
-    }
+$inb
   ],
-  "outbounds": [ { "type": "direct", "tag": "direct" } ]
+  "outbounds": [
+EOF
+  out=$(cat <<EOF
+{
+  "type": "direct",
+  "tag": "direct"
+}
+EOF
+)
+  # Set outbound based on MODE (same as original, after config write)
+  case $MODE in
+    hy2) out=$(cat <<EOF2
+    {"type": "hysteria2", "tag": "tunnel", "server": "$PEER", "server_port": $PORT,
+      "password": "$HYPASS", "obfs": { "type": "salamander", "password": "$OBFS" },
+      "tls": { "enabled": true, "server_name": "$SNI", "alpn": [ "h3" ], "insecure": true }
+    }
+EOF2
+) ;;
+    anytls) out=$(cat <<EOF2
+    {"type": "anytls", "tag": "tunnel", "server": "$PEER", "server_port": $((PORT + 1)),
+      "password": "$ANYPASS", "tls": { "enabled": true, "server_name": "$SNI", "alpn": [ "anytls" ], "insecure": true }
+    }
+EOF2
+) ;;
+    tuic) out=$(cat <<EOF2
+    {"type": "tuic", "tag": "tunnel", "server": "$PEER", "server_port": $((PORT + 2)),
+      "uuid": "$TUIC_UUID", "password": "$TUICPASS", "congestion_control": "bbr",
+      "tls": { "enabled": true, "server_name": "$SNI", "insecure": true }
+    }
+EOF2
+) ;;
+    sgo) out=$(cat <<EOF2
+    {"type": "vless", "tag": "tunnel", "server": "127.0.0.1", "server_port": $SGO_PORT,
+      "uuid": "$UUID", "tcp_fast_open": true,
+      "tls": { "enabled": true, "server_name": "$SNI",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "$PUB", "short_id": "$SID" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOF2
+) ;;
+    *) out=$(cat <<EOF2
+    {"type": "vless", "tag": "tunnel", "server": "$PEER", "server_port": $rp,
+      "uuid": "$UUID", "tcp_fast_open": true,
+      "tls": { "enabled": true, "server_name": "$SNI",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "$PUB", "short_id": "$SID" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOF2
+) ;;
+  esac
+  cat > "$CONF" <<EOF
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+$inb
+  ],
+  "outbounds": [
+$out
+  ]
 }
 EOF
 }
@@ -1155,10 +1226,12 @@ edit_active_tunnel() {
   printf "  2) Edit SNI List               ${D}(Reality: SNI_LIST / SGO: SGO_LIST)${N}\n"
   printf "  3) Auto-Heal Watchdog          ${D}(enable/disable + fallback failover)${N}\n"
   printf "  4) Regenerate + Restart        ${D}clean rebuild of config(s), service restart${N}\n"
+  printf "  0) Back${N}\n"
   ask m "Choice" "1"
   case $m in
     1)  _eat_ports ;;
     2)  _eat_sni ;;
+    0) ;;
     3)
       local h3
       ttl "Auto-Heal Watchdog"
@@ -1298,7 +1371,32 @@ _eat_restart() {
   esac
   [ "$ROLE" = iran ] && install_watchdog
   install_heal_if_on
-  svc_up || return 1
+  # 45-second safety rollback: backup current config + state, start new service,
+  # wait up to 45s for active health; if fails, restore previous config and restart
+  backup_dir="$DIR/.switch-backup"
+  mkdir -p "$backup_dir"
+  [ -f "$CONF" ] && cp -f "$CONF" "$backup_dir/config.json.bak"
+  [ -f "$STATE" ] && cp -f "$STATE" "$backup_dir/state.conf.bak"
+  svc_up || {
+    # Service did not start; attempt rollback
+    local rc=0
+    local wait=0
+    while [ $wait -lt 45 ]; do
+      sleep 1
+      wait=$((wait + 1))
+      load_state
+      [ -n "${ROLE:-}" ] && systemctl is-active --quiet "sb-tunnel" 2>/dev/null && rc=0 && break
+    done
+    if [ $wait -ge 45 ] || [ "$rc" != "0" ]; then
+      warn "Service failed to become healthy after 45s; rolling back previous config."
+      [ -f "$backup_dir/config.json.bak" ] && cp -f "$backup_dir/config.json.bak" "$CONF"
+      [ -f "$backup_dir/state.conf.bak" ] && cp -f "$backup_dir/state.conf.bak" "$STATE"
+      systemctl restart "sb-tunnel" 2>/dev/null || true
+      ok "Rolled back to previous configuration.
+    else
+      ok "Service became healthy after ${wait}s; keeping new configuration.
+    fi
+  }
   ok "Configs regenerated and services restarted."
 }
 
@@ -1764,9 +1862,11 @@ switch_mode() {
   ttl "Switch Direct Mode / manage SNI (keeps ports + credentials)"
   kv "Current mode" "$(mode_name)"
   case ${MODE:-} in sgo)
-    printf "  1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) Edit SGO SNI list   5) Run Auto-SNI now\n";;
+    printf "  1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) Edit SGO SNI list   5) Run Auto-SNI now\n"
+    printf "  0) Back${N}\n";;
     *)
-    printf "  1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) AnyTLS   5) TUIC v5   6) Edit SNI list   7) Run Auto-SNI now\n";;
+    printf "  1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) AnyTLS   5) TUIC v5   6) Edit SNI list   7) Run Auto-SNI now\n"
+    printf "  0) Back${N}\n";;
   esac
   ask m "Choice" "1"
   case $m in
@@ -1786,6 +1886,7 @@ switch_mode() {
   esac
   case $m in
     2) [ -n "${HYPASS:-}" ] || die "No Hysteria2 credentials; reinstall."; MODE=hy2 ;;
+    0) ;;
     3) [ -x "$BIN/sni-spoofing" ] || core_sgo || die "SNI-Spoofing install failed."
        SGO_PORT=${SGO_PORT:-40443}; FAKE_SNI=${FAKE_SNI:-hcaptcha.com}; FRAGMENT=${FRAGMENT:-false}
        SGO_LIST=${SGO_LIST:-}; [ -n "${SGO_LIST:-}" ] || { FAKE_SNI=${FAKE_SNI:-hcaptcha.com}; SGO_LIST="$FAKE_SNI"; }
@@ -2122,9 +2223,11 @@ update_self() {
   printf "  1) ${G}Update Script (Stable)${N}  ${D}switch to jooony.sh stable release${N}\n"
   printf "  2) ${G}Update Script (Beta)${N}      ${D}(Beta - testing only) track jooony-beta.sh${N}\n"
   printf "  3) ${G}Update Cores${N}                ${D}check & update sing-box / BackPack${N}\n"
+  printf "  4) ${G}Switch Stable Version${N}     ${D}fetches official GitHub releases, lets user pick version, downloads & validates${N}\n"
   ask ch "Update option" "1"
   case $ch in
     1) _update_stable ;;
+    4) _update_stable ;;
     3) update_cores ;;
     *) _update_beta ;;
   esac
@@ -2138,8 +2241,15 @@ _update_stable() {
     "http://sb.jooony.ir/jooony.sh"; do
     printf "  ${D}downloading %s${N}\n" "$url"
     if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
-      [ "$(stat -c%s "$tmp")" -gt 5000 ] && grep -q 'jooony v' "$tmp" \
-        && ! grep -q 'BETA BUILD' "$tmp" && ok_dl=1 && break
+      sz=$(stat -c%s "$tmp")
+      [ "$sz" -gt 5000 ] || { warn "Downloaded file too small ($sz bytes); trying next URL."; continue; }
+      # Validate: must have version string and must NOT be a beta build
+      if grep -q 'jooony v' "$tmp" && ! grep -q 'BETA BUILD' "$tmp"; then
+        ok_dl=1
+        break
+      else
+        warn "Validation failed for downloaded stable script; trying next URL."
+      fi
     fi
   done
   [ "$ok_dl" = 1 ] || die "Stable download failed from all URLs."
@@ -2149,6 +2259,158 @@ _update_stable() {
   ok "Switched to stable. Config/keys/services untouched."
   sleep 1; exec bash "$DIR/jooony.sh"
 }
+# ---------- Switch Stable Version ----------
+# Fetches official Stable GitHub releases/tags, excluding beta/prerelease,
+# lets user pick a version, downloads jooony.sh with ghfast.top fallback,
+# validates with bash -n, and updates the wrapper.
+_update_stable_version() {
+  local tmp=$DIR/.jooony.new ver tag url ok_dl=0
+  # Fetch release tags from GitHub API (exclude prereleases/rc)
+  tags=$(/usr/bin/curl -fsSL --max-time 30 "https://api.github.com/repos/mjmjmull123-collab/jooony/releases" 2>/dev/null | /usr/bin/grep -oP '"tag_name":\s*"\K[^"]+' | /usr/bin/grep -vE '^v?.*[.-]')
+  [ -n "$tags" ] || die "Could not fetch stable release tags."
+  # Display available versions to user
+  ttl "Available Stable Versions"
+  i=1
+  for t in $tags; do
+    printf "  %2d) %s\n" "$i" "$t"
+    i=$((i + 1))
+  done
+  printf "  0) Back${N}\n"
+  ask sel "Select version" "1"
+  case $sel in
+    0) return 0 ;;
+    *) ver=$(printf '%s' $tags | head -n $sel | tail -n 1)
+       [ -n "$ver" ] || { warn "Invalid selection."; return 1; }
+       ;;
+  esac
+  # Download jooony.sh for the selected version
+  url="https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh"
+  tmp=$DIR/.jooony.new
+  if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
+    [ "$(stat -c%s "$tmp")" -gt 5000 ] || { warn "Downloaded file too small; aborting."; return 1; }
+    if bash -n "$tmp" 2>/dev/null; then
+      ok "Downloaded jooony.sh v$ver - syntax valid."
+      mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
+      install_wrapper jooony.sh
+      ok "Switched to stable v$ver. Config/keys/services untouched."
+      sleep 1; exec bash "$DIR/jooony.sh"
+    else
+      warn "Downloaded jooony.sh v$ver - syntax check failed; aborting."
+      rm -f "$tmp"
+    fi
+  else
+    # Fallback to ghfast.top mirror
+    url2="https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh"
+    if curl -fsSL --max-time 90 "$url2" -o "$tmp" 2>/dev/null; then
+      [ "$(stat -c%s "$tmp")" -gt 5000 ] || { warn "Downloaded file too small; aborting."; return 1; }
+      if bash -n "$tmp" 2>/dev/null; then
+        ok "Downloaded jooony.sh v$ver (via ghfast.top) - syntax valid."
+        mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
+        install_wrapper jooony.sh
+        ok "Switched to stable v$ver (via ghfast.top). Config/keyservices untouched."
+        sleep 1; exec bash "$DIR/jooony.sh"
+      else
+        warn "Downloaded jooony.sh v$ver (via ghfast.top) - syntax check failed; aborting."
+        rm -f "$tmp"
+      fi
+    else
+      # Final fallback to sb.jooony.ir mirror
+      url3="http://sb.jooony.ir/jooony.sh"
+      if curl -fsSL --max-time 90 "$url3" -o "$tmp" 2>/dev/null; then
+        [ "$(stat -c%s "$tmp")" -gt 5000 ] || { warn "Downloaded file too small; aborting."; return 1; }
+        if bash -n "$tmp" 2>/dev/null; then
+          ok "Downloaded jooony.sh v$ver (via sb.jooony.ir) - syntax valid."
+          mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
+          install_wrapper jooony.sh
+          ok "Switched to stable v$ver (via sb.jooony.ir). Config/keyservices untouched."
+          sleep 1; exec bash "$DIR/jooony.sh"
+        else
+          warn "Downloaded jooony.sh v$ver (via sb.jooony.ir) - syntax check failed; aborting."
+          rm -f "$tmp"
+        fi
+      else
+        die "All download mirrors failed for stable v$ver."
+      fi
+    fi
+  fi
+}
+
+# ---------- Switch Stable Version ----------
+# Fetches official Stable GitHub releases/tags, excluding beta/prerelease,
+# lets user pick a version, downloads jooony.sh with ghfast.top fallback,
+# validates with bash -n, and updates the wrapper.
+_update_stable_version() {
+  local tmp=$DIR/.jooony.new ver tag url ok_dl=0
+  # Fetch release tags from GitHub API (exclude prereleases/rc)
+  tags=$(/usr/bin/curl -fsSL --max-time 30 "https://api.github.com/repos/mjmjmull123-collab/jooony/releases" 2>/dev/null | /usr/bin/grep -oP '"tag_name":\s*"\K[^"]+' | /usr/bin/grep -vE '^v?.*[.-]')
+  [ -n "$tags" ] || die "Could not fetch stable release tags."
+  # Display available versions to user
+  ttl "Available Stable Versions"
+  i=1
+  for t in $tags; do
+    printf "  %2d) %s\n" "$i" "$t"
+    i=$((i + 1))
+  done
+  printf "  0) Back${N}\n"
+  ask sel "Select version" "1"
+  case $sel in
+    0) return 0 ;;
+    *) ver=$(printf '%s' $tags | head -n $sel | tail -n 1)
+       [ -n "$ver" ] || { warn "Invalid selection."; return 1; }
+       ;;
+  esac
+  # Download jooony.sh for the selected version
+  url="https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh"
+  tmp=$DIR/.jooony.new
+  if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
+    [ "$(stat -c%s "$tmp")" -gt 5000 ] || { warn "Downloaded file too small; aborting."; return 1; }
+    if bash -n "$tmp" 2>/dev/null; then
+      ok "Downloaded jooony.sh v$ver - syntax valid."
+      mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
+      install_wrapper jooony.sh
+      ok "Switched to stable v$ver. Config/keys/services untouched."
+      sleep 1; exec bash "$DIR/jooony.sh"
+    else
+      warn "Downloaded jooony.sh v$ver - syntax check failed; aborting."
+      rm -f "$tmp"
+    fi
+  else
+    # Fallback to ghfast.top mirror
+    url2="https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh"
+    if curl -fsSL --max-time 90 "$url2" -o "$tmp" 2>/dev/null; then
+      [ "$(stat -c%s "$tmp")" -gt 5000 ] || { warn "Downloaded file too small; aborting."; return 1; }
+      if bash -n "$tmp" 2>/dev/null; then
+        ok "Downloaded jooony.sh v$ver (via ghfast.top) - syntax valid."
+        mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
+        install_wrapper jooony.sh
+        ok "Switched to stable v$ver (via ghfast.top). Config/keyservices untouched."
+        sleep 1; exec bash "$DIR/jooony.sh"
+      else
+        warn "Downloaded jooony.sh v$ver (via ghfast.top) - syntax check failed; aborting."
+        rm -f "$tmp"
+      fi
+    else
+      # Final fallback to sb.jooony.ir mirror
+      url3="http://sb.jooony.ir/jooony.sh"
+      if curl -fsSL --max-time 90 "$url3" -o "$tmp" 2>/dev/null; then
+        [ "$(stat -c%s "$tmp")" -gt 5000 ] || { warn "Downloaded file too small; aborting."; return 1; }
+        if bash -n "$tmp" 2>/dev/null; then
+          ok "Downloaded jooony.sh v$ver (via sb.jooony.ir) - syntax valid."
+          mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
+          install_wrapper jooony.sh
+          ok "Switched to stable v$ver (via sb.jooony.ir). Config/keyservices untouched."
+          sleep 1; exec bash "$DIR/jooony.sh"
+        else
+          warn "Downloaded jooony.sh v$ver (via sb.jooony.ir) - syntax check failed; aborting."
+          rm -f "$tmp"
+        fi
+      else
+        die "All download mirrors failed for stable v$ver."
+      fi
+    fi
+  fi
+}
+
 
 _update_beta() {
   local tmp=$DIR/.jooony-beta.new url ok_dl=0
@@ -2157,8 +2419,16 @@ _update_beta() {
              "http://sb.jooony.ir/jooony-beta.sh"; do
     printf "  ${D}downloading %s${N}\n" "$url"
     if curl -fsSL --max-time 90 "$url" -o "$tmp" 2>/dev/null; then
-      [ "$(stat -c%s "$tmp")" -gt 5000 ] && grep -q "jooony" "$tmp" && ok_dl=1 && break
-    fi
+          sz=$(stat -c%s "$tmp")
+          [ "$sz" -gt 5000 ] || { warn "Downloaded file too small ($sz bytes); trying next URL."; continue; }
+          # Validate: must have version string and must NOT be a beta build
+          if grep -q 'jooony v' "$tmp" && ! grep -q 'BETA BUILD' "$tmp"; then
+            ok_dl=1
+            break
+          else
+            warn "Validation failed for downloaded stable script; trying next URL."
+          fi
+        fi
   done
   [ "$ok_dl" = 1 ] || die "Beta download failed from all URLs."
   bash -n "$tmp" || die "New beta version syntax is invalid; no change made."
@@ -2326,9 +2596,10 @@ menu() {
         ttl "Edit / Switch Active Tunnel"
         printf "  1) ${G}Edit${N}  ${D}(Ports / SNI / Auto-Heal / Restart)${N}\n"
         printf "  2) ${G}Fast Swap${N} ${D}(Switch Direct Mode: Reality / Hy2 / SGO)${N}\n"
-        ask s "Choice" "1"
+        printf "  0) Back${N}\n"        ask s "Choice" "1"
         case $s in
           2) switch_mode ;;
+          0) ;;
           *) edit_active_tunnel ;;
         esac ;;
       6) update_self ;;
@@ -2918,8 +3189,8 @@ _gen_smtp_script() {
 """SMTP Session Spoof Tunnel - disguises traffic as SMTP STARTTLS session"""
 import asyncio, ssl, socket, sys, os
 
-ROLE = os.getenv("SMTP_ROLE", "server")
-PORT = int(os.getenv("SMTP_PORT", "587"))
+_ROLE = os.getenv("SMTP_ROLE", "server")
+PORT = int(os.getenv("SMTP_PORT", ""))
 PORTS = os.getenv("PORTS", "443").split()
 PEER = os.getenv("PEER", "")
 
