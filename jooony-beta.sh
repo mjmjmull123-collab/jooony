@@ -40,6 +40,8 @@ VER_BP=v2.0.0
 VER_SGO=v0.7.2
 VER_DNSTT=latest
 VER_SLIPSTREAM=v0.1.1
+# Mieru (Anti-Probe / Daily)
+VER_MIERU=v3.40.0
 
 # Update download priority: GitHub raw -> ghfast.top mirror -> sb.jooony.ir mirror.
 # Stable build: tracks jooony.sh on GitHub main.
@@ -48,6 +50,19 @@ UPDATE_URLS=(
   "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
   "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
   "http://sb.jooony.ir/jooony-beta.sh"
+)
+# Mieru binary download chain: GitHub raw -> ghfast.top mirror -> sb.jooony.ir mirror
+MIERU_GH="https://github.com/enfein/mieru/releases/download/${VER_MIERU}"
+MIERU_URLS=(
+  "${MIERU_GH}/mieru-${VER_MIERU}-linux-amd64.tar.gz"
+  "https://ghfast.top/${MIERU_GH}/mieru-${VER_MIERU}-linux-amd64.tar.gz"
+  "http://sb.jooony.ir/mieru-${VER_MIERU}-linux-amd64.tar.gz"
+)
+MIT_GH="https://github.com/enfein/mieru/releases/download/${VER_MIERU}"
+MIT_URLS=(
+  "${MIT_GH}/mita-${VER_MIERU}-linux-amd64.tar.gz"
+  "https://ghfast.top/${MIT_GH}/mita-${VER_MIERU}-linux-amd64.tar.gz"
+  "http://sb.jooony.ir/mita-${VER_MIERU}-linux-amd64.tar.gz"
 )
 
 # Binary mirror chain: SB_MIRROR -> sb.jooony.ir/bin -> GitHub -> ghfast/gh-proxy.
@@ -104,6 +119,7 @@ mode_name() {
     hy2)      echo "Hysteria2 (UDP + Salamander)" ;;
     anytls)   echo "AnyTLS (TLS Padding)" ;;
     tuic)     echo "TUIC v5 (UDP / QUIC)" ;;
+    mieru)    echo "Mieru (TCP/UDP Anti-Probe)" ;;
     backpack) echo "BackPack Reverse (${BP_TRANSPORT:-tcpmux})" ;;
     sgo)      echo "SNI-Spoofing-Go" ;;
     smtp)     echo "SMTP Session Spoof (port ${SMTP_PORT:-587})" ;;
@@ -932,6 +948,94 @@ EOF
   systemctl daemon-reload
   systemctl enable --now sb-tunnel-heal.timer >/dev/null 2>&1
   ok "Auto-Heal watchdog installed (sb-tunnel-heal.timer, every 60s)."
+
+install_foreign_mieru() {
+  local ver=$VER_MIERU cfg_file
+  ttl "Install Mieru Mita server (Foreign)"
+  download_mieru || die "Mieru binary download failed."
+  MITE_PORT=$((PORT + 3))
+  MIT_USER=$(new_pass)
+  MIT_PASS=$(new_pass)
+  cfg_file="$DIR/mita_config.json"
+  cat > "$cfg_file" <<EOF
+{
+  "portBindings": [
+    {"port": $MITE_PORT, "protocol": "TCP"},
+    {"port": $MITE_PORT, "protocol": "UDP"}
+  ],
+  "users": [
+    {"name": "$MIT_USER", "password": "$MIT_PASS"}
+  ],
+  "mtu": 1400,
+  "loggingLevel": "INFO"
+}
+EOF
+  "$DIR/bin/mita" apply config "$cfg_file" >/dev/null 2>&1 || die "Mita config apply failed."
+  "$DIR/bin/mita" start >/dev/null 2>&1 || die "Mita start failed."
+  save_state
+  ok "Mieru Mita server ready on port $MITE_PORT"
+  printf "User: %s  Password: %s\n" "$MIT_USER" "$MIT_PASS" > "$DIR/connect-code.txt"
+  chmod 0600 "$DIR/connect-code.txt"
+}
+
+install_iran_mieru() {
+  local ver=$VER_MIERU code
+  ttl "Install Mieru client (Iran)"
+  download_mieru || die "Mieru binary download failed."
+  code="${SB2_CODE:-}"
+  if [ -n "$code" ]; then
+    local part
+    part=$(printf '%s' "$code" | base64 -d 2>/dev/null | cut -d'|' -f13-14 2>/dev/null)
+    [ -z "$part" ] && die "Invalid connect code."
+    IFS='|' read -r MIERU_USER MIERU_PASS <<< "$part"
+  else
+    echo "Paste SB2 connect code:"
+    ask code "Connect code" ""
+    if [ -n "$code" ]; then
+      parse_code "$code"
+      [ -z "${SNI_LIST:-}" ] && SNI_LIST=$SNI
+      SNI=${SNI_LIST%%,*}
+      ok "Code read: $PEER:$PORT"
+    else
+      ask PEER "Foreign server IP" ""; valid_host "$PEER" || die "Invalid IP."
+      ask PORT "Mita listen port on Foreign" "8964"; valid_port "$PORT" || die "Invalid port."
+      MIT_USER=$(new_pass); MIT_PASS=$(new_pass)
+      SB2_CODE="SB2|$PEER|$PORT|$UUID|${SNI_LIST%%,*}|$SNI_LIST|$PUB|$SID|$HYPASS|$OBFS|$ANYPASS|$TUICPASS|$TUIC_UUID|$MIT_USER|$MIT_PASS"
+      code="SB2:$SB2_CODE"
+    fi
+  fi
+  MIERU_PORT=$((PORT + 3))
+  cfg_file="$DIR/mieru_config.json"
+  cat > "$cfg_file" <<EOF
+{
+  "profiles": [
+    {
+      "profileName": "default",
+      "user": {
+        "name": "$MIERU_USER",
+        "password": "$MIERU_PASS"
+      },
+      "servers": [
+        {
+          "ipAddress": "$PEER",
+          "portBindings": [
+            {"port": $PORT, "protocol": "TCP"}
+          ]
+        }
+      ]
+    }
+  ],
+  "activeProfile": "default",
+  "rpcPort": 8964,
+  "socks5Port": $MIERU_PORT,
+  "loggingLevel": "INFO"
+}
+EOF
+  "$DIR/bin/mieru" apply config "$cfg_file" >/dev/null 2>&1 || die "Mieru config apply failed."
+  "$DIR/bin/mieru" start >/dev/null 2>&1 || die "Mieru start failed."
+  save_state
+  ok "Mieru client ready, SOCKS5 proxy on 127.0.0.1:$MIERU_PORT"
+}
 }
 
 enable_heal() {
@@ -2260,14 +2364,29 @@ menu_direct() {
   ttl "Direct Tunnels ${D}(Foreign first -> Iran second)${N}"
   printf "  ${G}1${N}) Test Direct Route ${D}(TLS/SNI & UDP check - no config change)${N}\n"
   printf "  ${G}2${N}) sing-box Engine ${D}(4 modes: Daily / Gaming / Anti-DPI)${N}\n"
-  # PLACEHOLDERS (add in separate steps - not shown in menu yet):
-  #   Mieru / AmneziaWG / NaiveProxy
-  ask ch "Choice" "2"
+  printf "  ${G}3${N}) Mieru (TCP/UDP Anti-Probe Daily)${N}\n"
+  ask ch "Choice" "3"
   case $ch in
     1) test_direct_route ;;
     2) menu_singbox_engine ;;
+    3) menu_mieru ;;
     *) warn "Invalid choice." ;;
   esac
+menu_mieru() {
+  local ch side
+  ttl "Mieru (TCP/UDP Anti-Probe Daily)"
+  printf "  ${G}1${N}) Set up Mieru Mita server (Foreign)${N}\n"
+  printf "  ${G}2${N}) Set up Mieru client (Iran)${N}\n"
+  printf "  ${G}0${N}) Back${N}\n"
+  ask ch "Choice" "1"
+  case $ch in
+    1) MODE=mieru; ask side "Side? 1) Foreign (Mita server)  2) Iran (Mieru client)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    2) MODE=mieru; ask side "1) Iran (Mieru client)  2) Foreign (Mita server)" "1"
+       case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
+    *) ;;
+  esac
+}
 }
 
 menu_singbox_engine() {
