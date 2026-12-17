@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jooony v1.2.1-beta.2 - Powered by sing-box / BackPack
+# jooony v2.0.0-beta.5 - Powered by sing-box / BackPack
 # Portable, isolated, English-only. GPL-3.0. BETA BUILD.
 
 set -uo pipefail
@@ -34,7 +34,7 @@ BPSVC=sb-tunnel-udp
 SMTPSVC=sb-tunnel-smtp
 DNSSVC=sb-tunnel-dns
 
-VER=2.0.0-beta.4
+VER=2.0.0-beta.5
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -584,7 +584,7 @@ install_heal_if_on() {
 install_heal() {
   local hfail="${HEAL_FAILS:-2}" hmode="${HEAL_MODE:-}"
   # Write the heal-check script (self-contained, reads state.conf directly)
-  cat > "$HEALSCRIPT" <<EOFHEAL
+  cat > "$HEALSCRIPT" <<EOFHEAL_HDR
 #!/usr/bin/env bash
 # jooony Auto-Heal check
 set -uo pipefail
@@ -594,6 +594,8 @@ FAILFILE=\$DIR/.heal_fail_count
 FAILS=$hfail
 FALLBACK_MODE=$hmode
 FAILSFILE=\$DIR/.heal_failover_count
+EOFHEAL_HDR
+  cat >> "$HEALSCRIPT" <<'EOFHEAL'
 
 load_state() { [ -f "$DIR/state.conf" ] && . "$DIR/state.conf"; }
 
@@ -1204,7 +1206,10 @@ clear_bp_udp() {
 }
 
 install_watchdog() {
-  printf '#!/usr/bin/env bash\nexec bash %s/jooony.sh --auto-sni\n' "$DIR" > "$DIR/watchdog.sh"
+  local self="$DIR/$(basename "${BASH_SOURCE[0]:-$0}")"
+  [ -f "$self" ] || self="$DIR/jooony-beta.sh"
+  [ -f "$self" ] || self="$DIR/jooony.sh"
+  printf '#!/usr/bin/env bash\nexec bash %s --auto-sni\n' "$self" > "$DIR/watchdog.sh"
   chmod 0755 "$DIR/watchdog.sh"
   cat > "$WDUNIT" <<EOF
 [Unit]
@@ -2664,14 +2669,17 @@ async def handle_client(r, w):
     try:
         if ROLE == "server":
             w.write(b"220 mx.example.com ESMTP ready\r\n"); await w.drain()
-            ehlo = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
+            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
+            if b"EHLO" not in line and b"HELO" not in line: return
             w.write(b"250-mx.example.com\r\n250 STARTTLS\r\n"); await w.drain()
-            await asyncio.wait_for(r.readuntil(b"STARTTLS\r\n"), 10)
+            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"STARTTLS"): return
             w.write(b"220 Ready to start TLS\r\n"); await w.drain()
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.load_cert_chain("/opt/sb-tunnel/cert.pem", "/opt/sb-tunnel/key.pem")
             await w.start_tls(ctx)
-            await asyncio.wait_for(r.readuntil(b"AUTH PLAIN\r\n"), 10)
+            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"AUTH PLAIN"): return
             w.write(b"235 Authentication successful\r\n"); await w.drain()
             port_map = {}
             for p in PORTS:
@@ -2686,21 +2694,26 @@ async def handle_client(r, w):
             await asyncio.gather(pump(r, tw), pump(tr, w))
         else:
             tr, tw = await asyncio.open_connection(PEER, PORT)
-            await asyncio.wait_for(tr.readuntil(b"220 "), 10)
+            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"220 "): return
             tw.write(b"EHLO client.local\r\n"); await tw.drain()
             await asyncio.wait_for(tr.readuntil(b"250 STARTTLS\r\n"), 10)
             tw.write(b"STARTTLS\r\n"); await tw.drain()
-            await asyncio.wait_for(tr.readuntil(b"220 "), 10)
+            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"220 "): return
             ctx = ssl.create_default_context()
             ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
             await tw.start_tls(ctx, server_hostname=PEER)
             tw.write(b"AUTH PLAIN\r\n"); await tw.drain()
-            await asyncio.wait_for(tr.readuntil(b"235 "), 10)
+            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"235 "): return
             port = int(w.get_extra_info("sockname")[1])
             tw.write(port.to_bytes(2, 'big')); await tw.drain()
             await asyncio.gather(pump(r, tw), pump(tr, w))
     except: pass
-    finally: w.close()
+    finally:
+        try: w.close()
+        except: pass
 
 async def pump(r, w):
     try:
@@ -2709,6 +2722,11 @@ async def pump(r, w):
             if not d: break
             w.write(d); await w.drain()
     except: pass
+    finally:
+        try:
+            if w.can_write_eof(): w.write_eof()
+            else: w.close()
+        except: pass
 
 async def main():
     if ROLE == "server":
