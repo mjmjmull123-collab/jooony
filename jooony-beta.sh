@@ -1907,7 +1907,7 @@ EOF
 
 update_self() {
   local ch
-  ttl "Update  ${D}[STABLE BUILD]${N}"
+  ttl "Update  ${D}[BETA BUILD]${N}"
   printf "  1) ${G}Update Script (Stable)${N}  ${D}switch to jooony.sh stable release${N}\n"
   printf "  2) ${G}Update Script (Beta)${N}      ${D}(Beta - testing only) track jooony-beta.sh${N}\n"
   printf "  3) ${G}Update Cores${N}                ${D}check & update sing-box / BackPack${N}\n"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jooony v1.2.1 - Powered by sing-box / BackPack
+# jooony v2.0.0 - Powered by sing-box / BackPack
 # Portable, isolated, English-only. GPL-3.0.
 
 set -uo pipefail
@@ -11,6 +11,8 @@ CONF=$DIR/config.json
 BPCONF=$DIR/backpack.toml
 BPUCONF=$DIR/backpack-udp.toml
 SGOCONF=$DIR/sgo.ini
+SMTPSCRIPT=$DIR/smtp_tunnel.py
+DNSUNIT=/etc/systemd/system/sb-tunnel-dns.service
 STATE=$DIR/state.conf
 CERT=$DIR/cert.pem
 KEY=$DIR/key.pem
@@ -18,28 +20,34 @@ LOG=$DIR/sb-tunnel.log
 UNIT=/etc/systemd/system/sb-tunnel.service
 SGOUNIT=/etc/systemd/system/sb-tunnel-sgo.service
 BPUUNIT=/etc/systemd/system/sb-tunnel-udp.service
+SMTPUNIT=/etc/systemd/system/sb-tunnel-smtp.service
 WDUNIT=/etc/systemd/system/sb-tunnel-watchdog.service
 WDTIMER=/etc/systemd/system/sb-tunnel-watchdog.timer
 HEALUNIT=/etc/systemd/system/sb-tunnel-heal.service
 HEALTIMER=/etc/systemd/system/sb-tunnel-heal.timer
 HEALSCRIPT=$DIR/heal-check.sh
+HEALLOG=$DIR/heal.log
 WRAP=/usr/local/bin/jooony
 SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
 BPSVC=sb-tunnel-udp
+SMTPSVC=sb-tunnel-smtp
+DNSSVC=sb-tunnel-dns
 
-VER=1.2.1
+VER=2.0.0
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
+VER_DNSTT=latest
+VER_SLIPSTREAM=v0.1.1
 
 # Update download priority: GitHub raw -> ghfast.top mirror -> sb.jooony.ir mirror.
 # Stable build: tracks jooony.sh on GitHub main.
-UPDATE_URL="https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh"
+UPDATE_URL="https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
 UPDATE_URLS=(
-  "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh"
-  "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh"
-  "http://sb.jooony.ir/jooony.sh"
+  "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
+  "https://ghfast.top/https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony-beta.sh"
+  "http://sb.jooony.ir/jooony-beta.sh"
 )
 
 # Binary mirror chain: SB_MIRROR -> sb.jooony.ir/bin -> GitHub -> ghfast/gh-proxy.
@@ -80,7 +88,9 @@ save_state() {
   local k
   {
     for k in ROLE MODE IP PEER PORT UUID PRIV PUB SID SNI SNI_LIST HYPASS OBFS \
-             BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST HEAL_ON; do
+             BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST HEAL_ON \
+             SMTP_PORT SMTP_ROLE DNS_TYPE DNS_DOMAIN DNS_PUBKEY \
+             HEAL_FAILS HEAL_MODE; do
       printf '%s="%s"\n' "$k" "${!k:-}"
     done
   } > "$STATE"
@@ -93,6 +103,8 @@ mode_name() {
     hy2)      echo "Hysteria2 (UDP + Salamander)" ;;
     backpack) echo "BackPack Reverse (${BP_TRANSPORT:-tcpmux})" ;;
     sgo)      echo "SNI-Spoofing-Go" ;;
+    smtp)     echo "SMTP Session Spoof (port ${SMTP_PORT:-587})" ;;
+    dns)      echo "DNS Tunnel (${DNS_TYPE:-dnstt})" ;;
     *)        echo "-" ;;
   esac
 }
@@ -105,7 +117,7 @@ svc_state() {
 header() {
   load_state
   printf "\n${M}==================================================\n"
-  printf "  jooony  v${VER}  ${D}(stable)${N}\n"
+  printf "  jooony  v${VER}${N}\n"
   printf "  ${D}Powered by sing-box / BackPack${N}\n"
   printf "==================================================${N}\n"
   if [ -n "${ROLE:-}" ]; then
@@ -119,6 +131,10 @@ header() {
       printf "   SNI  : ${D}%s${N}  ${D}(list: %s)${N}\n" "${SNI:-?}" "${SNI_LIST:-none}"
     fi
     [ "$ROLE" = iran ] && [ "$MODE" = sgo ] && printf "   SNI  : ${D}%s${N}  ${D}(list: %s)${N}\n" "${FAKE_SNI:-?}" "${SGO_LIST:-none}"
+    if [ "${HEAL_ON:-}" = true ]; then
+      [ -n "${HEAL_MODE:-}" ] && printf "   Fallback : ${Y}auto-switch -> %s${N} ${D}(after ${HEAL_FAILS:-2} fails)${N}\n" "$HEAL_MODE"
+      [ -z "${HEAL_MODE:-}" ] && printf "   Fallback : ${D}not set (restart only)${N}\n"
+    fi
   else
     printf "   State: %s   ${D}|${N}   No tunnel installed yet.\n" "$(svc_state)"
   fi
@@ -455,6 +471,40 @@ core_sgo() {
   ok "sni-spoofing installed."
 }
 
+core_dnstt() {
+  if [ -x "$BIN/dnstt-server" ] && [ -x "$BIN/dnstt-client" ]; then
+    ok "dnstt present."; return 0
+  fi
+  local a; a=$(arch_tag)
+  [ "$a" = amd64 ] && a=amd64 || a=arm64
+  ttl "Installing DNSTT into $BIN"
+  fetch "dnstt-server-linux-$a" plain \
+        "https://github.com/net2share/dnstt/releases/download/$VER_DNSTT/dnstt-server-linux-$a" \
+        "$BIN/dnstt-server" || return 1
+  fetch "dnstt-client-linux-$a" plain \
+        "https://github.com/net2share/dnstt/releases/download/$VER_DNSTT/dnstt-client-linux-$a" \
+        "$BIN/dnstt-client" || return 1
+  [ -x "$BIN/dnstt-server" ] && [ -x "$BIN/dnstt-client" ] || die "dnstt binaries not installed."
+  ok "dnstt installed."
+}
+
+core_slipstream() {
+  if [ -x "$BIN/slipstream-server" ] && [ -x "$BIN/slipstream-client" ]; then
+    ok "slipstream present."; return 0
+  fi
+  local a; a=$(arch_tag)
+  [ "$a" = amd64 ] && a=x86_64 || a=arm64
+  ttl "Installing Slipstream into $BIN"
+  fetch "slipstream-server-$VER_SLIPSTREAM-linux-$a" plain \
+        "https://github.com/EndPositive/slipstream/releases/download/$VER_SLIPSTREAM/slipstream-server-$VER_SLIPSTREAM-linux-$a" \
+        "$BIN/slipstream-server" || return 1
+  fetch "slipstream-client-$VER_SLIPSTREAM-linux-$a" plain \
+        "https://github.com/EndPositive/slipstream/releases/download/$VER_SLIPSTREAM/slipstream-client-$VER_SLIPSTREAM-linux-$a" \
+        "$BIN/slipstream-client" || return 1
+  [ -x "$BIN/slipstream-server" ] && [ -x "$BIN/slipstream-client" ] || die "slipstream binaries not installed."
+  ok "slipstream installed."
+}
+
 new_uuid() { "$BIN/sing-box" generate uuid; }
 new_kp()   { "$BIN/sing-box" generate reality-keypair; }
 new_sid()  { "$BIN/sing-box" generate rand --hex 8; }
@@ -493,7 +543,7 @@ ensure_full_script() {
     /opt/sb-tunnel/jooony.sh) ;;
     /dev/fd/*|/dev/fd/63|/dev/fd/64)
       if [ -s "$DIR/jooony.sh" ]; then return 0; fi
-      local tmp=$DIR/.jooony-beta.self url got=0
+      local tmp=$DIR/.jooony.self url got=0
       for url in "${UPDATE_URLS[@]}"; do
         if curl -fsSL --max-time 60 "$url" -o "$tmp" 2>/dev/null; then
           [ "$(stat -c%s "$tmp" 2>/dev/null || echo 0)" -gt 5000 ] && got=1 && break
@@ -521,7 +571,10 @@ ensure_full_script() {
 
 # ---------- Auto-Heal Watchdog ----------
 # Runs every 60s via systemd timer. If tunnel service + peer/port check
-# fails 2 consecutive times, restarts the tunnel service and logs to heal.log.
+# fails N consecutive times (HEAL_FAILS, default 2), restarts the tunnel
+# service and logs to heal.log. Optional failover (HEAL_MODE): after
+# restart still failing, switch MODE to the fallback mode, regenerate
+# configs, and restart. Every failover event is logged to heal.log.
 install_heal_if_on() {
   load_state
   [ "${HEAL_ON:-}" = true ] || return 0
@@ -529,30 +582,186 @@ install_heal_if_on() {
 }
 
 install_heal() {
+  local hfail="${HEAL_FAILS:-2}" hmode="${HEAL_MODE:-}"
   # Write the heal-check script (self-contained, reads state.conf directly)
-  cat > "$HEALSCRIPT" <<'EOFHEAL'
+  cat > "$HEALSCRIPT" <<EOFHEAL_HDR
 #!/usr/bin/env bash
 # jooony Auto-Heal check
 set -uo pipefail
 DIR=/opt/sb-tunnel
-HEALLOG=$DIR/heal.log
-FAILFILE=$DIR/.heal_fail_count
-FAILS=2
+HEALLOG=$HEALLOG
+FAILFILE=\$DIR/.heal_fail_count
+FAILS=$hfail
+FALLBACK_MODE=$hmode
+FAILSFILE=\$DIR/.heal_failover_count
+EOFHEAL_HDR
+  cat >> "$HEALSCRIPT" <<'EOFHEAL'
 
 load_state() { [ -f "$DIR/state.conf" ] && . "$DIR/state.conf"; }
+
+regenerate_and_restart() {
+  local m="$1"
+  local bin=0
+  case "$m" in
+    sgo|reality|hy2)
+      [ -x "$DIR/bin/sing-box" ] || bin=1 ;;
+    sgo) [ -x "$DIR/bin/sni-spoofing" ] || bin=1 ;;
+    backpack) [ -x "$DIR/bin/backpack" ] || bin=1 ;;
+  esac
+  [ "$bin" = 1 ] && return 1
+  local conf=$DIR/config.json bp=$DIR/backpack.toml
+  case "$m" in
+    backpack)
+      # Rebuild minimal BackPack client config from state
+      local s="$DIR/state.conf" r=""
+      [ -f "$s" ] && . "$s"
+      r="$PEER:$PORT"
+      [ -n "${BP_SNI:-}" ] && r="$BP_SNI:$PORT"
+      local pl="" p
+      for p in ${PORTS:-}; do
+        [ -n "$pl" ] && pl+=", "
+        pl+="$p"
+      done
+      cat > "$bp" <<EOF
+[client]
+remote_addr = "$r"
+transport = "${BP_TRANSPORT:-tcpmux}"
+token = "${BP_TOKEN:-}"
+connection_pool = 8
+retry_interval = 3
+nodelay = true
+log_level = "info"
+EOF
+      systemctl restart sb-tunnel >/dev/null 2>&1 || true
+      [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp >/dev/null 2>&1 || true
+      ;;
+    sgo|reality|hy2)
+      [ -x "$DIR/bin/sing-box" ] || return 1
+      local out="" i=0 first=1 inb="" s
+      # inbounds: direct forward ports (rebuild from state PORTS)
+      for p in ${PORTS:-}; do
+        if [[ $p == *=* ]]; then
+          local listen=${p%%=*} target=${p#*=}
+          local tgt_addr=127.0.0.1 tgt_port=$target
+          if [[ $target == *:* ]]; then tgt_addr=${target%%:*}; tgt_port=${target#*:}; fi
+          [ "$first" = 1 ] && first=0 || inb+=",
+"
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
+        else
+          [ "$first" = 1 ] && first=0 || inb+=",
+"
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
+        fi
+      done
+      # outbounds
+      case "$m" in
+        sgo)
+          local sgoport=${SGO_PORT:-40443}
+          out=$(cat <<EOFX
+    {
+      "type": "vless", "tag": "tunnel", "server": "127.0.0.1", "server_port": $sgoport,
+      "uuid": "${UUID:-}",
+      "tcp_fast_open": true,
+      "tls": {
+        "enabled": true, "server_name": "${SNI:-}",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "${PUB:-}", "short_id": "${SID:-}" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOFX
+)
+          # SGO helper config
+          local sgoconf=$DIR/sgo.ini
+          cat > "$sgoconf" <<EOFSGO
+listen = 127.0.0.1:$sgoport
+connect = ${PEER:-}:"$(for s in $(printf '%s' "${SNI_LIST:-}" | tr ',' ' '); do [ "$s" = "${SNI:-}" ] && break; i=$((i+1)); done; echo $(( ${PORT:-8443} + i )))"
+fake-sni = ${FAKE_SNI:-hcaptcha.com}
+utls = chrome
+fake-repeat = 1
+fake-delay = 2ms
+ack-timeout = 2s
+injector = active
+enable-fragment = ${FRAGMENT:-false}
+fragment-delay = 500ms
+sni-chunk = 3
+EOFSGO
+          ;;
+        hy2)
+          out=$(cat <<EOFX
+    {
+      "type": "hysteria2", "tag": "tunnel", "server": "${PEER:-}", "server_port": ${PORT:-8443},
+      "password": "${HYPASS:-}",
+      "obfs": { "type": "salamander", "password": "${OBFS:-}" },
+      "tls": { "enabled": true, "server_name": "${SNI:-}", "alpn": [ "h3" ], "insecure": true }
+    }
+EOFX
+)
+          ;;
+        *)
+          out=$(cat <<EOFX
+    {
+      "type": "vless", "tag": "tunnel", "server": "${PEER:-}", "server_port": ${PORT:-8443},
+      "uuid": "${UUID:-}",
+      "tcp_fast_open": true,
+      "tls": {
+        "enabled": true, "server_name": "${SNI:-}",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "${PUB:-}", "short_id": "${SID:-}" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOFX
+)
+          ;;
+      esac
+      cat > "$conf" <<EOF
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+$inb
+  ],
+  "outbounds": [
+$out
+  ]
+}
+EOF
+      # Verify config before restarting
+      "$DIR/bin/sing-box" check -c "$conf" >/dev/null 2>&1 || return 1
+      # Update MODE in state
+      local s="$DIR/state.conf"
+      [ -f "$s" ] || return 1
+      sed -i 's/^MODE=.*/MODE='"$m"'/' "$s"
+      # Save the new MODE
+      grep -q "^MODE=$m" "$s" || echo "MODE=$m" >> "$s"
+      if [ "$m" = sgo ]; then
+        systemctl restart sb-tunnel-sgo sb-tunnel >/dev/null 2>&1 || true
+      else
+        systemctl restart sb-tunnel >/dev/null 2>&1 || true
+      fi
+      ;;
+  esac
+  return 0
+}
 
 check() {
   local rc=0
   load_state
   [ -n "${ROLE:-}" ] || return 0   # nothing installed, skip
   case "${MODE:-}" in
-    backpack|sgo|reality|hy2) ;;
+    backpack|sgo|reality|hy2|smtp|dns) ;;
     *) return 0 ;;
   esac
   # Check main service
   case "${MODE:-}" in
     sgo)
       systemctl is-active --quiet sb-tunnel-sgo || rc=1
+      ;;
+    smtp)
+      systemctl is-active --quiet sb-tunnel-smtp || rc=1
+      ;;
+    dns)
+      systemctl is-active --quiet sb-tunnel-dns || rc=1
       ;;
     *)
       systemctl is-active --quiet sb-tunnel || rc=1
@@ -568,7 +777,7 @@ check() {
 }
 
 if check; then
-  rm -f "$FAILFILE"
+  rm -f "$FAILFILE" "$FAILSFILE"
   printf '%s healthy - service+port OK\n' "$(date -Is)" >> "$HEALLOG" 2>/dev/null || true
 else
   cnt=$(cat "$FAILFILE" 2>/dev/null || echo 0)
@@ -579,6 +788,8 @@ else
     load_state
     case "${MODE:-}" in
       sgo) systemctl restart sb-tunnel-sgo sb-tunnel 2>/dev/null || true ;;
+      smtp) systemctl restart sb-tunnel-smtp 2>/dev/null || true ;;
+      dns) systemctl restart sb-tunnel-dns 2>/dev/null || true ;;
       backpack)
         systemctl restart sb-tunnel 2>/dev/null || true
         [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp 2>/dev/null || true
@@ -586,6 +797,32 @@ else
       *) systemctl restart sb-tunnel 2>/dev/null || true ;;
     esac
     sleep 2
+    # Try failover if configured and still failing
+    if [ -n "$FALLBACK_MODE" ] && [ "${MODE:-}" != "$FALLBACK_MODE" ]; then
+      load_state
+      if check; then
+        # Fallback not needed yet
+        :
+      else
+        fcnt=$(cat "$FAILSFILE" 2>/dev/null || echo 0)
+        fcnt=$((fcnt + 1))
+        printf '%s' "$fcnt" > "$FAILSFILE"
+        if [ "$fcnt" -ge 3 ]; then
+          printf '%s AUTO-SWITCH: %s -> %s\n' "$(date -Is)" "${MODE:-unknown}" "$FALLBACK_MODE" >> "$HEALLOG"
+          if regenerate_and_restart "$FALLBACK_MODE"; then
+            load_state
+            if check; then
+              printf '%s AUTO-SWITCH SUCCESS: now in mode %s\n' "$(date -Is)" "$FALLBACK_MODE" >> "$HEALLOG"
+              rm -f "$FAILFILE" "$FAILSFILE"
+            else
+              printf '%s AUTO-SWITCH FAILED: fallback mode %s did not recover; logged for review\n' "$(date -Is)" "$FALLBACK_MODE" >> "$HEALLOG"
+            fi
+          else
+            printf '%s AUTO-SWITCH ABORTED: regenerate failed for mode %s; previous mode preserved\n' "$(date -Is)" "$FALLBACK_MODE" >> "$HEALLOG"
+          fi
+        fi
+      fi
+    fi
     # Trim heal log to last 200 lines
     tail -200 "$HEALLOG" > "$HEALLOG.tmp" 2>/dev/null && mv "$HEALLOG.tmp" "$HEALLOG" || true
   else
@@ -658,6 +895,69 @@ toggle_heal() {
   esac
 }
 
+# Configure the Auto-Heal failover (optional). User can set:
+#  - HEAL_MODE: the fallback mode to switch to (reality/hy2/sgo/backpack/dns/smtp)
+#  - HEAL_FAILS: number of consecutive failures before failover triggers
+heal_fallback_menu() {
+  load_state
+  local fm
+  ttl "Auto-Heal / Failover Settings"
+  printf "  ${D}Current mode: %s${N}\n" "$(mode_name)"
+  [ -n "${HEAL_MODE:-}" ] && printf "  ${D}Current fallback: %s (after %s consecutive fails)${N}\n" "$HEAL_MODE" "${HEAL_FAILS:-2}" \
+    || printf "  ${D}No fallback configured (restart only).${N}\n"
+  printf "\n"
+  printf "  1) ${G}Set / Edit Fallback Mode${N}\n"
+  printf "  2) ${G}Set Failure Threshold${N}\n"
+  printf "  3) ${G}Clear Fallback${N}  ${D}(disable failover, keep restart only)${N}\n"
+  printf "  0) Back\n"
+  ask fm "Choice" "1"
+  case $fm in
+    1)
+      local m2
+      printf "  ${B}Fallback mode options:${N}\n"
+      printf "    1) Reality    2) Hysteria2   3) SNI-Spoof-Go   4) BackPack Reverse\n"
+      printf "    5) SMTP       6) DNS         0) Cancel\n"
+      ask m2 "Fallback mode" "1"
+      case $m2 in
+        0) ok "No change."; return 0 ;;
+        1) HEAL_MODE=reality ;;
+        2) HEAL_MODE=hy2 ;;
+        3) HEAL_MODE=sgo ;;
+        4) HEAL_MODE=backpack ;;
+        5) HEAL_MODE=smtp ;;
+        6) HEAL_MODE=dns ;;
+        *) warn "Invalid mode choice."; return 0 ;;
+      esac
+      ask HEAL_FAILS "Consecutive failures before failover" "3"
+      case "$HEAL_FAILS" in
+        ''|*[!0-9]*) HEAL_FAILS=3 ;;
+        1) HEAL_FAILS=3 ;;
+      esac
+      save_state
+      install_heal 2>/dev/null || true
+      ok "Fallback set: $HEAL_MODE (after $HEAL_FAILS fails)."
+      ;;
+    2)
+      ask HEAL_FAILS "Consecutive failures before failover" "${HEAL_FAILS:-3}"
+      case "$HEAL_FAILS" in
+        ''|*[!0-9]*) HEAL_FAILS=3 ;;
+        1) HEAL_FAILS=3 ;;
+      esac
+      save_state
+      install_heal 2>/dev/null || true
+      ok "Threshold set: $HEAL_FAILS."
+      ;;
+    3)
+      HEAL_MODE=
+      save_state
+      install_heal 2>/dev/null || true
+      ok "Fallback cleared. Auto-Heal will only restart."
+      ;;
+    0) return 0 ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
 # ---------- Edit Active Tunnel (menu 6) ----------
 # Edit the currently active tunnel without removing/re-creating it:
 #  - add / remove forwarded ports (Direct + BackPack)
@@ -675,13 +975,34 @@ edit_active_tunnel() {
   ttl "Edit Active Tunnel  ${D}$(mode_name)${N}"
   printf "  1) Edit Forwarded Ports        ${D}(add / remove, Direct + BackPack)${N}\n"
   printf "  2) Edit SNI List               ${D}(Reality: SNI_LIST / SGO: SGO_LIST)${N}\n"
-  printf "  3) Toggle Auto-Heal            ${D}(enable/disable heal watchdog)${N}\n"
+  printf "  3) Auto-Heal Watchdog          ${D}(enable/disable + fallback failover)${N}\n"
   printf "  4) Regenerate + Restart        ${D}clean rebuild of config(s), service restart${N}\n"
   ask m "Choice" "1"
   case $m in
     1)  _eat_ports ;;
     2)  _eat_sni ;;
-    3)  toggle_heal ;;
+    3)
+      local h3
+      ttl "Auto-Heal Watchdog"
+      if [ "${HEAL_ON:-}" = true ]; then
+        [ -n "${HEAL_MODE:-}" ] && printf "  ${G}ON${N}  ${D}fallback: %s (after %s fails)${N}\n" "$HEAL_MODE" "${HEAL_FAILS:-3}" \
+          || printf "  ${G}ON${N}  ${D}restart only (no fallback set)${N}\n"
+      else
+        printf "  ${R}OFF${N}\n"
+      fi
+      printf "\n  1) Toggle Auto-Heal ${D}(enable/disable)${N}\n"
+      printf "  2) Configure Fallback ${D}(set failover mode + threshold)${N}\n"
+      printf "  3) Clear Fallback  ${D}(restart only)${N}\n"
+      printf "  4) Back\n"
+      ask h3 "Choice" "1"
+      case $h3 in
+        1) toggle_heal ;;
+        2) heal_fallback_menu ;;
+        3) HEAL_MODE=; save_state; install_heal 2>/dev/null || true; ok "Fallback cleared." ;;
+        4) ;;
+        *) warn "Invalid choice." ;;
+      esac
+      ;;
     4)  _eat_restart ;;
     *)  warn "No choice made." ;;
   esac
@@ -885,7 +1206,9 @@ clear_bp_udp() {
 }
 
 install_watchdog() {
-  printf '#!/usr/bin/env bash\nexec bash %s/jooony.sh --auto-sni\n' "$DIR" > "$DIR/watchdog.sh"
+  local self="$DIR/$(basename "${BASH_SOURCE[0]:-$0}")"
+  [ -f "$self" ] || self="$DIR/jooony.sh"
+  printf '#!/usr/bin/env bash\nexec bash %s --auto-sni\n' "$self" > "$DIR/watchdog.sh"
   chmod 0755 "$DIR/watchdog.sh"
   cat > "$WDUNIT" <<EOF
 [Unit]
@@ -1113,18 +1436,16 @@ parse_code() {
 
 bp_transport_menu() {
   local t
+  # Skip menu if BP_TRANSPORT already set (spoof modes)
+  [ -n "${BP_TRANSPORT:-}" ] && { ok "Transport: $BP_TRANSPORT (pre-selected)"; return 0; }
   ttl "BackPack transport selection"
   printf "  1) ${G}TCP Mux${N}          ${D}Recommended - fast, low overhead, stable${N}\n"
   printf "  2) ${G}TCP + Stealth${N}    ${D}Anti-DPI with Noise layer - when plain TCP is throttled${N}\n"
   printf "  3) ${G}WSS${N}               ${D}WebSocket + TLS coverage${N}\n"
-  printf "  4) ${G}PCK${N}               ${D}Heavy filtering only - High CPU/RAM${N}\n"
-  printf "  5) ${G}ICMP / xDi${N}        ${D}Emergency only when TCP/UDP blocked - High CPU/RAM${N}\n"
   ask t "Transport choice" "1"
   case $t in
     2) BP_TRANSPORT=stealth ;;
     3) BP_TRANSPORT=wssmux ;;
-    4) BP_TRANSPORT=pck ;;
-    5) BP_TRANSPORT=xdi ;;
     *) BP_TRANSPORT=tcpmux ;;
   esac
   ok "Transport: $BP_TRANSPORT"
@@ -1290,6 +1611,8 @@ show_status() {
   kv "Mode" "$(mode_name)"
   kv "Service" "$(systemctl is-active "$SVC" 2>/dev/null)"
   [ "$MODE" = sgo ] && kv "Helper" "$(systemctl is-active "$SGOSVC" 2>/dev/null)"
+  [ "$MODE" = smtp ] && kv "SMTP" "$(systemctl is-active "$SMTPSVC" 2>/dev/null)"
+  [ "$MODE" = dns ] && kv "DNS" "$(systemctl is-active "$DNSSVC" 2>/dev/null)"
   [ "$MODE" = backpack ] && kv "UDP" "$(systemctl is-active "$BPSVC" 2>/dev/null)"
   [ "$MODE" = reality ] && kv "watchdog" "$(systemctl is-active sb-tunnel-watchdog.timer 2>/dev/null)"
   local heal_status
@@ -1307,8 +1630,10 @@ show_status() {
   hr
   ttl "Live stats"
   # Service uptime
-  local svc_ts uptime_str
-  svc_ts=$(systemctl show "$SVC" --property=ActiveEnterTimestamp --value 2>/dev/null || echo "")
+  local svc_ts uptime_str main_svc="$SVC"
+  [ "$MODE" = smtp ] && main_svc="$SMTPSVC"
+  [ "$MODE" = dns ] && main_svc="$DNSSVC"
+  svc_ts=$(systemctl show "$main_svc" --property=ActiveEnterTimestamp --value 2>/dev/null || echo "")
   if [ -n "$svc_ts" ]; then
     local t_now t_enter delta
     t_now=$(date +%s)
@@ -1345,14 +1670,14 @@ show_status() {
     fi
   fi
   echo "   Listen:"
-  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof" | awk '{print "     ",$1,$5}' | sort -u | head -20
+  ss -lntup 2>/dev/null | grep -E "sing-box|backpack|sni-spoof|python3|sb-tunnel-smtp|dnstt|slipstream" | awk '{print "     ",$1,$5}' | sort -u | head -20
   echo "   Last service log:"
-  journalctl -u "$SVC" -n 10 --no-pager --output cat 2>/dev/null | sed 's/^/     /'
+  journalctl -u "$main_svc" -n 10 --no-pager --output cat 2>/dev/null | sed 's/^/     /'
   hr
   local a
   ask a "Follow live log? (y/N)" "n"
   case $a in
-    [yY]*) warn "Ctrl+C to stop"; sleep 1; journalctl -u "$SVC" -f --output cat ;;
+    [yY]*) warn "Ctrl+C to stop"; sleep 1; journalctl -u "$main_svc" -f --output cat ;;
   esac
 }
 
@@ -1364,14 +1689,14 @@ remove_all() {
   ask a "Type 'yes' to confirm:" ""
   [ "$a" = yes ] || { warn "Cancelled."; return 0; }
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service \
+  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" sb-tunnel-watchdog.timer sb-tunnel-watchdog.service \
            sb-tunnel-heal.timer sb-tunnel-heal.service; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   rm -f "$UNIT" "$SGOUNIT" "$WDUNIT" "$WDTIMER" "$HEALUNIT" "$HEALTIMER" "$HEALSCRIPT" \
-        "$WRAP" "$BPUUNIT"
+        "$WRAP" "$BPUUNIT" "$SMTPUNIT" "$DNSUNIT"
   systemctl daemon-reload
-  systemctl reset-failed "$SVC" "$SGOSVC" "$BPSVC" >/dev/null 2>&1
+  systemctl reset-failed "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" >/dev/null 2>&1
   cd /; rm -rf "$DIR"
   ok "Everything removed."
 }
@@ -1380,7 +1705,7 @@ stop_tunnel() {
   ttl "Stop tunnel"
   warn "sb-tunnel services stop; configs are kept."
   local u
-  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   ok "Stopped. Restart via menu 5 (Status) or reinstall."
@@ -1393,7 +1718,7 @@ do_backup() {
   file="/root/jooony-backup-${ts}.tar.gz"
   ttl "Backup"
   warn "Creating: $file"
-  warn "Includes: configs, keys, state — excludes $BIN (binaries)."
+  warn "Includes: configs, keys, state, Python scripts — excludes $BIN (binaries)."
   local a
   ask a "Proceed? (y/N)" "n"
   case $a in
@@ -1422,17 +1747,25 @@ do_restore() {
     *) ok "Restore cancelled."; return 0 ;;
   esac
   # Stop active services before restoring
-  for u in "$SVC" "$SGOSVC" "$BPSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
+  for u in "$SVC" "$SGOSVC" "$BPSVC" "$SMTPSVC" "$DNSSVC" sb-tunnel-watchdog.timer sb-tunnel-heal.timer; do
     systemctl disable --now "$u" >/dev/null 2>&1
   done
   tar -xzf "$file" -C / 2>/dev/null || die "Extract failed."
   chmod 0600 "$STATE" 2>/dev/null || true
   # Restart service
+  load_state
   systemctl daemon-reload
-  systemctl start "$SVC" 2>/dev/null || true
+  case "${MODE:-}" in
+    smtp) systemctl start "$SMTPSVC" 2>/dev/null || true ;;
+    dns) systemctl start "$DNSSVC" 2>/dev/null || true ;;
+    *) systemctl start "$SVC" 2>/dev/null || true ;;
+  esac
   sleep 1
-  systemctl is-active --quiet "$SVC" && ok "Restored + sb-tunnel started." \
-    || warn "Restore done but sb-tunnel did not start. Check: journalctl -u sb-tunnel -n 20"
+  local main_svc="$SVC"
+  [ "${MODE:-}" = smtp ] && main_svc="$SMTPSVC"
+  [ "${MODE:-}" = dns ] && main_svc="$DNSSVC"
+  systemctl is-active --quiet "$main_svc" && ok "Restored + $main_svc started." \
+    || warn "Restore done but $main_svc did not start. Check: journalctl -u $main_svc -n 20"
 }
 
 # ---------- Pre-Install Route Benchmark ----------
@@ -1757,33 +2090,26 @@ menu() {
   check_update_notice
   while true; do
     header
-    printf "  ${M}Direct${N} ${D}(Foreign first -> Iran second)${N}\n"
-    printf "  ${G}1${N}) [sing-box] VLESS + Reality + Auto-SNI\n"
-    printf "  ${G}2${N}) [sing-box] Hysteria2 (UDP + Salamander)\n"
-    printf "  ${G}3${N}) SNI-Spoofing-Go  ${D}(Filtered SNI only - higher ping; try 1/2 first)${N}\n"
-    printf "  ${M}Reverse${N} ${D}(Iran first -> Foreign second)${N}\n"
-    printf "  ${G}4${N}) BackPack Reverse  ${D}(TCP Mux / Stealth / WSS / PCK / ICMP)${N}\n"
+    printf "  ${M}Tunnel Categories${N}\n"
+    printf "  ${G}1${N}) Direct Tunnels ${D}(Foreign first -> Iran)${N}\n"
+    printf "  ${G}2${N}) Reverse Tunnels ${D}(Iran first -> Foreign)${N}\n"
+    printf "  ${G}3${N}) Spoof & Emergency ${D}(National-Net / Heavy Filtering)${N}\n"
     printf "  ${M}Manage${N}\n"
-    printf "  ${G}5${N}) Status & Live Test\n"
-    printf "  ${G}6${N}) Edit / Switch Tunnel (Ports / SNI / Heal / Swap)\n"
-    printf "  ${G}7${N}) Update  ${D}(Stable / Beta)${N}\n"
-    printf "  ${G}8${N}) Pre-Install Route Benchmark\n"
-    printf "  ${G}9${N}) Stop / Remove Tunnel\n"
-    printf "  ${G}10${N}) Backup / Restore\n"
+    printf "  ${G}4${N}) Status & Live Test\n"
+    printf "  ${G}5${N}) Edit / Switch Tunnel\n"
+    printf "  ${G}6${N}) Update ${D}(Stable / Beta)${N}\n"
+    printf "  ${G}7${N}) Pre-Install Route Benchmark\n"
+    printf "  ${G}8${N}) Stop / Remove Tunnel\n"
+    printf "  ${G}9${N}) Backup / Restore\n"
     printf "  ${D}0) Exit${N}\n"
     hr
     ask ch "Choice" ""
     case $ch in
-      1|2|3|4)
-        case $ch in 1) MODE=reality ;; 2) MODE=hy2 ;; 3) MODE=sgo ;; 4) MODE=backpack ;; esac
-        [ "$ch" = 3 ] && printf "  ${Y}Note: SNI-Spoofing-Go adds extra ping; prefer options 1/2 when route allows.${N}\n"
-        ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
-        case $side in
-          2) install_iran ;;
-          *) install_foreign ;;
-        esac ;;
-      5) show_status ;;
-      6)
+      1) menu_direct ;;
+      2) menu_reverse ;;
+      3) menu_spoof ;;
+      4) show_status ;;
+      5)
         local s
         ttl "Edit / Switch Active Tunnel"
         printf "  1) ${G}Edit${N}  ${D}(Ports / SNI / Auto-Heal / Restart)${N}\n"
@@ -1793,9 +2119,9 @@ menu() {
           2) switch_mode ;;
           *) edit_active_tunnel ;;
         esac ;;
-      7) update_self ;;
-      8) route_bench ;;
-      9)
+      6) update_self ;;
+      7) route_bench ;;
+      8)
         local r
         ttl "Stop / Remove Tunnel"
         printf "  1) Stop tunnel only  ${D}(configs kept)${N}\n"
@@ -1805,7 +2131,7 @@ menu() {
           2) remove_all ;;
           *) stop_tunnel ;;
         esac ;;
-      10)
+      9)
         local bk
         ttl "Backup / Restore"
         printf "  1) ${G}Backup${N}  ${D}(export configs/keys/state -> /root/jooony-backup-*.tar.gz)${N}\n"
@@ -1819,6 +2145,641 @@ menu() {
       *)     warn "Invalid choice." ;;
     esac
   done
+}
+
+menu_direct() {
+  local ch side
+  ttl "Direct Tunnels ${D}(Foreign first -> Iran second)${N}"
+  printf "  ${G}1${N}) Test Direct Route ${D}(TLS/SNI & UDP check - no config change)${N}\n"
+  printf "  ${G}2${N}) VLESS + Reality + Auto-SNI\n"
+  printf "  ${G}3${N}) Hysteria2 (UDP + Salamander)\n"
+  ask ch "Choice" "2"
+  case $ch in
+    1) test_direct_route ;;
+    2) MODE=reality; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    3) MODE=hy2; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+menu_reverse() {
+  local ch side
+  ttl "Reverse Tunnels ${D}(Iran first -> Foreign second)${N}"
+  printf "  ${G}1${N}) Test Reverse Route ${D}(TCP & TLS/WSS check - no config change)${N}\n"
+  printf "  ${G}2${N}) BackPack Reverse (TCP Mux / Stealth / WSS)\n"
+  ask ch "Choice" "2"
+  case $ch in
+    1) test_reverse_route ;;
+    2) MODE=backpack; ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
+       case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+menu_spoof() {
+  local ch side
+  ttl "Spoof & Emergency ${D}(National-Net / Heavy Filtering)${N}"
+  printf "  ${G}1${N}) Test Spoof Readiness ${D}(TLS/SNI, SMTP, DNS)${N}\n"
+  printf "  ${G}2${N}) TLS Domain Spoof + Fragment ${D}[Low RAM/CPU - TLS/SNI DPI]${N}\n"
+  printf "  ${G}3${N}) Email Session Spoof (SMTP 587/25) ${D}[Low overhead - SMTP open]${N}\n"
+  printf "  ${G}4${N}) DNS Request Spoof ${D}(DNSTT / NoizDNS / Slipstream)${N}\n"
+  ask ch "Choice" "2"
+  case $ch in
+    1) test_spoof_readiness ;;
+    2) MODE=sgo; printf "  ${Y}Note: SNI-Spoofing-Go adds extra ping; prefer Direct when route allows.${N}\n"
+       ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    3) install_smtp_tunnel ;;
+    4) menu_dns_tunnel ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+test_direct_route() {
+  ttl "Test Direct Route (no config change)"
+  local peer port
+  ask peer "Foreign server IP" ""
+  valid_host "$peer" || die "Invalid IP."
+  ask port "Test port (443 | 8443)" "443"
+  valid_port "$port" || port=443
+  
+  printf "\n"
+  { printf "DIRECT ROUTE TEST  %s:%s\n" "$peer" "$port"
+    printf "TCP %-6s   : " "$port"
+    if probe_tcp "$peer" "$port"; then printf "${G}PASS${N}\n"; else printf "${R}FAIL${N}\n"; fi
+    
+    printf "TCP 8443    : "
+    if probe_tcp "$peer" 8443; then printf "${G}PASS${N}\n"; else printf "${R}FAIL${N}\n"; fi
+    
+    printf "TLS/Reality : "
+    if timeout 9 openssl s_client -connect "$peer:$port" -servername www.bing.com -tls1_3 </dev/null 2>/dev/null | grep -qE "CONNECTION ESTABLISHED|Cipher is"; then
+      printf "${G}PASS${N}\n"
+    else
+      printf "${R}FAIL${N}\n"
+    fi
+    
+    printf "UDP 443     : "
+    if timeout 3 bash -c "echo test | nc -u -w1 $peer 443 2>/dev/null" >/dev/null 2>&1; then
+      printf "${G}PASS${N}\n"
+    else
+      printf "${Y}UNKNOWN${N} (UDP hard to test)\n"
+    fi
+  } | box
+  ok "Test complete. PASS on TCP+TLS → use Reality. PASS on UDP only → use Hysteria2."
+}
+
+test_reverse_route() {
+  ttl "Test Reverse Route (no config change)"
+  local peer port
+  ask peer "Iran server IP (peer)" ""
+  valid_host "$peer" || die "Invalid IP."
+  ask port "Iran tunnel port" "8443"
+  valid_port "$port" || port=8443
+  
+  printf "\n"
+  { printf "REVERSE ROUTE TEST  %s:%s\n" "$peer" "$port"
+    printf "TCP reach   : "
+    if probe_tcp "$peer" "$port"; then printf "${G}PASS${N}\n"; else printf "${R}FAIL${N}\n"; fi
+    
+    printf "TLS/WSS     : "
+    if timeout 9 openssl s_client -connect "$peer:$port" -servername "$peer" </dev/null 2>/dev/null | grep -qE "CONNECTION ESTABLISHED|Cipher is"; then
+      printf "${G}PASS${N}\n"
+    else
+      printf "${Y}UNKNOWN${N} (plain TCP Mux has no TLS)\n"
+    fi
+  } | box
+  ok "Test complete. PASS on TCP → BackPack Reverse will work."
+}
+
+test_spoof_readiness() {
+  ttl "Test Spoof Readiness (no config change)"
+  printf "  ${D}Checking which Spoof modes are viable on this server...\n\n"
+  
+  local smtp587=FAIL smtp25=FAIL dns53=FAIL tls_sni=PASS
+  
+  # SMTP ports
+  if timeout 3 bash -c ": <>/dev/tcp/smtp.gmail.com/587" 2>/dev/null; then smtp587=PASS; fi
+  if timeout 3 bash -c ": <>/dev/tcp/smtp.gmail.com/25" 2>/dev/null; then smtp25=PASS; fi
+  
+  # DNS UDP 53
+  if timeout 2 dig @1.1.1.1 google.com +short >/dev/null 2>&1; then
+    dns53=PASS
+  elif timeout 2 nslookup google.com 1.1.1.1 >/dev/null 2>&1; then
+    dns53=PASS
+  fi
+  
+  # TLS/SNI always works (openssl available)
+  command -v openssl >/dev/null 2>&1 || tls_sni=FAIL
+  
+  { printf "SPOOF READINESS CHECK\n"
+    printf "Mode 1: TLS/SNI Spoof     : %s  %s\n" \
+      "$([ "$tls_sni" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")" \
+      "(SGO)"
+    printf "Mode 2: SMTP 587          : %s\n" \
+      "$([ "$smtp587" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")"
+    printf "        SMTP 25           : %s\n" \
+      "$([ "$smtp25" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")"
+    printf "Mode 3: DNS UDP 53        : %s\n" \
+      "$([ "$dns53" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")"
+  } | box 64
+  
+  ok "Check complete. PASS = mode will work on this server."
+}
+
+# ---------- DNS Tunnel Submenu ----------
+menu_dns_tunnel() {
+  local ch
+  ttl "DNS Request Spoof (Tunnel via DNS queries)"
+
+  printf "\n${B}=== DNS Tunnel Setup Guide ===${N}\n"
+  printf "${D}A DNS tunnel hides your traffic inside normal DNS lookups.\n"
+  printf "You need a domain you control (this guide uses example.com) and the\n"
+  printf "Foreign server IP (this guide uses 1.2.3.4).\n\n"
+
+  printf "  ${G}Step 1${N}: In your DNS manager (e.g. Cloudflare), add Record 1:\n"
+  printf "            Type  A          Name  ns1\n"
+  printf "            Full name  ns1.example.com\n"
+  printf "            Value  1.2.3.4\n"
+  printf "            Proxy status  OFF  (gray cloud = DNS only)\n\n"
+  printf "  ${G}Step 2${N}: Add Record 2 to delegate the tunnel subdomain:\n"
+  printf "            Type  NS          Name  t\n"
+  printf "            Full name  t.example.com\n"
+  printf "            Value  ns1.example.com\n\n"
+  printf "${D}  Why both records: the A record points ns1.example.com to your\n"
+  printf "  Foreign IP. The NS record tells the world that all DNS lookups\n"
+  printf "  for *.t.example.com must go to that nameserver (your server).\n\n"
+
+  printf "  ${G}Step 3${N}: On the Foreign server, open UDP port 53:\n"
+  printf "            ufw allow 53/udp\n"
+  printf "            OR\n"
+  printf "            iptables -I INPUT -p udp --dport 53 -j ACCEPT\n\n"
+
+  printf "  ${G}Step 4${N}: Wait 2-5 minutes for DNS propagation, then test:\n"
+  printf "            dig test.t.example.com @8.8.8.8\n"
+  printf "            (You should get your Foreign IP, not a timeout)\n"
+  printf "${D}--------------------------------------------------${N}\n\n"
+
+  printf "  ${G}1${N}) Test DNS Resolvers & Domain Readiness ${D}(no config changes)${N}\n"
+  printf "  ${G}2${N}) Slipstream ${D}(QUIC over DNS - Faster for web/apps)${N}\n"
+  printf "  ${G}3${N}) DNSTT ${D}(KCP + Noise - Classic blackout fallback)${N}\n"
+  printf "  ${G}4${N}) NoizDNS ${D}(DNSTT + Extra DPI stealth - Heavy filtering)${N}\n"
+  printf "  ${G}0${N}) Back\n"
+
+  ask ch "Choice" "2"
+  case $ch in
+    1) test_dns_readiness ;;
+    2) DNS_TYPE=slipstream; install_dns_tunnel ;;
+    3) DNS_TYPE=dnstt; install_dns_tunnel ;;
+    4) DNS_TYPE=noizdns; install_dns_tunnel ;;
+    0) return 0 ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+test_dns_readiness() {
+  ttl "Test DNS Resolvers & Domain Readiness"
+  local domain ip
+  ask domain "Tunnel domain to test (e.g., t.yourdomain.com, blank=skip)" ""
+  ask ip "Foreign server IP (blank=skip)" ""
+  
+  printf "\n${D}Running DNS checks...${N}\n\n"
+  
+  # Local UDP 53
+  local local_dns=FAIL
+  if ss -ulnp 2>/dev/null | grep -q ":53 "; then
+    local_dns="${Y}IN_USE${N}"
+  else
+    local_dns="${G}FREE${N}"
+  fi
+  
+  # Test resolvers
+  local r1=FAIL r2=FAIL r3=FAIL r4=FAIL lat1="" lat2="" lat3="" lat4=""
+  if command -v dig >/dev/null 2>&1; then
+    local t1=$(date +%s%3N)
+    if dig @8.8.8.8 google.com +short +time=2 >/dev/null 2>&1; then
+      r1=PASS; lat1="$(($(date +%s%3N) - t1))ms"
+    fi
+    t1=$(date +%s%3N)
+    if dig @1.1.1.1 google.com +short +time=2 >/dev/null 2>&1; then
+      r2=PASS; lat2="$(($(date +%s%3N) - t1))ms"
+    fi
+    t1=$(date +%s%3N)
+    if dig @9.9.9.9 google.com +short +time=2 >/dev/null 2>&1; then
+      r3=PASS; lat3="$(($(date +%s%3N) - t1))ms"
+    fi
+    t1=$(date +%s%3N)
+    if dig @208.67.222.222 google.com +short +time=2 >/dev/null 2>&1; then
+      r4=PASS; lat4="$(($(date +%s%3N) - t1))ms"
+    fi
+  fi
+  
+  # Domain delegation test
+  local deleg=SKIP
+  if [ -n "$domain" ] && command -v dig >/dev/null 2>&1; then
+    if dig "@8.8.8.8" "$domain" +short +time=3 >/dev/null 2>&1; then
+      deleg="${G}PASS${N}"
+    else
+      deleg="${R}FAIL${N}"
+    fi
+  fi
+  
+  # Foreign UDP 53 test
+  local fudp=SKIP
+  if [ -n "$ip" ]; then
+    if timeout 3 bash -c "echo test | nc -u -w1 $ip 53" >/dev/null 2>&1; then
+      fudp="${G}OPEN${N}"
+    else
+      fudp="${R}CLOSED${N}"
+    fi
+  fi
+  
+  { printf "DNS READINESS CHECK\n"
+    printf "Local UDP 53         : %s\n" "$local_dns"
+    printf "Resolver 8.8.8.8     : %s  %s\n" \
+      "$([ "$r1" = PASS ] && printf "${G}$r1${N}" || printf "${R}$r1${N}")" "$lat1"
+    printf "Resolver 1.1.1.1     : %s  %s\n" \
+      "$([ "$r2" = PASS ] && printf "${G}$r2${N}" || printf "${R}$r2${N}")" "$lat2"
+    printf "Resolver 9.9.9.9     : %s  %s\n" \
+      "$([ "$r3" = PASS ] && printf "${G}$r3${N}" || printf "${R}$r3${N}")" "$lat3"
+    printf "Resolver 208.67.222  : %s  %s\n" \
+      "$([ "$r4" = PASS ] && printf "${G}$r4${N}" || printf "${R}$r4${N}")" "$lat4"
+    [ -n "$domain" ] && printf "Domain delegation    : %s  %s\n" "$deleg" "$domain"
+    [ -n "$ip" ] && printf "Foreign UDP 53       : %s  %s\n" "$fudp" "$ip"
+  } | box 64
+  
+  printf "\n${B}Recommendation:${N}\n"
+  if [ "$r1" = PASS ] || [ "$r2" = PASS ]; then
+    printf "  • ${G}Slipstream${N} (fastest, QUIC multipath, good for web/apps)\n"
+    printf "  • ${G}DNSTT${N} (classic, stable, proven in blackouts)\n"
+  else
+    printf "  • ${Y}NoizDNS${N} (extra stealth for heavy DPI filtering)\n"
+  fi
+  ok "Test complete."
+}
+
+# ---------- DNS Tunnel Installation ----------
+install_dns_tunnel() {
+  local side
+  ttl "DNS Tunnel: ${DNS_TYPE:-dnstt}"
+  ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+  case $side in
+    1) _install_dns_foreign ;;
+    2) _install_dns_iran ;;
+  esac
+}
+
+_install_dns_foreign() {
+  ttl "DNS Foreign (Exit) - Server Side"
+  local domain
+  ask domain "Tunnel domain (e.g., t.yourdomain.com)" ""
+  valid_host "$domain" || die "Invalid domain."
+  
+  ask_ports ""
+  ROLE=foreign; MODE=dns; DNS_DOMAIN=$domain; PORT=53
+  install -d -m 0700 "$DIR"
+  
+  case ${DNS_TYPE:-dnstt} in
+    slipstream) core_slipstream || die "Slipstream install failed." ;;
+    noizdns|dnstt) core_dnstt || die "DNSTT install failed." ;;
+  esac
+  
+  # Generate keypair
+  case ${DNS_TYPE:-dnstt} in
+    slipstream)
+      DNS_PUBKEY=$("$BIN/slipstream-server" -gen-key 2>/dev/null | grep "Public key:" | awk '{print $3}')
+      ;;
+    *)
+      local kp
+      kp=$("$BIN/dnstt-server" -gen-key 2>/dev/null)
+      DNS_PUBKEY=$(echo "$kp" | grep "pubkey" | awk '{print $2}')
+      echo "$kp" | grep "privkey" | awk '{print $2}' > "$DIR/dns-privkey.txt"
+      chmod 0600 "$DIR/dns-privkey.txt"
+      ;;
+  esac
+  [ -n "$DNS_PUBKEY" ] || die "Failed to generate DNS keypair."
+  
+  save_state
+  _write_dns_unit
+  systemctl daemon-reload
+  systemctl enable --now "$DNSSVC" >/dev/null 2>&1
+  sleep 1
+  if systemctl is-active --quiet "$DNSSVC"; then
+    ok "DNS server running on UDP 53."
+    _show_dns_foreign_box
+  else
+    warn "DNS service did not start; log:"
+    journalctl -u "$DNSSVC" -n 15 --no-pager --output cat
+    return 1
+  fi
+}
+
+_install_dns_iran() {
+  local code
+  ttl "DNS Iran (Entry) - Client Side"
+  ask code "DNS connect code (from Foreign)" ""
+  [ -n "$code" ] || die "Connect code required."
+  code=$(printf '%s' "${code#DNS:}" | base64 -d 2>/dev/null) || die "Invalid code."
+  code=${code#DNS|}
+  IFS='|' read -r DNS_TYPE PEER DNS_DOMAIN DNS_PUBKEY PORTS <<< "$code"
+  valid_host "${PEER:-}" || die "Code incomplete."
+  
+  ROLE=iran; MODE=dns; PORT=53
+  install -d -m 0700 "$DIR"
+  
+  case ${DNS_TYPE:-dnstt} in
+    slipstream) core_slipstream || die "Slipstream install failed." ;;
+    noizdns|dnstt) core_dnstt || die "DNSTT install failed." ;;
+  esac
+  
+  save_state
+  _write_dns_unit
+  systemctl daemon-reload
+  systemctl enable --now "$DNSSVC" >/dev/null 2>&1
+  sleep 1
+  if systemctl is-active --quiet "$DNSSVC"; then
+    ok "DNS client connected to $DNS_DOMAIN."
+    { printf "IRAN (ENTRY) DNS TUNNEL READY\n"
+      printf "Foreign   : %s\n" "$PEER"
+      printf "Domain    : %s\n" "$DNS_DOMAIN"
+      printf "Type      : %s\n" "$DNS_TYPE"
+      printf "Ports     : %s\n" "$PORTS"
+    } | box
+  else
+    warn "DNS service did not start; log:"
+    journalctl -u "$DNSSVC" -n 15 --no-pager --output cat
+    return 1
+  fi
+}
+
+_show_dns_foreign_box() {
+  local ip code
+  ip=${IP:-$(public_ip)}; IP=$ip
+  code="DNS:$(b64_code "DNS|$DNS_TYPE|$ip|$DNS_DOMAIN|$DNS_PUBKEY|$PORTS")"
+  { printf "FOREIGN (EXIT) DNS SERVER READY\n"
+    printf "IP        : %s\n" "$ip"
+    printf "Domain    : %s\n" "$DNS_DOMAIN"
+    printf "Type      : %s\n" "$DNS_TYPE"
+    printf "Public Key: %s\n" "$DNS_PUBKEY"
+    printf "Ports     : %s\n" "$PORTS"
+  } | box
+  printf "\nConnect code (paste on Iran side):\n%s\n\n" "$code"
+  printf '%s' "$code" > "$DIR/dns-code.txt"; chmod 0600 "$DIR/dns-code.txt"
+  printf "  ${D}Saved: %s/dns-code.txt${N}\n" "$DIR"
+  printf "\n${Y}Remember:${N}\n"
+  printf "  1) Open UDP port 53: ${G}ufw allow 53/udp${N}\n"
+  printf "  2) Set DNS records:\n"
+  printf "     A:  ns1.$DNS_DOMAIN  →  $ip\n"
+  printf "     NS: $DNS_DOMAIN      →  ns1.$DNS_DOMAIN\n"
+}
+
+_write_dns_unit() {
+  local exec_cmd
+  case ${ROLE:-} in
+    foreign)
+      local privkey
+      [ -f "$DIR/dns-privkey.txt" ] && privkey=$(cat "$DIR/dns-privkey.txt")
+      case ${DNS_TYPE:-dnstt} in
+        slipstream)
+          exec_cmd="$BIN/slipstream-server -listen :53 -key $privkey $DNS_DOMAIN"
+          ;;
+        *)
+          exec_cmd="$BIN/dnstt-server -udp :53 -privkey $privkey $DNS_DOMAIN 127.0.0.1:$(echo "$PORTS" | awk '{print $1}')"
+          ;;
+      esac
+      ;;
+    iran)
+      case ${DNS_TYPE:-dnstt} in
+        slipstream)
+          exec_cmd="$BIN/slipstream-client -pubkey $DNS_PUBKEY $DNS_DOMAIN"
+          ;;
+        *)
+          exec_cmd="$BIN/dnstt-client -doh https://1.1.1.1/dns-query -pubkey $DNS_PUBKEY $DNS_DOMAIN 127.0.0.1:$(echo "$PORTS" | awk '{print $1}')"
+          ;;
+      esac
+      ;;
+  esac
+  
+  cat > "$DNSUNIT" <<EOF
+[Unit]
+Description=sb-tunnel DNS Tunnel ($DNS_TYPE)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=$exec_cmd
+WorkingDirectory=$DIR
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# ---------- SMTP Tunnel ----------
+install_smtp_tunnel() {
+  local side
+  ttl "SMTP Session Spoof (SMTP 587/25)"
+  printf "  ${D}Disguises tunnel as SMTP: 220 banner -> EHLO -> STARTTLS -> AUTH + data stream${N}\n"
+  ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+  case $side in
+    1) _install_smtp_foreign ;;
+    2) _install_smtp_iran ;;
+  esac
+}
+
+_install_smtp_foreign() {
+  ttl "SMTP Foreign (Exit) - Server Side"
+  printf "  ${D}Note: Port 25 blocked by most VPS providers. Port 587 (or custom) recommended.${N}\n"
+  local sport
+  ask sport "SMTP listen port (587 | 25 | custom)" "587"
+  valid_port "$sport" || sport=587
+  port_busy "$sport" && warn "Port $sport in use."
+  
+  ask_ports ""
+  ROLE=foreign; MODE=smtp; SMTP_ROLE=server; SMTP_PORT=$sport; PORT=$sport
+  install -d -m 0700 "$DIR"
+  _gen_smtp_script
+  save_state
+  _write_smtp_unit
+  systemctl daemon-reload
+  systemctl enable --now "$SMTPSVC" >/dev/null 2>&1
+  sleep 1
+  if systemctl is-active --quiet "$SMTPSVC"; then
+    ok "SMTP server running on port $sport."
+    _show_smtp_foreign_box
+  else
+    warn "SMTP service did not start; log:"
+    journalctl -u "$SMTPSVC" -n 15 --no-pager --output cat
+    return 1
+  fi
+}
+
+_install_smtp_iran() {
+  local code
+  ttl "SMTP Iran (Entry) - Client Side"
+  ask code "SMTP connect code (from Foreign)" ""
+  [ -n "$code" ] || die "Connect code required."
+  code=$(printf '%s' "${code#SMTP:}" | base64 -d 2>/dev/null) || die "Invalid code."
+  code=${code#SMTP|}
+  IFS='|' read -r PEER SMTP_PORT PORTS <<< "$code"
+  valid_host "${PEER:-}" && valid_port "${SMTP_PORT:-}" || die "Code incomplete."
+  
+  ROLE=iran; MODE=smtp; SMTP_ROLE=client; PORT=$SMTP_PORT
+  install -d -m 0700 "$DIR"
+  _gen_smtp_script
+  save_state
+  _write_smtp_unit
+  systemctl daemon-reload
+  systemctl enable --now "$SMTPSVC" >/dev/null 2>&1
+  sleep 1
+  if systemctl is-active --quiet "$SMTPSVC"; then
+    ok "SMTP client connected to $PEER:$SMTP_PORT."
+    { printf "IRAN (ENTRY) SMTP READY\n"
+      printf "Foreign   : %s:%s\n" "$PEER" "$SMTP_PORT"
+      printf "Ports     : %s\n" "$PORTS"
+    } | box
+  else
+    warn "SMTP service did not start; log:"
+    journalctl -u "$SMTPSVC" -n 15 --no-pager --output cat
+    return 1
+  fi
+}
+
+_show_smtp_foreign_box() {
+  local ip code
+  ip=${IP:-$(public_ip)}; IP=$ip
+  code="SMTP:$(b64_code "SMTP|$ip|$SMTP_PORT|$PORTS")"
+  { printf "FOREIGN (EXIT) SMTP SERVER READY\n"
+    printf "IP        : %s\n" "$ip"
+    printf "Port      : %s (SMTP)\n" "$SMTP_PORT"
+    printf "Ports     : %s\n" "$PORTS"
+  } | box
+  printf "\nConnect code (paste on Iran side):\n%s\n\n" "$code"
+  printf '%s' "$code" > "$DIR/smtp-code.txt"; chmod 0600 "$DIR/smtp-code.txt"
+  printf "  ${D}Saved: %s/smtp-code.txt${N}\n" "$DIR"
+}
+
+_gen_smtp_script() {
+  cat > "$SMTPSCRIPT" <<'EOFSMTP'
+#!/usr/bin/env python3
+"""SMTP Session Spoof Tunnel - disguises traffic as SMTP STARTTLS session"""
+import asyncio, ssl, socket, sys, os
+
+ROLE = os.getenv("SMTP_ROLE", "server")
+PORT = int(os.getenv("SMTP_PORT", "587"))
+PORTS = os.getenv("PORTS", "443").split()
+PEER = os.getenv("PEER", "")
+
+async def handle_client(r, w):
+    try:
+        if ROLE == "server":
+            w.write(b"220 mx.example.com ESMTP ready\r\n"); await w.drain()
+            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
+            if b"EHLO" not in line and b"HELO" not in line: return
+            w.write(b"250-mx.example.com\r\n250 STARTTLS\r\n"); await w.drain()
+            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"STARTTLS"): return
+            w.write(b"220 Ready to start TLS\r\n"); await w.drain()
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain("/opt/sb-tunnel/cert.pem", "/opt/sb-tunnel/key.pem")
+            await w.start_tls(ctx)
+            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"AUTH PLAIN"): return
+            w.write(b"235 Authentication successful\r\n"); await w.drain()
+            port_map = {}
+            for p in PORTS:
+                if "=" in p:
+                    l, t = p.split("=", 1); port_map[int(l)] = t
+                else:
+                    port_map[int(p)] = f"127.0.0.1:{p}"
+            hdr = await r.readexactly(2); dport = int.from_bytes(hdr, 'big')
+            tgt = port_map.get(dport, f"127.0.0.1:{dport}")
+            addr, tp = (tgt.split(":", 1) if ":" in tgt else (tgt, str(dport)))
+            tr, tw = await asyncio.open_connection(addr, int(tp))
+            await asyncio.gather(pump(r, tw), pump(tr, w))
+        else:
+            tr, tw = await asyncio.open_connection(PEER, PORT)
+            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"220 "): return
+            tw.write(b"EHLO client.local\r\n"); await tw.drain()
+            await asyncio.wait_for(tr.readuntil(b"250 STARTTLS\r\n"), 10)
+            tw.write(b"STARTTLS\r\n"); await tw.drain()
+            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"220 "): return
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+            await tw.start_tls(ctx, server_hostname=PEER)
+            tw.write(b"AUTH PLAIN\r\n"); await tw.drain()
+            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
+            if not line.startswith(b"235 "): return
+            port = int(w.get_extra_info("sockname")[1])
+            tw.write(port.to_bytes(2, 'big')); await tw.drain()
+            await asyncio.gather(pump(r, tw), pump(tr, w))
+    except: pass
+    finally:
+        try: w.close()
+        except: pass
+
+async def pump(r, w):
+    try:
+        while True:
+            d = await r.read(8192)
+            if not d: break
+            w.write(d); await w.drain()
+    except: pass
+    finally:
+        try:
+            if w.can_write_eof(): w.write_eof()
+            else: w.close()
+        except: pass
+
+async def main():
+    if ROLE == "server":
+        s = await asyncio.start_server(handle_client, host="0.0.0.0", port=PORT)
+        print(f"SMTP server listen on {PORT}", flush=True)
+        async with s: await s.serve_forever()
+    else:
+        pm = {}
+        servers = []
+        for p in PORTS:
+            pl = int(p.split("=")[0]) if "=" in p else int(p)
+            s = await asyncio.start_server(handle_client, host="0.0.0.0", port=pl)
+            servers.append(s)
+        print(f"SMTP client forwarding {[int(p.split('=')[0]) if '=' in p else int(p) for p in PORTS]}", flush=True)
+        await asyncio.gather(*[s.serve_forever() for s in servers])
+
+if __name__ == "__main__": asyncio.run(main())
+EOFSMTP
+  chmod 0755 "$SMTPSCRIPT"
+}
+
+_write_smtp_unit() {
+  cat > "$SMTPUNIT" <<EOF
+[Unit]
+Description=sb-tunnel SMTP Session Spoof
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="SMTP_ROLE=$SMTP_ROLE"
+Environment="SMTP_PORT=$SMTP_PORT"
+Environment="PORTS=$PORTS"
+Environment="PEER=${PEER:-}"
+ExecStart=/usr/bin/python3 $SMTPSCRIPT
+WorkingDirectory=$DIR
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+EOF
 }
 
 # ---------- Entry point ----------

@@ -4,7 +4,19 @@ A lightweight, isolated, zero-bloat CLI tunnel manager for **Iran ⇄ Foreign** 
 
 اسکریپت سبک، ایزوله و بدون وابستگی برای راه‌اندازی سریع تانل‌های مستقیم و معکوس بین سرور **ایران و خارج** (بدون تداخل با پنل‌های `3x-ui` یا مرزبان).
 
-**Current stable release: `v1.2.1`**
+**Current stable release: `v2.0.0`**
+
+## v2.0.0 Release Notes
+
+**3-category menu** — Direct, Reverse, and Spoof & Emergency are grouped into three clear categories.
+
+- **Direct:** VLESS + Reality + Auto-SNI and Hysteria2 (Hy2) — UDP/QUIC with Salamander for lossy networks.
+- **Reverse:** BackPack v2.0.0 (TCP Mux, TCP+Stealth, WSS).
+- **Spoof & Emergency:** SNI-Spoofing-Go, SMTP, and DNS — for when TCP/UDP are filtered.
+- **Auto-Heal + Auto-Switch failover:** 60s watchdog restarts on repeated failures; auto-switches to a fallback transport when one goes down.
+- **Zero-dependency CLI:** no `apt` bloat, safe alongside `3x-ui`, Marzban, or Docker.
+
+> **Notes:** DNS live traffic requires a delegated `A`/`NS` domain (see the DNS Spoof guide below — the two records are mandatory). SMTP is fixed for IPv4 and uses its dedicated framing.
 
 ## Quick Install
 
