@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# jooony v2.0.0-beta.5 - Powered by sing-box / BackPack
+# jooony v2.1.0-beta.1 - Powered by sing-box / BackPack
 # Portable, isolated, English-only. GPL-3.0. BETA BUILD.
 
 set -uo pipefail
@@ -34,7 +34,7 @@ BPSVC=sb-tunnel-udp
 SMTPSVC=sb-tunnel-smtp
 DNSSVC=sb-tunnel-dns
 
-VER=2.0.0-beta.5
+VER=2.1.0-beta.1
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -88,6 +88,7 @@ save_state() {
   local k
   {
     for k in ROLE MODE IP PEER PORT UUID PRIV PUB SID SNI SNI_LIST HYPASS OBFS \
+             ANYPASS TUICPASS TUIC_UUID \
              BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST HEAL_ON \
              SMTP_PORT SMTP_ROLE DNS_TYPE DNS_DOMAIN DNS_PUBKEY \
              HEAL_FAILS HEAL_MODE; do
@@ -101,6 +102,8 @@ mode_name() {
   case ${MODE:-} in
     reality)  echo "VLESS + Reality + Auto-SNI" ;;
     hy2)      echo "Hysteria2 (UDP + Salamander)" ;;
+    anytls)   echo "AnyTLS (TLS Padding)" ;;
+    tuic)     echo "TUIC v5 (UDP / QUIC)" ;;
     backpack) echo "BackPack Reverse (${BP_TRANSPORT:-tcpmux})" ;;
     sgo)      echo "SNI-Spoofing-Go" ;;
     smtp)     echo "SMTP Session Spoof (port ${SMTP_PORT:-587})" ;;
@@ -321,6 +324,24 @@ $inb,
       "users": [ { "name": "sb", "password": "$HYPASS" } ],
       "obfs": { "type": "salamander", "password": "$OBFS" },
       "tls": { "enabled": true, "alpn": [ "h3" ], "certificate_path": "$CERT", "key_path": "$KEY" }
+    },
+    {
+      "type": "anytls",
+      "tag": "anytls-in",
+      "listen": "::",
+      "listen_port": $((PORT + 1)),
+      "users": [ { "name": "sb", "password": "$ANYPASS" } ],
+      "tls": { "enabled": true, "alpn": [ "anytls" ], "certificate_path": "$CERT", "key_path": "$KEY" }
+    },
+    {
+      "type": "tuic",
+      "tag": "tuic-in",
+      "listen": "::",
+      "listen_port": $((PORT + 2)),
+      "users": [
+        { "uuid": "$TUIC_UUID", "password": "$TUICPASS" }
+      ],
+      "tls": { "enabled": true, "certificate_path": "$CERT", "key_path": "$KEY" }
     }
   ],
   "outbounds": [ { "type": "direct", "tag": "direct" } ]
@@ -353,6 +374,28 @@ gen_iran_config() {
       "password": "$HYPASS",
       "obfs": { "type": "salamander", "password": "$OBFS" },
       "tls": { "enabled": true, "server_name": "$SNI", "alpn": [ "h3" ], "insecure": true }
+    }
+EOF
+)
+      ;;
+    anytls)
+      out=$(cat <<EOF
+    {
+      "type": "anytls", "tag": "tunnel", "server": "$PEER", "server_port": $((PORT + 1)),
+      "password": "$ANYPASS",
+      "tls": { "enabled": true, "server_name": "$SNI", "alpn": [ "anytls" ], "insecure": true }
+    }
+EOF
+)
+      ;;
+    tuic)
+      out=$(cat <<EOF
+    {
+      "type": "tuic", "tag": "tunnel", "server": "$PEER", "server_port": $((PORT + 2)),
+      "uuid": "$TUIC_UUID",
+      "password": "$TUICPASS",
+      "congestion_control": "bbr",
+      "tls": { "enabled": true, "server_name": "$SNI", "insecure": true }
     }
 EOF
 )
@@ -607,7 +650,7 @@ regenerate_and_restart() {
   local m="$1"
   local bin=0
   case "$m" in
-    sgo|reality|hy2)
+    sgo|reality|hy2|anytls|tuic)
       [ -x "$DIR/bin/sing-box" ] || bin=1 ;;
     sgo) [ -x "$DIR/bin/sni-spoofing" ] || bin=1 ;;
     backpack) [ -x "$DIR/bin/backpack" ] || bin=1 ;;
@@ -639,7 +682,7 @@ EOF
       systemctl restart sb-tunnel >/dev/null 2>&1 || true
       [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp >/dev/null 2>&1 || true
       ;;
-    sgo|reality|hy2)
+    sgo|reality|hy2|anytls|tuic)
       [ -x "$DIR/bin/sing-box" ] || return 1
       local out="" i=0 first=1 inb="" s
       # inbounds: direct forward ports (rebuild from state PORTS)
@@ -702,6 +745,28 @@ EOFSGO
 EOFX
 )
           ;;
+        anytls)
+          out=$(cat <<EOFX
+    {
+      "type": "anytls", "tag": "tunnel", "server": "${PEER:-}", "server_port": $(( ${PORT:-8443} + 1 )),
+      "password": "${ANYPASS:-}",
+      "tls": { "enabled": true, "server_name": "${SNI:-}", "alpn": [ "anytls" ], "insecure": true }
+    }
+EOFX
+)
+          ;;
+        tuic)
+          out=$(cat <<EOFX
+    {
+      "type": "tuic", "tag": "tunnel", "server": "${PEER:-}", "server_port": $(( ${PORT:-8443} + 2 )),
+      "uuid": "${TUIC_UUID:-}",
+      "password": "${TUICPASS:-}",
+      "congestion_control": "bbr",
+      "tls": { "enabled": true, "server_name": "${SNI:-}", "insecure": true }
+    }
+EOFX
+)
+          ;;
         *)
           out=$(cat <<EOFX
     {
@@ -753,7 +818,7 @@ check() {
   load_state
   [ -n "${ROLE:-}" ] || return 0   # nothing installed, skip
   case "${MODE:-}" in
-    backpack|sgo|reality|hy2|smtp|dns) ;;
+    backpack|sgo|reality|hy2|anytls|tuic|smtp|dns) ;;
     *) return 0 ;;
   esac
   # Check main service
@@ -797,6 +862,9 @@ else
       backpack)
         systemctl restart sb-tunnel 2>/dev/null || true
         [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp 2>/dev/null || true
+        ;;
+      anytls|tuic|reality|hy2)
+        systemctl restart sb-tunnel 2>/dev/null || true
         ;;
       *) systemctl restart sb-tunnel 2>/dev/null || true ;;
     esac
@@ -920,7 +988,7 @@ heal_fallback_menu() {
       local m2
       printf "  ${B}Fallback mode options:${N}\n"
       printf "    1) Reality    2) Hysteria2   3) SNI-Spoof-Go   4) BackPack Reverse\n"
-      printf "    5) SMTP       6) DNS         0) Cancel\n"
+      printf "    5) SMTP       6) DNS        7) AnyTLS        8) TUIC     0) Cancel\n"
       ask m2 "Fallback mode" "1"
       case $m2 in
         0) ok "No change."; return 0 ;;
@@ -930,6 +998,8 @@ heal_fallback_menu() {
         4) HEAL_MODE=backpack ;;
         5) HEAL_MODE=smtp ;;
         6) HEAL_MODE=dns ;;
+        7) HEAL_MODE=anytls ;;
+        8) HEAL_MODE=tuic ;;
         *) warn "Invalid mode choice."; return 0 ;;
       esac
       ask HEAL_FAILS "Consecutive failures before failover" "3"
@@ -973,7 +1043,7 @@ edit_active_tunnel() {
   [ -n "${ROLE:-}" ] || die "No tunnel installed; use menu 1-4 first."
   local m
   case ${MODE:-} in
-    reality|hy2|sgo|backpack) ;;
+    reality|hy2|anytls|tuic|sgo|backpack) ;;
     *) die "Cannot edit: MODE unset (${MODE:-})." ;;
   esac
   ttl "Edit Active Tunnel  ${D}$(mode_name)${N}"
@@ -1079,7 +1149,7 @@ _eat_restart() {
   # Regenerate all configs for the active mode + restart services.
   local bin
   case ${MODE:-} in
-    reality|hy2|sgo)
+    reality|hy2|anytls|tuic|sgo)
       core_singbox || die "sing-box binary missing."
       [ "$MODE" = sgo ] && { core_sgo || die "SNI-Spoofing binary missing."; }
       ;;
@@ -1133,7 +1203,7 @@ write_unit() {
   local exec
   case $MODE in
     backpack) exec="$BIN/backpack -c $BPCONF" ;;
-    sgo|reality|hy2) exec="$BIN/sing-box run -c $CONF" ;;
+    sgo|reality|hy2|anytls|tuic) exec="$BIN/sing-box run -c $CONF" ;;
   esac
   cat > "$UNIT" <<EOF
 [Unit]
@@ -1335,7 +1405,7 @@ show_foreign_box() {
   done
   pt="$PORT (Reality+Hy2)"
   [ -n "$e" ] && pt+=", $e (Reality)"
-  code="SB2:$(b64_code "SB2|$ip|$PORT|$UUID|${SNI_LIST%%,*}|$SNI_LIST|$PUB|$SID|$HYPASS|$OBFS")"
+  code="SB2:$(b64_code "SB2|$ip|$PORT|$UUID|${SNI_LIST%%,*}|$SNI_LIST|$PUB|$SID|$HYPASS|$OBFS|$ANYPASS|$TUICPASS|$TUIC_UUID")"
   {
     printf "FOREIGN (EXIT) READY\n"
     printf "IP        : %s\n" "$ip"
@@ -1345,6 +1415,9 @@ show_foreign_box() {
     printf "ShortID   : %s\n" "$SID"
     printf "Hy2 pass  : %s\n" "$HYPASS"
     printf "Obfs pass : %s\n" "$OBFS"
+    printf "AnyTLS pw : %s\n" "$ANYPASS"
+    printf "TUIC uuid : %s\n" "$TUIC_UUID"
+    printf "TUIC pass : %s\n" "$TUICPASS"
     printf "SNI       : %s\n" "$SNI_LIST"
   } | box
   printf "\nConnect code (paste on Iran side):\n%s\n\n" "$code"
@@ -1419,7 +1492,11 @@ install_foreign() {
   PRIV=$(printf '%s\n' "$kp" | awk '/PrivateKey/{print $2}')
   PUB=$(printf '%s\n' "$kp" | awk '/PublicKey/{print $2}')
   SID=$(new_sid); HYPASS=$(new_pass); OBFS=$(new_pass)
+  # AnyTLS + TUIC credentials (generated on Foreign; carried via SB2 code)
+  ANYPASS=$(new_pass); TUICPASS=$(new_pass); TUIC_UUID=$(new_uuid)
   [ -n "$PRIV" ] && [ -n "$PUB" ] || die "Reality keypair generation failed."
+  port_busy $((PORT + 1)) && warn "UDP/TCP port $((PORT + 1)) in use (AnyTLS)."
+  port_busy $((PORT + 2)) && warn "UDP/TCP port $((PORT + 2)) in use (TUIC)."
   install -d -m 0700 "$DIR"
   systemctl stop "$SVC" >/dev/null 2>&1
   write_cert "${SNI_LIST%%,*}"; save_state
@@ -1435,7 +1512,7 @@ parse_code() {
   raw=${raw#SB2:}
   payload=$(printf '%s' "$raw" | base64 -d 2>/dev/null) || die "Invalid connect code."
   payload=${payload#SB2|}
-  IFS='|' read -r PEER PORT UUID SNI SNI_LIST PUB SID HYPASS OBFS <<< "$payload"
+  IFS='|' read -r PEER PORT UUID SNI SNI_LIST PUB SID HYPASS OBFS ANYPASS TUICPASS TUIC_UUID <<< "$payload"
   valid_host "${PEER:-}" && valid_port "${PORT:-}" && [ -n "${UUID:-}" ] || die "Connect code is incomplete."
 }
 
@@ -1518,13 +1595,19 @@ install_iran() {
     if [ "$MODE" = hy2 ]; then
       ask HYPASS "Hysteria2 password" ""; ask OBFS "Salamander obfs password" ""
       [ -n "$HYPASS" ] && [ -n "$OBFS" ] || die "Hysteria2 values incomplete."
+    elif [ "$MODE" = anytls ]; then
+      ask ANYPASS "AnyTLS password" ""; [ -n "$ANYPASS" ] || die "AnyTLS password required."
+    elif [ "$MODE" = tuic ]; then
+      ask TUIC_UUID "TUIC UUID" ""; ask TUICPASS "TUIC password" ""
+      [ -n "$TUIC_UUID" ] && [ -n "$TUICPASS" ] || die "TUIC values incomplete."
     else
       ask UUID "UUID" ""; ask PUB "Reality public key" ""; ask SID "Reality short id" ""
       [ -n "$UUID" ] && [ -n "$PUB" ] || die "Reality values incomplete."
     fi
   fi
   UUID=${UUID:-}; PUB=${PUB:-}; SID=${SID:-}; HYPASS=${HYPASS:-}; OBFS=${OBFS:-}
-  for t in "$UUID" "$SNI" "$SNI_LIST" "$PUB" "$SID" "$HYPASS" "$OBFS"; do
+  ANYPASS=${ANYPASS:-}; TUICPASS=${TUICPASS:-}; TUIC_UUID=${TUIC_UUID:-}
+  for t in "$UUID" "$SNI" "$SNI_LIST" "$PUB" "$SID" "$HYPASS" "$OBFS" "$ANYPASS" "$TUICPASS" "$TUIC_UUID"; do
     [ -z "$t" ] || valid_safe "$t" || die "Invalid value: $t"
   done
   if [ "$MODE" = sgo ]; then
@@ -1533,6 +1616,13 @@ install_iran() {
     ask FAKE_SNI "Active fake-sni (from list)" "${SGO_LIST%%,*}"; valid_host "$FAKE_SNI" || die "Invalid domain."
     ask SGO_PORT "Local SNI-Spoofing port (127.0.0.1 only)" "40443"; valid_port "$SGO_PORT" || die "Invalid port."
     ask FRAGMENT "enable-fragment (true/false)" "false"
+  fi
+  if [ "$MODE" = anytls ] && [ -z "${ANYPASS:-}" ]; then
+    ask ANYPASS "AnyTLS password (from Foreign server)" ""; valid_safe "$ANYPASS" || die "Invalid value."
+  fi
+  if [ "$MODE" = tuic ] && { [ -z "${TUICPASS:-}" ] || [ -z "${TUIC_UUID:-}" ]; }; then
+    ask TUIC_UUID "TUIC UUID (from Foreign server)" ""; valid_safe "$TUIC_UUID" || die "Invalid value."
+    ask TUICPASS "TUIC password (from Foreign server)" ""; valid_safe "$TUICPASS" || die "Invalid value."
   fi
   ask_ports ""
   ROLE=iran; install -d -m 0700 "$DIR"
@@ -1572,11 +1662,11 @@ switch_mode() {
   case ${MODE:-} in sgo)
     printf "  1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) Edit SGO SNI list   5) Run Auto-SNI now\n";;
     *)
-    printf "  1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) Edit SNI list   5) Run Auto-SNI now\n";;
+    printf "  1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) AnyTLS   5) TUIC v5   6) Edit SNI list   7) Run Auto-SNI now\n";;
   esac
   ask m "Choice" "1"
   case $m in
-    4)
+    6)
       if [ "${MODE:-}" = sgo ]; then
         ask SGO_LIST "SGO SNI list (comma-separated)" "${SGO_LIST:-hcaptcha.com,www.cloudflare.com,cdn.jsdelivr.net,www.bing.com}"
       else
@@ -1587,7 +1677,7 @@ switch_mode() {
       for t in $(printf '%s' "$lst" | tr ',' ' '); do valid_host "$t" || die "Invalid domain: $t"; done
       save_state
       ok "SNI list saved."; return 0 ;;
-    5)
+    7)
       auto_sni || true; ok "Watchdog run finished; log: $LOG"; return 0 ;;
   esac
   case $m in
@@ -1596,6 +1686,14 @@ switch_mode() {
        SGO_PORT=${SGO_PORT:-40443}; FAKE_SNI=${FAKE_SNI:-hcaptcha.com}; FRAGMENT=${FRAGMENT:-false}
        SGO_LIST=${SGO_LIST:-}; [ -n "${SGO_LIST:-}" ] || { FAKE_SNI=${FAKE_SNI:-hcaptcha.com}; SGO_LIST="$FAKE_SNI"; }
        MODE=sgo ;;
+    4) [ -n "${ANYPASS:-}" ] || die "No AnyTLS password in state; reinstall from Foreign first."; MODE=anytls ;;
+    5) [ -n "${TUICPASS:-}" ] && [ -n "${TUIC_UUID:-}" ] || die "No TUIC credentials in state; reinstall from Foreign first."; MODE=tuic ;;
+    6)
+      ask SNI_LIST "SNI domain list (comma-separated)" "${SNI_LIST:-}"
+      local t2
+      for t2 in $(printf '%s' "$SNI_LIST" | tr ',' ' '); do valid_host "$t2" || die "Invalid domain: $t2"; done
+      save_state; ok "SNI list saved."; return 0 ;;
+    7) auto_sni || true; ok "Watchdog run finished; log: $LOG"; return 0 ;;
     *) [ -n "${PUB:-}" ] && [ -n "${UUID:-}" ] || die "No Reality credentials; reinstall."
        MODE=reality ;;
   esac
@@ -1620,6 +1718,8 @@ show_status() {
   [ "$MODE" = dns ] && kv "DNS" "$(systemctl is-active "$DNSSVC" 2>/dev/null)"
   [ "$MODE" = backpack ] && kv "UDP" "$(systemctl is-active "$BPSVC" 2>/dev/null)"
   [ "$MODE" = reality ] && kv "watchdog" "$(systemctl is-active sb-tunnel-watchdog.timer 2>/dev/null)"
+  [ "$MODE" = anytls ] && kv "AnyTLS port" "$((PORT + 1))"
+  [ "$MODE" = tuic ] && kv "TUIC port" "$((PORT + 2))"
   local heal_status
   if [ "${HEAL_ON:-}" = true ]; then
     if systemctl is-active --quiet sb-tunnel-heal.timer 2>/dev/null; then
@@ -1666,7 +1766,10 @@ show_status() {
   if [ "$ROLE" = iran ]; then
     printf "   ping %-16s " "$PEER"
     if ping -c 3 -W 2 "$PEER" >/dev/null 2>&1; then printf "${G}OK${N}\n"; else printf "${R}FAIL${N}\n"; fi
-    local rp2; rp2=$PORT; [ "$MODE" = reality ] && rp2=$(sni_port "$SNI")
+    local rp2; rp2=$PORT
+    [ "$MODE" = reality ] && rp2=$(sni_port "$SNI")
+    [ "$MODE" = anytls ] && rp2=$((PORT + 1))
+    [ "$MODE" = tuic ] && rp2=$((PORT + 2))
     printf "   tcp  %-16s " "$PEER:$rp2"
     if probe_tcp "$PEER" "$rp2"; then printf "${G}OK${N}\n"; else printf "${R}FAIL${N}\n"; fi
     if [ "$MODE" = reality ]; then
@@ -2156,15 +2259,36 @@ menu_direct() {
   local ch side
   ttl "Direct Tunnels ${D}(Foreign first -> Iran second)${N}"
   printf "  ${G}1${N}) Test Direct Route ${D}(TLS/SNI & UDP check - no config change)${N}\n"
-  printf "  ${G}2${N}) VLESS + Reality + Auto-SNI\n"
-  printf "  ${G}3${N}) Hysteria2 (UDP + Salamander)\n"
+  printf "  ${G}2${N}) sing-box Engine ${D}(4 modes: Daily / Gaming / Anti-DPI)${N}\n"
+  # PLACEHOLDERS (add in separate steps - not shown in menu yet):
+  #   Mieru / AmneziaWG / NaiveProxy
   ask ch "Choice" "2"
   case $ch in
     1) test_direct_route ;;
-    2) MODE=reality; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+    2) menu_singbox_engine ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
+menu_singbox_engine() {
+  local ch side
+  ttl "sing-box Engine ${D}(4 modes: Daily / Gaming / Anti-DPI)${N}"
+  printf "  ${G}1${N}) VLESS + Reality + Auto-SNI  ${D}[Daily / General]${N}\n"
+  printf "  ${G}2${N}) Hysteria2 (UDP + Salamander)  ${D}[Lossy Net / Gaming]${N}\n"
+  printf "  ${G}3${N}) AnyTLS (TLS Padding)          ${D}[Anti-DPI / Daily]${N}\n"
+  printf "  ${G}4${N}) TUIC v5 (UDP / QUIC)          ${D}[Gaming / Low Jitter]${N}\n"
+  printf "  ${G}0${N}) Back\n"
+  ask ch "Choice" "1"
+  case $ch in
+    1) MODE=reality; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
        case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
-    3) MODE=hy2; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+    2) MODE=hy2; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
        case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    3) MODE=anytls; ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    4) MODE=tuic; ask side "1) Foreign (Exit)  2) Iran (Entry)" "1"
+       case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
+    0) return 0 ;;
     *) warn "Invalid choice." ;;
   esac
 }
