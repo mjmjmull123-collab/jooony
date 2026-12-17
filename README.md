@@ -37,6 +37,18 @@ Run menu anytime:
     jooony          # new command
     sb-tunnel       # legacy alias (still works)
 
+## Upgrading from v1.x to v2.0.0
+
+If you're on an older `v1.x` / `v1.2.1-beta` install, the legacy updater has a known bug that mis-wires the `/usr/local/bin/jooony` wrapper when switching to Stable `v2.0.0`. Run this one-time command to upgrade cleanly — it rewrites the wrapper to the new stable script and **keeps your existing tunnels and configs intact**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh -o /opt/sb-tunnel/jooony.sh || curl -fsSL http://sb.jooony.ir/jooony.sh -o /opt/sb-tunnel/jooony.sh; printf '#!/usr/bin/env bash\nexec bash /opt/sb-tunnel/jooony.sh "$@"\n' > /usr/local/bin/jooony && chmod +x /opt/sb-tunnel/jooony.sh /usr/local/bin/jooony && jooony
+```
+
+From `v2.0.0` onward, switching between **Stable** and **Beta** inside the Update menu works automatically — no manual wrapper fixes needed.
+
+برای ارتقا از نسخه‌های `v1.x` به `v2.0.0`، کافی است دستور بالا را یک‌بار اجرا کنید؛ تانل‌ها و تنظیمات فعلی دست‌نخورده می‌مانند و آپدیت‌ر صحیح می‌شود.
+
 ## Features
 
 - **Fully Isolated:** All binaries and configs live strictly inside `/opt/sb-tunnel/` (no `apt` bloat, safe alongside `3x-ui`, `Marzban`, or Docker).
