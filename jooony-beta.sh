@@ -14,7 +14,6 @@ SGOCONF=$DIR/sgo.ini
 SMTPSCRIPT=$DIR/smtp_tunnel.py
 DNSUNIT=/etc/systemd/system/sb-tunnel-dns.service
 STATE=$DIR/state.conf
-REMOTESDIR=$DIR/remotes
 CERT=$DIR/cert.pem
 KEY=$DIR/key.pem
 LOG=$DIR/sb-tunnel.log
@@ -27,6 +26,7 @@ WDTIMER=/etc/systemd/system/sb-tunnel-watchdog.timer
 HEALUNIT=/etc/systemd/system/sb-tunnel-heal.service
 HEALTIMER=/etc/systemd/system/sb-tunnel-heal.timer
 HEALSCRIPT=$DIR/heal-check.sh
+HEALLOG=$DIR/heal.log
 WRAP=/usr/local/bin/jooony
 SVC=sb-tunnel
 SGOSVC=sb-tunnel-sgo
@@ -34,7 +34,7 @@ BPSVC=sb-tunnel-udp
 SMTPSVC=sb-tunnel-smtp
 DNSSVC=sb-tunnel-dns
 
-VER=2.0.0-beta.3
+VER=2.0.0-beta.4
 VER_SB=v1.14.9
 VER_BP=v2.0.0
 VER_SGO=v0.7.2
@@ -89,7 +89,8 @@ save_state() {
   {
     for k in ROLE MODE IP PEER PORT UUID PRIV PUB SID SNI SNI_LIST HYPASS OBFS \
              BP_TOKEN BP_TRANSPORT BP_SNI BP_UDP SGO_PORT FAKE_SNI FRAGMENT PORTS SGO_LIST HEAL_ON \
-             SMTP_PORT SMTP_ROLE DNS_TYPE DNS_DOMAIN DNS_PUBKEY; do
+             SMTP_PORT SMTP_ROLE DNS_TYPE DNS_DOMAIN DNS_PUBKEY \
+             HEAL_FAILS HEAL_MODE; do
       printf '%s="%s"\n' "$k" "${!k:-}"
     done
   } > "$STATE"
@@ -130,12 +131,13 @@ header() {
       printf "   SNI  : ${D}%s${N}  ${D}(list: %s)${N}\n" "${SNI:-?}" "${SNI_LIST:-none}"
     fi
     [ "$ROLE" = iran ] && [ "$MODE" = sgo ] && printf "   SNI  : ${D}%s${N}  ${D}(list: %s)${N}\n" "${FAKE_SNI:-?}" "${SGO_LIST:-none}"
+    if [ "${HEAL_ON:-}" = true ]; then
+      [ -n "${HEAL_MODE:-}" ] && printf "   Fallback : ${Y}auto-switch -> %s${N} ${D}(after ${HEAL_FAILS:-2} fails)${N}\n" "$HEAL_MODE"
+      [ -z "${HEAL_MODE:-}" ] && printf "   Fallback : ${D}not set (restart only)${N}\n"
+    fi
   else
     printf "   State: %s   ${D}|${N}   No tunnel installed yet.\n" "$(svc_state)"
   fi
-  local xcount=0
-  [ -d "$REMOTESDIR" ] && xcount=$(find "$REMOTESDIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
-  [ "$xcount" -gt 0 ] && printf "   ${D}Extra tunnels: ${Y}%s${N}\n" "$xcount"
   hr
 }
 
@@ -569,7 +571,10 @@ ensure_full_script() {
 
 # ---------- Auto-Heal Watchdog ----------
 # Runs every 60s via systemd timer. If tunnel service + peer/port check
-# fails 2 consecutive times, restarts the tunnel service and logs to heal.log.
+# fails N consecutive times (HEAL_FAILS, default 2), restarts the tunnel
+# service and logs to heal.log. Optional failover (HEAL_MODE): after
+# restart still failing, switch MODE to the fallback mode, regenerate
+# configs, and restart. Every failover event is logged to heal.log.
 install_heal_if_on() {
   load_state
   [ "${HEAL_ON:-}" = true ] || return 0
@@ -577,17 +582,165 @@ install_heal_if_on() {
 }
 
 install_heal() {
+  local hfail="${HEAL_FAILS:-2}" hmode="${HEAL_MODE:-}"
   # Write the heal-check script (self-contained, reads state.conf directly)
-  cat > "$HEALSCRIPT" <<'EOFHEAL'
+  cat > "$HEALSCRIPT" <<EOFHEAL
 #!/usr/bin/env bash
 # jooony Auto-Heal check
 set -uo pipefail
 DIR=/opt/sb-tunnel
-HEALLOG=$DIR/heal.log
-FAILFILE=$DIR/.heal_fail_count
-FAILS=2
+HEALLOG=$HEALLOG
+FAILFILE=\$DIR/.heal_fail_count
+FAILS=$hfail
+FALLBACK_MODE=$hmode
+FAILSFILE=\$DIR/.heal_failover_count
 
 load_state() { [ -f "$DIR/state.conf" ] && . "$DIR/state.conf"; }
+
+regenerate_and_restart() {
+  local m="$1"
+  local bin=0
+  case "$m" in
+    sgo|reality|hy2)
+      [ -x "$DIR/bin/sing-box" ] || bin=1 ;;
+    sgo) [ -x "$DIR/bin/sni-spoofing" ] || bin=1 ;;
+    backpack) [ -x "$DIR/bin/backpack" ] || bin=1 ;;
+  esac
+  [ "$bin" = 1 ] && return 1
+  local conf=$DIR/config.json bp=$DIR/backpack.toml
+  case "$m" in
+    backpack)
+      # Rebuild minimal BackPack client config from state
+      local s="$DIR/state.conf" r=""
+      [ -f "$s" ] && . "$s"
+      r="$PEER:$PORT"
+      [ -n "${BP_SNI:-}" ] && r="$BP_SNI:$PORT"
+      local pl="" p
+      for p in ${PORTS:-}; do
+        [ -n "$pl" ] && pl+=", "
+        pl+="$p"
+      done
+      cat > "$bp" <<EOF
+[client]
+remote_addr = "$r"
+transport = "${BP_TRANSPORT:-tcpmux}"
+token = "${BP_TOKEN:-}"
+connection_pool = 8
+retry_interval = 3
+nodelay = true
+log_level = "info"
+EOF
+      systemctl restart sb-tunnel >/dev/null 2>&1 || true
+      [ "${BP_UDP:-}" = true ] && systemctl restart sb-tunnel-udp >/dev/null 2>&1 || true
+      ;;
+    sgo|reality|hy2)
+      [ -x "$DIR/bin/sing-box" ] || return 1
+      local out="" i=0 first=1 inb="" s
+      # inbounds: direct forward ports (rebuild from state PORTS)
+      for p in ${PORTS:-}; do
+        if [[ $p == *=* ]]; then
+          local listen=${p%%=*} target=${p#*=}
+          local tgt_addr=127.0.0.1 tgt_port=$target
+          if [[ $target == *:* ]]; then tgt_addr=${target%%:*}; tgt_port=${target#*:}; fi
+          [ "$first" = 1 ] && first=0 || inb+=",
+"
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
+        else
+          [ "$first" = 1 ] && first=0 || inb+=",
+"
+          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
+        fi
+      done
+      # outbounds
+      case "$m" in
+        sgo)
+          local sgoport=${SGO_PORT:-40443}
+          out=$(cat <<EOFX
+    {
+      "type": "vless", "tag": "tunnel", "server": "127.0.0.1", "server_port": $sgoport,
+      "uuid": "${UUID:-}",
+      "tcp_fast_open": true,
+      "tls": {
+        "enabled": true, "server_name": "${SNI:-}",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "${PUB:-}", "short_id": "${SID:-}" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOFX
+)
+          # SGO helper config
+          local sgoconf=$DIR/sgo.ini
+          cat > "$sgoconf" <<EOFSGO
+listen = 127.0.0.1:$sgoport
+connect = ${PEER:-}:"$(for s in $(printf '%s' "${SNI_LIST:-}" | tr ',' ' '); do [ "$s" = "${SNI:-}" ] && break; i=$((i+1)); done; echo $(( ${PORT:-8443} + i )))"
+fake-sni = ${FAKE_SNI:-hcaptcha.com}
+utls = chrome
+fake-repeat = 1
+fake-delay = 2ms
+ack-timeout = 2s
+injector = active
+enable-fragment = ${FRAGMENT:-false}
+fragment-delay = 500ms
+sni-chunk = 3
+EOFSGO
+          ;;
+        hy2)
+          out=$(cat <<EOFX
+    {
+      "type": "hysteria2", "tag": "tunnel", "server": "${PEER:-}", "server_port": ${PORT:-8443},
+      "password": "${HYPASS:-}",
+      "obfs": { "type": "salamander", "password": "${OBFS:-}" },
+      "tls": { "enabled": true, "server_name": "${SNI:-}", "alpn": [ "h3" ], "insecure": true }
+    }
+EOFX
+)
+          ;;
+        *)
+          out=$(cat <<EOFX
+    {
+      "type": "vless", "tag": "tunnel", "server": "${PEER:-}", "server_port": ${PORT:-8443},
+      "uuid": "${UUID:-}",
+      "tcp_fast_open": true,
+      "tls": {
+        "enabled": true, "server_name": "${SNI:-}",
+        "utls": { "enabled": true, "fingerprint": "chrome" },
+        "reality": { "enabled": true, "public_key": "${PUB:-}", "short_id": "${SID:-}" }
+      },
+      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
+    }
+EOFX
+)
+          ;;
+      esac
+      cat > "$conf" <<EOF
+{
+  "log": { "level": "warn", "timestamp": true },
+  "inbounds": [
+$inb
+  ],
+  "outbounds": [
+$out
+  ]
+}
+EOF
+      # Verify config before restarting
+      "$DIR/bin/sing-box" check -c "$conf" >/dev/null 2>&1 || return 1
+      # Update MODE in state
+      local s="$DIR/state.conf"
+      [ -f "$s" ] || return 1
+      sed -i 's/^MODE=.*/MODE='"$m"'/' "$s"
+      # Save the new MODE
+      grep -q "^MODE=$m" "$s" || echo "MODE=$m" >> "$s"
+      if [ "$m" = sgo ]; then
+        systemctl restart sb-tunnel-sgo sb-tunnel >/dev/null 2>&1 || true
+      else
+        systemctl restart sb-tunnel >/dev/null 2>&1 || true
+      fi
+      ;;
+  esac
+  return 0
+}
 
 check() {
   local rc=0
@@ -622,7 +775,7 @@ check() {
 }
 
 if check; then
-  rm -f "$FAILFILE"
+  rm -f "$FAILFILE" "$FAILSFILE"
   printf '%s healthy - service+port OK\n' "$(date -Is)" >> "$HEALLOG" 2>/dev/null || true
 else
   cnt=$(cat "$FAILFILE" 2>/dev/null || echo 0)
@@ -642,6 +795,32 @@ else
       *) systemctl restart sb-tunnel 2>/dev/null || true ;;
     esac
     sleep 2
+    # Try failover if configured and still failing
+    if [ -n "$FALLBACK_MODE" ] && [ "${MODE:-}" != "$FALLBACK_MODE" ]; then
+      load_state
+      if check; then
+        # Fallback not needed yet
+        :
+      else
+        fcnt=$(cat "$FAILSFILE" 2>/dev/null || echo 0)
+        fcnt=$((fcnt + 1))
+        printf '%s' "$fcnt" > "$FAILSFILE"
+        if [ "$fcnt" -ge 3 ]; then
+          printf '%s AUTO-SWITCH: %s -> %s\n' "$(date -Is)" "${MODE:-unknown}" "$FALLBACK_MODE" >> "$HEALLOG"
+          if regenerate_and_restart "$FALLBACK_MODE"; then
+            load_state
+            if check; then
+              printf '%s AUTO-SWITCH SUCCESS: now in mode %s\n' "$(date -Is)" "$FALLBACK_MODE" >> "$HEALLOG"
+              rm -f "$FAILFILE" "$FAILSFILE"
+            else
+              printf '%s AUTO-SWITCH FAILED: fallback mode %s did not recover; logged for review\n' "$(date -Is)" "$FALLBACK_MODE" >> "$HEALLOG"
+            fi
+          else
+            printf '%s AUTO-SWITCH ABORTED: regenerate failed for mode %s; previous mode preserved\n' "$(date -Is)" "$FALLBACK_MODE" >> "$HEALLOG"
+          fi
+        fi
+      fi
+    fi
     # Trim heal log to last 200 lines
     tail -200 "$HEALLOG" > "$HEALLOG.tmp" 2>/dev/null && mv "$HEALLOG.tmp" "$HEALLOG" || true
   else
@@ -714,6 +893,69 @@ toggle_heal() {
   esac
 }
 
+# Configure the Auto-Heal failover (optional). User can set:
+#  - HEAL_MODE: the fallback mode to switch to (reality/hy2/sgo/backpack/dns/smtp)
+#  - HEAL_FAILS: number of consecutive failures before failover triggers
+heal_fallback_menu() {
+  load_state
+  local fm
+  ttl "Auto-Heal / Failover Settings"
+  printf "  ${D}Current mode: %s${N}\n" "$(mode_name)"
+  [ -n "${HEAL_MODE:-}" ] && printf "  ${D}Current fallback: %s (after %s consecutive fails)${N}\n" "$HEAL_MODE" "${HEAL_FAILS:-2}" \
+    || printf "  ${D}No fallback configured (restart only).${N}\n"
+  printf "\n"
+  printf "  1) ${G}Set / Edit Fallback Mode${N}\n"
+  printf "  2) ${G}Set Failure Threshold${N}\n"
+  printf "  3) ${G}Clear Fallback${N}  ${D}(disable failover, keep restart only)${N}\n"
+  printf "  0) Back\n"
+  ask fm "Choice" "1"
+  case $fm in
+    1)
+      local m2
+      printf "  ${B}Fallback mode options:${N}\n"
+      printf "    1) Reality    2) Hysteria2   3) SNI-Spoof-Go   4) BackPack Reverse\n"
+      printf "    5) SMTP       6) DNS         0) Cancel\n"
+      ask m2 "Fallback mode" "1"
+      case $m2 in
+        0) ok "No change."; return 0 ;;
+        1) HEAL_MODE=reality ;;
+        2) HEAL_MODE=hy2 ;;
+        3) HEAL_MODE=sgo ;;
+        4) HEAL_MODE=backpack ;;
+        5) HEAL_MODE=smtp ;;
+        6) HEAL_MODE=dns ;;
+        *) warn "Invalid mode choice."; return 0 ;;
+      esac
+      ask HEAL_FAILS "Consecutive failures before failover" "3"
+      case "$HEAL_FAILS" in
+        ''|*[!0-9]*) HEAL_FAILS=3 ;;
+        1) HEAL_FAILS=3 ;;
+      esac
+      save_state
+      install_heal 2>/dev/null || true
+      ok "Fallback set: $HEAL_MODE (after $HEAL_FAILS fails)."
+      ;;
+    2)
+      ask HEAL_FAILS "Consecutive failures before failover" "${HEAL_FAILS:-3}"
+      case "$HEAL_FAILS" in
+        ''|*[!0-9]*) HEAL_FAILS=3 ;;
+        1) HEAL_FAILS=3 ;;
+      esac
+      save_state
+      install_heal 2>/dev/null || true
+      ok "Threshold set: $HEAL_FAILS."
+      ;;
+    3)
+      HEAL_MODE=
+      save_state
+      install_heal 2>/dev/null || true
+      ok "Fallback cleared. Auto-Heal will only restart."
+      ;;
+    0) return 0 ;;
+    *) warn "Invalid choice." ;;
+  esac
+}
+
 # ---------- Edit Active Tunnel (menu 6) ----------
 # Edit the currently active tunnel without removing/re-creating it:
 #  - add / remove forwarded ports (Direct + BackPack)
@@ -731,13 +973,34 @@ edit_active_tunnel() {
   ttl "Edit Active Tunnel  ${D}$(mode_name)${N}"
   printf "  1) Edit Forwarded Ports        ${D}(add / remove, Direct + BackPack)${N}\n"
   printf "  2) Edit SNI List               ${D}(Reality: SNI_LIST / SGO: SGO_LIST)${N}\n"
-  printf "  3) Toggle Auto-Heal            ${D}(enable/disable heal watchdog)${N}\n"
+  printf "  3) Auto-Heal Watchdog          ${D}(enable/disable + fallback failover)${N}\n"
   printf "  4) Regenerate + Restart        ${D}clean rebuild of config(s), service restart${N}\n"
   ask m "Choice" "1"
   case $m in
     1)  _eat_ports ;;
     2)  _eat_sni ;;
-    3)  toggle_heal ;;
+    3)
+      local h3
+      ttl "Auto-Heal Watchdog"
+      if [ "${HEAL_ON:-}" = true ]; then
+        [ -n "${HEAL_MODE:-}" ] && printf "  ${G}ON${N}  ${D}fallback: %s (after %s fails)${N}\n" "$HEAL_MODE" "${HEAL_FAILS:-3}" \
+          || printf "  ${G}ON${N}  ${D}restart only (no fallback set)${N}\n"
+      else
+        printf "  ${R}OFF${N}\n"
+      fi
+      printf "\n  1) Toggle Auto-Heal ${D}(enable/disable)${N}\n"
+      printf "  2) Configure Fallback ${D}(set failover mode + threshold)${N}\n"
+      printf "  3) Clear Fallback  ${D}(restart only)${N}\n"
+      printf "  4) Back\n"
+      ask h3 "Choice" "1"
+      case $h3 in
+        1) toggle_heal ;;
+        2) heal_fallback_menu ;;
+        3) HEAL_MODE=; save_state; install_heal 2>/dev/null || true; ok "Fallback cleared." ;;
+        4) ;;
+        *) warn "Invalid choice." ;;
+      esac
+      ;;
     4)  _eat_restart ;;
     *)  warn "No choice made." ;;
   esac
@@ -1834,7 +2097,6 @@ menu() {
     printf "  ${G}7${N}) Pre-Install Route Benchmark\n"
     printf "  ${G}8${N}) Stop / Remove Tunnel\n"
     printf "  ${G}9${N}) Backup / Restore\n"
-    printf "  ${G}10${N}) Multi-Foreign Tunnels ${D}(1 Iran -> N Foreign)${N}\n"
     printf "  ${D}0) Exit${N}\n"
     hr
     ask ch "Choice" ""
@@ -1875,7 +2137,6 @@ menu() {
           2) do_restore ;;
           *) do_backup ;;
         esac ;;
-      10) menu_multi_foreign ;;
       0|"")  exit 0 ;;
       *)     warn "Invalid choice." ;;
     esac
@@ -1916,28 +2177,18 @@ menu_reverse() {
 menu_spoof() {
   local ch side
   ttl "Spoof & Emergency ${D}(National-Net / Heavy Filtering)${N}"
-  printf "  ${G}1${N}) Test Spoof Readiness ${D}(TLS/SNI, Raw Socket, ICMP, SMTP, DNS)${N}\n"
+  printf "  ${G}1${N}) Test Spoof Readiness ${D}(TLS/SNI, SMTP, DNS)${N}\n"
   printf "  ${G}2${N}) TLS Domain Spoof + Fragment ${D}[Low RAM/CPU - TLS/SNI DPI]${N}\n"
-  printf "  ${G}3${N}) Raw TCP Packet Spoof (PCK) ${D}[High RAM/CPU - Heavy TCP DPI]${N}\n"
-  printf "  ${G}4${N}) Ping Spoof (ICMP) ${D}[High RAM/CPU - TCP/UDP blocked]${N}\n"
-  printf "  ${G}5${N}) Email Session Spoof (SMTP 587/25) ${D}[Low overhead - SMTP open]${N}\n"
-  printf "  ${G}6${N}) DNS Request Spoof ${D}(DNSTT / NoizDNS / Slipstream)${N}\n"
+  printf "  ${G}3${N}) Email Session Spoof (SMTP 587/25) ${D}[Low overhead - SMTP open]${N}\n"
+  printf "  ${G}4${N}) DNS Request Spoof ${D}(DNSTT / NoizDNS / Slipstream)${N}\n"
   ask ch "Choice" "2"
   case $ch in
     1) test_spoof_readiness ;;
     2) MODE=sgo; printf "  ${Y}Note: SNI-Spoofing-Go adds extra ping; prefer Direct when route allows.${N}\n"
        ask side "Side? 1) Foreign (Exit)  2) Iran (Entry)" "1"
        case $side in 2) install_iran ;; *) install_foreign ;; esac ;;
-    3) MODE=backpack; BP_TRANSPORT=pck
-       printf "  ${Y}Warning: PCK mode uses raw socket + high CPU. Run Test (1) first.${N}\n"
-       ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
-       case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
-    4) MODE=backpack; BP_TRANSPORT=xdi
-       printf "  ${Y}Warning: ICMP mode high RAM/CPU; use when TCP/UDP fully blocked.${N}\n"
-       ask side "Side? 1) Iran (Entry)  2) Foreign (Exit)" "1"
-       case $side in 2) install_foreign ;; *) install_iran ;; esac ;;
-    5) install_smtp_tunnel ;;
-    6) menu_dns_tunnel ;;
+    3) install_smtp_tunnel ;;
+    4) menu_dns_tunnel ;;
     *) warn "Invalid choice." ;;
   esac
 }
@@ -2000,17 +2251,9 @@ test_reverse_route() {
 
 test_spoof_readiness() {
   ttl "Test Spoof Readiness (no config change)"
-  printf "  ${D}Checking which Spoof modes are viable on this server...${N}\n\n"
+  printf "  ${D}Checking which Spoof modes are viable on this server...\n\n"
   
-  local cap_raw=FAIL icmp=FAIL smtp587=FAIL smtp25=FAIL dns53=FAIL tls_sni=PASS
-  
-  # Raw socket capability (needed for PCK)
-  if capsh --print 2>/dev/null | grep -q cap_net_raw || [ "$(id -u)" = 0 ]; then
-    cap_raw=PASS
-  fi
-  
-  # ICMP (ping)
-  if ping -c 1 -W 1 1.1.1.1 >/dev/null 2>&1; then icmp=PASS; fi
+  local smtp587=FAIL smtp25=FAIL dns53=FAIL tls_sni=PASS
   
   # SMTP ports
   if timeout 3 bash -c ": <>/dev/tcp/smtp.gmail.com/587" 2>/dev/null; then smtp587=PASS; fi
@@ -2030,17 +2273,11 @@ test_spoof_readiness() {
     printf "Mode 1: TLS/SNI Spoof     : %s  %s\n" \
       "$([ "$tls_sni" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")" \
       "(SGO)"
-    printf "Mode 2: Raw TCP Pkt (PCK) : %s  %s\n" \
-      "$([ "$cap_raw" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")" \
-      "(BackPack pck)"
-    printf "Mode 3: Ping Spoof (ICMP) : %s  %s\n" \
-      "$([ "$icmp" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")" \
-      "(BackPack xdi)"
-    printf "Mode 4: SMTP 587          : %s\n" \
+    printf "Mode 2: SMTP 587          : %s\n" \
       "$([ "$smtp587" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")"
     printf "        SMTP 25           : %s\n" \
       "$([ "$smtp25" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")"
-    printf "Mode 5: DNS UDP 53        : %s\n" \
+    printf "Mode 3: DNS UDP 53        : %s\n" \
       "$([ "$dns53" = PASS ] && printf "${G}PASS${N}" || printf "${R}FAIL${N}")"
   } | box 64
   
@@ -2515,430 +2752,6 @@ LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 EOF
-}
-
-# ---------- Multi-Foreign Tunnels (1 Iran -> N Foreign) ----------
-# Extra tunnels stored in $REMOTESDIR/<name>/ with isolated systemd units (sb-tunnel-x-<name>).
-# Primary tunnel (/opt/sb-tunnel, sb-tunnel.service) is 100% untouched.
-
-menu_multi_foreign() {
-  ttl "Multi-Foreign Tunnels ${D}(1 Iran -> N Foreign)${N}"
-  printf "  ${D}Primary tunnel stays active. Extra tunnels use isolated profiles.${N}\n\n"
-  printf "  1) Add / Start Extra Tunnel\n"
-  printf "  2) List & Status of Extra Tunnels\n"
-  printf "  3) Stop / Remove Extra Tunnel\n"
-  printf "  0) Back\n"
-  local ch
-  ask ch "Choice" "1"
-  case $ch in
-    1) _xremote_add ;;
-    2) _xremote_list ;;
-    3) _xremote_remove ;;
-    0) return 0 ;;
-    *) warn "Invalid choice." ;;
-  esac
-}
-
-_xremote_add() {
-  ttl "Add / Start Extra Tunnel"
-  load_state
-  [ "${ROLE:-}" = iran ] || die "Extra tunnels only for Iran (Entry) server."
-  
-  local name
-  ask name "Profile name (lowercase, no spaces)" ""
-  [ -n "$name" ] || die "Name required."
-  [[ $name =~ ^[a-z0-9_-]+$ ]] || die "Invalid name (use lowercase, digits, dash, underscore only)."
-  
-  local xdir="$REMOTESDIR/$name"
-  [ -d "$xdir" ] && die "Profile '$name' already exists."
-  
-  local xmode
-  printf "  ${B}Mode for ${name}:${N}\n"
-  printf "    1) Reality   2) Hysteria2   3) SNI-Spoof-Go   4) BackPack Reverse\n"
-  ask xmode "Choice" "1"
-  case $xmode in
-    2) xmode=hy2 ;;
-    3) xmode=sgo ;;
-    4) xmode=backpack ;;
-    *) xmode=reality ;;
-  esac
-  
-  warn "Use a FREE forwarded port (not in primary tunnel PORTS)."
-  warn "If BackPack Reverse, pick a FREE tunnel port (not ${PORT:-?})."
-  
-  local code xpeer xport xuuid xpub xsid xhypass xobfs xsni xsni_list xports
-  local xbp_transport xbp_token xbp_sni xbp_udp xsgo_port xfake_sni xfragment xsgo_list
-  
-  if [ "$xmode" = backpack ]; then
-    ask code "BackPack reverse code (from extra Foreign)" ""
-    [ -n "$code" ] || die "Reverse code required."
-    code=$(printf '%s' "${code#SB3R:}" | base64 -d 2>/dev/null) || die "Invalid reverse code."
-    code=${code#SB3R|}
-    IFS='|' read -r xpeer xport xbp_transport xbp_token xbp_sni xports xbp_udp <<< "$code"
-    [ "${xbp_udp:-}" = true ] || xbp_udp=false
-    valid_host "${xpeer:-}" && valid_port "${xport:-}" || die "Reverse code incomplete."
-  else
-    ask code "Connect code (SB2 from extra Foreign)" ""
-    [ -n "$code" ] || die "Connect code required."
-    code=${code#SB2:}
-    local payload
-    payload=$(printf '%s' "$code" | base64 -d 2>/dev/null) || die "Invalid connect code."
-    payload=${payload#SB2|}
-    IFS='|' read -r xpeer xport xuuid xsni xsni_list xpub xsid xhypass xobfs <<< "$payload"
-    valid_host "${xpeer:-}" && valid_port "${xport:-}" && [ -n "${xuuid:-}" ] || die "Connect code incomplete."
-    [ -z "${xsni_list:-}" ] && xsni_list=$xsni
-    xsni=${xsni_list%%,*}
-    
-    if [ "$xmode" = sgo ]; then
-      ask xsgo_list "SGO SNI list (comma-separated)" "hcaptcha.com,www.cloudflare.com,cdn.jsdelivr.net,www.bing.com"
-      xfake_sni=${xsgo_list%%,*}
-      xsgo_port=40443
-      # Auto-offset SGO port if primary uses 40443
-      [ -f "$SGOCONF" ] && xsgo_port=40444
-      xfragment=false
-    fi
-  fi
-  
-  ask xports "Forwarded ports for $name (single or comma list)" ""
-    [ -n "$xports" ] || die "At least one port required."
-
-  # Check for port collisions with primary tunnel
-  if [ -n "$PORTS" ]; then
-    local tok primary_ports=()
-    set -f
-    for tok in $(echo "$PORTS" | tr ',' ' '); do
-      tok=$(echo "$tok" | tr -d ' ')
-      [ -z "$tok" ] && continue
-      if [[ $tok == *=* ]]; then
-        primary_ports+=("${tok%%=*}")
-      else
-        primary_ports+=("$tok")
-      fi
-    done
-    set +f
-    local conflict=0
-    set -f
-    for tok in $(expand_ports "$xports"); do
-      [ -n "$tok" ] || continue
-      for p in "${primary_ports[@]}"; do
-        if [ "$tok" = "$p" ]; then
-          warn "Port $tok conflicts with primary tunnel; skipped."
-          conflict=1
-          break
-        fi
-      done
-    done
-    set +f
-    [ "$conflict" = 1 ] && die "All ports conflict with primary tunnel; choose different ports."
-  fi
-
-  install -d -m 0700 "$xdir"
-  
-  # Write state
-  cat > "$xdir/state.conf" <<EOF
-XROLE=iran
-XMODE=$xmode
-XPEER=${xpeer:-}
-XPORT=${xport:-}
-XUUID=${xuuid:-}
-XPUB=${xpub:-}
-XSID=${xsid:-}
-XHYPASS=${xhypass:-}
-XOBFS=${xobfs:-}
-XSNI=${xsni:-}
-XSNI_LIST=${xsni_list:-}
-XPORTS=$xports
-XBP_TRANSPORT=${xbp_transport:-}
-XBP_TOKEN=${xbp_token:-}
-XBP_SNI=${xbp_sni:-}
-XBP_UDP=${xbp_udp:-}
-XSGO_PORT=${xsgo_port:-}
-XFAKE_SNI=${xfake_sni:-}
-XFRAGMENT=${xfragment:-}
-XSGO_LIST=${xsgo_list:-}
-EOF
-  chmod 0600 "$xdir/state.conf"
-  
-  # Generate config
-  _xremote_gen_config "$name"
-  
-  # Write systemd unit
-  _xremote_write_unit "$name"
-  
-  systemctl daemon-reload
-  systemctl enable --now "sb-tunnel-x-$name" >/dev/null 2>&1
-  sleep 1
-  
-  if systemctl is-active --quiet "sb-tunnel-x-$name"; then
-    ok "Extra tunnel '$name' started."
-    if [ "$xmode" = sgo ]; then
-      systemctl is-active --quiet "sb-tunnel-x-$name-sgo" || warn "SGO helper did not start."
-    fi
-  else
-    warn "Service did not start; log:"
-    journalctl -u "sb-tunnel-x-$name" -n 15 --no-pager --output cat
-    return 1
-  fi
-}
-
-_xremote_list() {
-  ttl "List & Status of Extra Tunnels"
-  [ -d "$REMOTESDIR" ] || { ok "No extra tunnels yet."; return 0; }
-  local d name st mode peer ports
-  local found=0
-  for d in "$REMOTESDIR"/*; do
-    [ -d "$d" ] || continue
-    name=$(basename "$d")
-    found=1
-    . "$d/state.conf" 2>/dev/null || true
-    st=$(systemctl is-active "sb-tunnel-x-$name" 2>/dev/null || echo "inactive")
-    mode=${XMODE:-?}
-    peer="${XPEER:-?}:${XPORT:-?}"
-    ports=${XPORTS:-?}
-    printf "  ${B}%s${N}  %s  ${D}%s -> %s  ports: %s${N}\n" "$name" \
-      "$([ "$st" = active ] && printf "${G}ACTIVE${N}" || printf "${R}INACTIVE${N}")" \
-      "$mode" "$peer" "$ports"
-  done
-  [ "$found" = 0 ] && ok "No extra tunnels yet."
-}
-
-_xremote_remove() {
-  ttl "Stop / Remove Extra Tunnel"
-  [ -d "$REMOTESDIR" ] || { ok "No extra tunnels to remove."; return 0; }
-  local name
-  ask name "Profile name to remove" ""
-  [ -n "$name" ] || { warn "No name given."; return 0; }
-  local xdir="$REMOTESDIR/$name"
-  [ -d "$xdir" ] || die "Profile '$name' not found."
-  
-  systemctl disable --now "sb-tunnel-x-$name" >/dev/null 2>&1
-  systemctl disable --now "sb-tunnel-x-$name-sgo" >/dev/null 2>&1
-  systemctl disable --now "sb-tunnel-x-$name-udp" >/dev/null 2>&1
-  systemctl disable --now "sb-tunnel-x-$name-smtp" >/dev/null 2>&1
-  systemctl disable --now "sb-tunnel-x-$name-dns" >/dev/null 2>&1
-  
-  rm -f "/etc/systemd/system/sb-tunnel-x-$name.service"
-  rm -f "/etc/systemd/system/sb-tunnel-x-$name-sgo.service"
-  rm -f "/etc/systemd/system/sb-tunnel-x-$name-udp.service"
-  rm -f "/etc/systemd/system/sb-tunnel-x-$name-smtp.service"
-  rm -f "/etc/systemd/system/sb-tunnel-x-$name-dns.service"
-  
-  systemctl daemon-reload
-  rm -rf "$xdir"
-  ok "Extra tunnel '$name' removed."
-}
-
-_xremote_gen_config() {
-  local name=$1 xdir="$REMOTESDIR/$name"
-  . "$xdir/state.conf"
-  local xconf="$xdir/config.json"
-  local xbpconf="$xdir/backpack.toml"
-  local xsgoconf="$xdir/sgo.ini"
-  
-  case $XMODE in
-    backpack)
-      cat > "$xbpconf" <<EOF
-[client]
-remote_addr = "${XPEER}:${XPORT}"
-transport = "$XBP_TRANSPORT"
-token = "$XBP_TOKEN"
-connection_pool = 8
-retry_interval = 3
-nodelay = true
-log_level = "info"
-EOF
-      ;;
-    sgo)
-      cat > "$xsgoconf" <<EOF
-listen = 127.0.0.1:$XSGO_PORT
-connect = $XPEER:$XPORT
-fake-sni = $XFAKE_SNI
-utls = chrome
-fake-repeat = 1
-fake-delay = 2ms
-ack-timeout = 2s
-injector = active
-enable-fragment = $XFRAGMENT
-fragment-delay = 500ms
-sni-chunk = 3
-EOF
-      local p first=1 inb="" out
-      for p in $XPORTS; do
-        if [[ $p == *=* ]]; then
-          local listen=${p%%=*} target=${p#*=}
-          local tgt_addr=127.0.0.1 tgt_port=$target
-          if [[ $target == *:* ]]; then
-            tgt_addr=${target%%:*}; tgt_port=${target#*:}
-          fi
-          [ $first = 1 ] && first=0 || inb+=','
-          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
-        else
-          [ $first = 1 ] && first=0 || inb+=','
-          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
-        fi
-      done
-      out=$(cat <<EOFOUT
-    {
-      "type": "vless", "tag": "tunnel", "server": "127.0.0.1", "server_port": $XSGO_PORT,
-      "uuid": "$XUUID",
-      "tcp_fast_open": true,
-      "tls": {
-        "enabled": true, "server_name": "$XSNI",
-        "utls": { "enabled": true, "fingerprint": "chrome" },
-        "reality": { "enabled": true, "public_key": "$XPUB", "short_id": "$XSID" }
-      },
-      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
-    }
-EOFOUT
-)
-      cat > "$xconf" <<EOF
-{
-  "log": { "level": "warn", "timestamp": true },
-  "inbounds": [
-$inb
-  ],
-  "outbounds": [
-$out
-  ]
-}
-EOF
-      ;;
-    hy2)
-      local p first=1 inb="" out
-      for p in $XPORTS; do
-        if [[ $p == *=* ]]; then
-          local listen=${p%%=*} target=${p#*=}
-          local tgt_addr=127.0.0.1 tgt_port=$target
-          if [[ $target == *:* ]]; then
-            tgt_addr=${target%%:*}; tgt_port=${target#*:}
-          fi
-          [ $first = 1 ] && first=0 || inb+=','
-          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
-        else
-          [ $first = 1 ] && first=0 || inb+=','
-          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
-        fi
-      done
-      out=$(cat <<EOFOUT
-    {
-      "type": "hysteria2", "tag": "tunnel", "server": "$XPEER", "server_port": $XPORT,
-      "password": "$XHYPASS",
-      "obfs": { "type": "salamander", "password": "$XOBFS" },
-      "tls": { "enabled": true, "server_name": "$XSNI", "alpn": [ "h3" ], "insecure": true }
-    }
-EOFOUT
-)
-      cat > "$xconf" <<EOF
-{
-  "log": { "level": "warn", "timestamp": true },
-  "inbounds": [
-$inb
-  ],
-  "outbounds": [
-$out
-  ]
-}
-EOF
-      ;;
-    reality)
-      local p first=1 inb="" out
-      for p in $XPORTS; do
-        if [[ $p == *=* ]]; then
-          local listen=${p%%=*} target=${p#*=}
-          local tgt_addr=127.0.0.1 tgt_port=$target
-          if [[ $target == *:* ]]; then
-            tgt_addr=${target%%:*}; tgt_port=${target#*:}
-          fi
-          [ $first = 1 ] && first=0 || inb+=','
-          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$listen\", \"listen\": \"::\", \"listen_port\": $listen, \"override_address\": \"$tgt_addr\", \"override_port\": $tgt_port }"
-        else
-          [ $first = 1 ] && first=0 || inb+=','
-          inb+="    { \"type\": \"direct\", \"tag\": \"fwd-$p\", \"listen\": \"::\", \"listen_port\": $p, \"override_address\": \"127.0.0.1\", \"override_port\": $p }"
-        fi
-      done
-      out=$(cat <<EOFOUT
-    {
-      "type": "vless", "tag": "tunnel", "server": "$XPEER", "server_port": $XPORT,
-      "uuid": "$XUUID",
-      "tcp_fast_open": true,
-      "tls": {
-        "enabled": true, "server_name": "$XSNI",
-        "utls": { "enabled": true, "fingerprint": "chrome" },
-        "reality": { "enabled": true, "public_key": "$XPUB", "short_id": "$XSID" }
-      },
-      "multiplex": { "enabled": true, "protocol": "smux", "max_connections": 4, "padding": true }
-    }
-EOFOUT
-)
-      cat > "$xconf" <<EOF
-{
-  "log": { "level": "warn", "timestamp": true },
-  "inbounds": [
-$inb
-  ],
-  "outbounds": [
-$out
-  ]
-}
-EOF
-      ;;
-  esac
-}
-
-_xremote_write_unit() {
-  local name=$1 xdir="$REMOTESDIR/$name"
-  . "$xdir/state.conf"
-  local xunit="/etc/systemd/system/sb-tunnel-x-$name.service"
-  local exec_cmd
-  
-  case $XMODE in
-    backpack)
-      exec_cmd="$BIN/backpack -c $xdir/backpack.toml"
-      ;;
-    sgo|reality|hy2)
-      exec_cmd="$BIN/sing-box run -c $xdir/config.json"
-      ;;
-  esac
-  
-  cat > "$xunit" <<EOF
-[Unit]
-Description=sb-tunnel extra: $name ($XMODE)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=$exec_cmd
-WorkingDirectory=$xdir
-Restart=always
-RestartSec=3
-LimitNOFILE=1048576
-
-[Install]
-WantedBy=multi-user.target
-EOF
-  
-  if [ "$XMODE" = sgo ]; then
-    local xsgounit="/etc/systemd/system/sb-tunnel-x-$name-sgo.service"
-    cat > "$xsgounit" <<EOF
-[Unit]
-Description=sb-tunnel extra $name SNI-Spoofing helper
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=root
-WorkingDirectory=$xdir
-ExecStart=$BIN/sni-spoofing -config $xdir/sgo.ini
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-    systemctl enable --now "sb-tunnel-x-$name-sgo" >/dev/null 2>&1
-  fi
 }
 
 # ---------- Entry point ----------
