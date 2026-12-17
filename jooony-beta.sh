@@ -2292,31 +2292,42 @@ test_spoof_readiness() {
 # ---------- DNS Tunnel Submenu ----------
 menu_dns_tunnel() {
   local ch
-  ttl "DNS Request Spoof ${D}(Tunnel via DNS queries)${N}"
-  
+  ttl "DNS Request Spoof (Tunnel via DNS queries)"
+
   printf "\n${B}=== DNS Tunnel Setup Guide ===${N}\n"
-  printf "${D}DNS tunnels disguise traffic as normal DNS queries. Requirements:\n"
-  printf "  1) A domain name you control (e.g., yourdomain.com)\n"
-  printf "  2) Access to its DNS zone (Cloudflare, Route53, etc.)\n"
-  printf "  3) UDP port 53 open on Foreign server\n\n"
-  printf "Setup steps:\n"
-  printf "  ${G}Step 1${N}: Add an ${Y}A record${N} for the nameserver:\n"
-  printf "          ns1.yourdomain.com  →  <FOREIGN_IP>\n\n"
-  printf "  ${G}Step 2${N}: Add an ${Y}NS record${N} to delegate the tunnel subdomain:\n"
-  printf "          t.yourdomain.com    →  ns1.yourdomain.com\n\n"
-  printf "  ${G}Step 3${N}: Open UDP port ${Y}53${N} on Foreign firewall:\n"
-  printf "          ufw allow 53/udp   OR   iptables -I INPUT -p udp --dport 53 -j ACCEPT\n\n"
-  printf "  ${G}Step 4${N}: Test delegation (from Iran or any client):\n"
-  printf "          dig test.t.yourdomain.com @8.8.8.8\n"
-  printf "          (Should reach your Foreign server, not timeout)\n"
+  printf "${D}A DNS tunnel hides your traffic inside normal DNS lookups.\n"
+  printf "You need a domain you control (this guide uses example.com) and the\n"
+  printf "Foreign server IP (this guide uses 1.2.3.4).\n\n"
+
+  printf "  ${G}Step 1${N}: In your DNS manager (e.g. Cloudflare), add Record 1:\n"
+  printf "            Type  A          Name  ns1\n"
+  printf "            Full name  ns1.example.com\n"
+  printf "            Value  1.2.3.4\n"
+  printf "            Proxy status  OFF  (gray cloud = DNS only)\n\n"
+  printf "  ${G}Step 2${N}: Add Record 2 to delegate the tunnel subdomain:\n"
+  printf "            Type  NS          Name  t\n"
+  printf "            Full name  t.example.com\n"
+  printf "            Value  ns1.example.com\n\n"
+  printf "${D}  Why both records: the A record points ns1.example.com to your\n"
+  printf "  Foreign IP. The NS record tells the world that all DNS lookups\n"
+  printf "  for *.t.example.com must go to that nameserver (your server).\n\n"
+
+  printf "  ${G}Step 3${N}: On the Foreign server, open UDP port 53:\n"
+  printf "            ufw allow 53/udp\n"
+  printf "            OR\n"
+  printf "            iptables -I INPUT -p udp --dport 53 -j ACCEPT\n\n"
+
+  printf "  ${G}Step 4${N}: Wait 2-5 minutes for DNS propagation, then test:\n"
+  printf "            dig test.t.example.com @8.8.8.8\n"
+  printf "            (You should get your Foreign IP, not a timeout)\n"
   printf "${D}--------------------------------------------------${N}\n\n"
-  
+
   printf "  ${G}1${N}) Test DNS Resolvers & Domain Readiness ${D}(no config changes)${N}\n"
   printf "  ${G}2${N}) Slipstream ${D}(QUIC over DNS - Faster for web/apps)${N}\n"
   printf "  ${G}3${N}) DNSTT ${D}(KCP + Noise - Classic blackout fallback)${N}\n"
   printf "  ${G}4${N}) NoizDNS ${D}(DNSTT + Extra DPI stealth - Heavy filtering)${N}\n"
   printf "  ${G}0${N}) Back\n"
-  
+
   ask ch "Choice" "2"
   case $ch in
     1) test_dns_readiness ;;

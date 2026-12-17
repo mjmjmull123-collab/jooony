@@ -50,6 +50,39 @@ Run on the **Iran (Entry)** server first, copy the generated `SB3R:...` code, th
   - `PCK` *(Heavy filtering only — High CPU/RAM)*
   - `ICMP / xDi` *(Emergency only when TCP/UDP are blocked — High CPU/RAM)*
 
+### 3. DNS Request Spoof (Setup Guide / راهنمای راه‌اندازی)
+
+A DNS tunnel hides traffic inside normal DNS lookups — useful when TCP/UDP are filtered but DNS is not.
+The terminal guide is 100% English (to keep SSH/RTL safe). This section mirrors those 4 steps in Persian.
+
+**مثال:** دامنه‌ی `example.com` و آی‌پی سرور خارجی `1.2.3.4`
+
+**گام ۱ — رکورد A (فقط DNS، بدون پروکسی Cloudflare):**
+
+| نوع | Name | مقدار | پروکسی |
+|------|------|-------|--------|
+| A | `ns1` (یعنی `ns1.example.com`) | `1.2.3.4` | خاموش — ابر خاکستری / DNS Only |
+
+**گام ۲ — رکورد NS (واگذاری ساب‌دامنه‌ی تونل):**
+
+| نوع | Name | مقدار |
+|------|------|-------|
+| NS | `t` (یعنی `t.example.com`) | `ns1.example.com` |
+
+> **چرا هر دو رکورد لازم است؟** رکورد A نشانی `ns1.example.com` را به آی‌پی سرور شما می‌رساند؛ رکورد NS به اینترنت می‌گوید که تمام کوئری‌های DNS برای `*.t.example.com` فقط به همان نام‌سرور (سرور شما) ارسال شوند.
+
+**گام ۳ — باز کردن پورت UDP 53 روی سرور خارجی:**
+
+    ufw allow 53/udp
+    # یا
+    iptables -I INPUT -p udp --dport 53 -j ACCEPT
+
+**گام ۴ — تست (بعد از ۲ تا ۵ دقیقه پراپگیشن DNS):**
+
+    dig test.t.example.com @8.8.8.8
+
+اگر خروجی، آی‌پی سرور خارجی شما باشد (`1.2.3.4`)، راه‌اندازی کامل است.
+
 ## Management
 - **Status/Test:** Check active services, listening ports, and live connection logs.
 - **Edit / Switch:** Change ports, SNI, Auto-Heal, or fast-swap the direct mode without a reinstall.
