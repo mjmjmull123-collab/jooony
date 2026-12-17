@@ -525,11 +525,15 @@ write_cert() {
   chmod 0600 "$KEY" "$CERT"
 }
 
+# install_wrapper [target] — point the jooony / sb-tunnel wrappers at $DIR/<target>.
+# Default: this build's own file. Stable and beta builds pass the correct target
+# so a Stable<->Beta switch always rewires the wrapper to the file just installed.
 install_wrapper() {
-  printf '#!/usr/bin/env bash\nexec bash %s/jooony-beta.sh "$@"\n' "$DIR" > "$WRAP"
+  local tgt="${1:-jooony-beta.sh}"
+  printf '#!/usr/bin/env bash\nexec bash %s/%s "$@"\n' "$DIR" "$tgt" > "$WRAP"
   chmod 0755 "$WRAP"
   # Keep sb-tunnel as an alias for old users; point it at the same script.
-  printf '#!/usr/bin/env bash\nexec bash %s/jooony-beta.sh "$@"\n' "$DIR" > /usr/local/bin/sb-tunnel
+  printf '#!/usr/bin/env bash\nexec bash %s/%s "$@"\n' "$DIR" "$tgt" > /usr/local/bin/sb-tunnel
   chmod 0755 /usr/local/bin/sb-tunnel
 }
 
@@ -1934,7 +1938,7 @@ _update_stable() {
   [ "$ok_dl" = 1 ] || die "Stable download failed from all URLs."
   bash -n "$tmp" || die "Stable version syntax is invalid; no change made."
   mv -f "$tmp" "$DIR/jooony.sh"; chmod 0755 "$DIR/jooony.sh"
-  install_wrapper
+  install_wrapper jooony.sh
   ok "Switched to stable. Config/keys/services untouched."
   sleep 1; exec bash "$DIR/jooony.sh"
 }
@@ -1952,7 +1956,7 @@ _update_beta() {
   [ "$ok_dl" = 1 ] || die "Beta download failed from all URLs."
   bash -n "$tmp" || die "New beta version syntax is invalid; no change made."
   mv -f "$tmp" "$DIR/jooony-beta.sh"; chmod 0755 "$DIR/jooony-beta.sh"
-  install_wrapper
+  install_wrapper jooony-beta.sh
   ok "Updated: $(grep -m1 'jooony v' "$DIR/jooony-beta.sh" | cut -c3-40)"
   ok "Config/keys/services untouched."
   sleep 1; exec bash "$DIR/jooony-beta.sh"
