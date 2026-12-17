@@ -2452,7 +2452,15 @@ _install_dns_foreign() {
   # Generate keypair
   case ${DNS_TYPE:-dnstt} in
     slipstream)
-      DNS_PUBKEY=$("$BIN/slipstream-server" -gen-key 2>/dev/null | grep "Public key:" | awk '{print $3}')
+      # Generate slipstream DNS keypair
+local sl_out
+sl_out=$("$BIN/slipstream-server" -gen-key 2>/dev/null) || true
+# Try to extract Public key
+DNS_PUBKEY=$(echo "$sl_out" | grep -o "Public key: [^ ]*" | head -1 | sed 's/Public key: //') || true
+[ -z "$DNS_PUBKEY" ] && DNS_PUBKEY=$(echo "$sl_out" | head -1 | awk '{print $1}') || true
+# Save private key if available
+echo "$sl_out" | grep -o "Private key: [^ ]*" | head -1 | sed 's/Private key: //' > "$DIR/dns-privkey.txt" 2>/dev/null || true
+[ -n "$DNS_PUBKEY" ] || die "Failed to generate DNS keypair."
       ;;
     *)
       local kp
@@ -2789,8 +2797,8 @@ EOF
 # ---------- Entry point ----------
 need_root
 install -d -m 0700 "$DIR"
-install_wrapper
 ensure_full_script "$0"
+install_wrapper
 case ${1:-} in
   --auto-sni) auto_sni ;;
   --status)   show_status ;;
