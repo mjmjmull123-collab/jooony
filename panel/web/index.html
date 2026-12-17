@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Jooony Panel</title>
+<style>
+:root{
+  --bg:#07070c;
+  --bg2:#0c0c14;
+  --glass:rgba(255,255,255,.035);
+  --glass2:rgba(255,255,255,.055);
+  --stroke:rgba(255,255,255,.08);
+  --stroke2:rgba(255,255,255,.14);
+  --fg:#ececf1;
+  --muted:#8a8a9e;
+  --accent:#2dd4bf;
+  --accent2:#38bdf8;
+  --violet:#a78bfa;
+  --ok:#34d399;
+  --warn:#fbbf24;
+  --bad:#f87171;
+  --radius:16px;
+  --font:"Vazirmatn","Segoe UI",Tahoma,system-ui,-apple-system,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(45,212,191,.12), transparent 60%),
+    radial-gradient(700px 450px at 0% 110%, rgba(167,139,250,.10), transparent 60%),
+    var(--bg);
+  color:var(--fg);
+  font-family:var(--font);
+  font-size:15px;
+  line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-serif}
+.hidden{display:none!important}
+
+/* ---------- Login ---------- */
+.login-wrap{
+  min-height:100vh;min-height:100dvh;
+  display:flex;align-items:center;justify-content:center;
+  padding:24px;
+}
+.login-card{
+  width:100%;max-width:380px;
+  background:var(--glass);
+  border:1px solid var(--stroke);
+  border-radius:24px;
+  padding:36px 32px;
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  box-shadow:0 24px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+}
+.brand{
+  display:flex;align-items:center;gap:12px;font-weight:700;font-size:17px;letter-spacing:-.01em;
+}
+.brand .mark{
+  width:34px;height:34px;border-radius:10px;flex:0 0 auto;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:flex;align-items:center;justify-content:center;
+  color:#04121a;font-weight:800;font-size:16px;
+  box-shadow:0 4px 18px rgba(45,212,191,.35);
+}
+.login-card h1{font-size:22px;font-weight:700;margin:22px 0 6px;letter-spacing:-.02em}
+.login-card p.sub{color:var(--muted);font-size:13.5px;margin-bottom:24px}
+.field label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:7px}
+.field input{
+  width:100%;height:46px;border-radius:12px;
+  border:1px solid var(--stroke2);
+  background:rgba(255,255,255,.04);
+  color:var(--fg);font-family:inherit;font-size:14.5px;
+  padding:0 14px;outline:none;transition:border-color .15s, box-shadow .15s;
+  direction:ltr;text-align:left;
+}
+.field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(45,212,191,.15)}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:46px;padding:0 20px;border-radius:12px;border:none;
+  font-family:inherit;font-size:14.5px;font-weight:600;cursor:pointer;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  color:#04121a;transition:filter .15s, transform .1s;
+  width:100%;margin-top:18px;
+}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{transform:scale(.99)}
+.btn-ghost{
+  background:var(--glass2);color:var(--fg);border:1px solid var(--stroke2);
+  width:auto;height:38px;padding:0 14px;font-size:13px;font-weight:500;margin-top:0;
+}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
+.err{
+  margin-top:14px;padding:10px 14px;border-radius:10px;
+  background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);
+  color:#fca5a5;font-size:13px;display:none;
+}
+.err.show{display:block}
+
+/* ---------- App shell ---------- */
+.topbar{
+  position:sticky;top:0;z-index:50;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 22px;
+  background:rgba(7,7,12,.72);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-bottom:1px solid var(--stroke);
+}
+.topbar .right{display:flex;align-items:center;gap:8px}
+.main{max-width:1180px;margin:0 auto;padding:22px 18px 64px}
+
+.tabs{
+  display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;
+  background:var(--glass);border:1px solid var(--stroke);
+  border-radius:14px;padding:5px;margin-bottom:22px;
+  scrollbar-width:none;
+}
+.tabs::-webkit-scrollbar{display:none}
+.tab{
+  flex:1 0 auto;white-space:nowrap;
+  padding:9px 18px;border-radius:10px;border:none;background:transparent;
+  color:var(--muted);font-family:inherit;font-size:13.5px;font-weight:500;
+  cursor:pointer;transition:all .15s;
+}
+.tab:hover{color:var(--fg)}
+.tab.active{
+  background:var(--glass2);color:var(--fg);
+  box-shadow:inset 0 0 0 1px var(--stroke2), 0 2px 10px rgba(0,0,0,.3);
+}
+
+.panel{display:none;animation:fade .22s ease}
+.panel.active{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* ---------- Cards / grid ---------- */
+.grid{display:grid;gap:14px}
+.g4{grid-template-columns:repeat(4,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g2{grid-template-columns:repeat(2,1fr)}
+.card{
+  background:var(--glass);
+  border:1px solid var(--stroke);
+  border-radius:var(--radius);
+  padding:20px;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+}
+.card .label{font-size:12px;color:var(--muted);letter-spacing:.02em;margin-bottom:4px}
+.card .big{font-size:22px;font-weight:700;letter-spacing:-.02em;word-break:break-all}
+.card .big.mono{font-size:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.card-title{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:14px;text-transform:uppercase;letter-spacing:.06em}
+
+/* ---------- Gauges ---------- */
+.gauge-card{display:flex;align-items:center;gap:16px}
+.ring{position:relative;width:92px;height:92px;flex:0 0 auto}
+.ring svg{width:92px;height:92px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:8;stroke-linecap:round}
+.ring .bg{stroke:rgba(255,255,255,.08)}
+.ring .fg{stroke:var(--accent);transition:stroke-dashoffset .6s cubic-bezier(.4,0,.2,1)}
+.ring .pct{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:700;
+}
+.gauge-info .v{font-size:19px;font-weight:700;letter-spacing:-.02em}
+.gauge-info .s{font-size:12px;color:var(--muted)}
+
+/* ---------- Units ---------- */
+.unit{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 14px;border-radius:12px;
+  background:var(--glass);border:1px solid var(--stroke);
+}
+.unit + .unit{margin-top:8px}
+.unit .name{font-size:13.5px;font-weight:600}
+.unit .desc{font-size:12px;color:var(--muted)}
+.badge{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;
+  border:1px solid transparent;white-space:nowrap;
+}
+.badge .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+.badge.ok{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
+.badge.bad{color:var(--bad);background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
+.badge.warn{color:var(--warn);background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.25)}
+.empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 0}
+
+/* ---------- Placeholders ---------- */
+.placeholder-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.ph-card{
+  background:var(--glass);border:1px dashed var(--stroke2);
+  border-radius:14px;padding:16px;
+}
+.ph-card h4{font-size:14px;font-weight:600;margin-bottom:4px}
+.ph-card p{font-size:12px;color:var(--muted)}
+.ph-card .soon{
+  display:inline-block;margin-top:10px;font-size:11px;font-weight:600;
+  color:var(--violet);background:rgba(167,139,250,.1);
+  border:1px solid rgba(167,139,250,.25);
+  padding:3px 9px;border-radius:999px;
+}
+.ph-wide{
+  background:var(--glass);border:1px dashed var(--stroke2);
+  border-radius:14px;padding:28px 20px;text-align:center;
+  color:var(--muted);font-size:13.5px;
+}
+
+/* ---------- Summary table ---------- */
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 18px}
+.kv .row{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;
+  background:rgba(255,255,255,.025);border-radius:9px;font-size:12.5px}
+.kv .k{color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.kv .v{font-weight:600;word-break:break-all;text-align:end;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+
+/* ---------- Responsive ---------- */
+@media (max-width:900px){
+  .g4{grid-template-columns:repeat(2,1fr)}
+  .g3{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:560px){
+  .topbar{padding:12px 14px}
+  .main{padding:16px 12px 52px}
+  .g4,.g3,.g2{grid-template-columns:1fr}
+  .card{padding:16px}
+  .tab{padding:8px 13px;font-size:12.5px}
+  .brand span.t{display:none}
+  .gauge-card{justify-content:center}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ===== LOGIN ===== -->
+<div id="loginView" class="login-wrap hidden">
+  <form id="loginForm" class="login-card" autocomplete="off">
+    <div class="brand"><div class="mark">J</div><span>Jooony Panel</span></div>
+    <h1 data-i18n="loginTitle">ورود به پنل</h1>
+    <p class="sub" data-i18n="loginSub">مدیریت تانل‌ها و وضعیت سرور</p>
+    <div class="field">
+      <label for="pw" data-i18n="password">رمز عبور</label>
+      <input id="pw" type="password" name="password" required autofocus dir="ltr">
+    </div>
+    <button type="submit" class="btn" data-i18n="loginBtn">ورود</button>
+    <div id="loginErr" class="err" data-i18n="wrongPass">رمز عبور اشتباه است</div>
+    <div style="margin-top:20px;text-align:center">
+      <button type="button" class="btn btn-ghost" id="loginLangBtn" onclick="toggleLang()">EN</button>
+    </div>
+  </form>
+</div>
+
+<!-- ===== APP ===== -->
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div class="brand">
+      <div class="mark">J</div>
+      <span class="t">Jooony Panel</span>
+    </div>
+    <div class="right">
+      <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
+      <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="overview" data-i18n="tabOverview">داشبورد</button>
+      <button class="tab" data-tab="tunnels" data-i18n="tabTunnels">تانل‌ها</button>
+      <button class="tab" data-tab="nodes" data-i18n="tabNodes">تست هوشمند و نودها</button>
+      <button class="tab" data-tab="logs" data-i18n="tabLogs">لاگ و بکاپ</button>
+    </nav>
+
+    <!-- Overview -->
+    <section class="panel active" id="panel-overview">
+      <div class="grid g4" style="margin-bottom:14px">
+        <div class="card">
+          <div class="label" data-i18n="hostname">هاست</div>
+          <div class="big mono" id="statHost">—</div>
+        </div>
+        <div class="card">
+          <div class="label" data-i18n="uptime">آپ‌تایم</div>
+          <div class="big" id="statUptime">—</div>
+        </div>
+        <div class="card">
+          <div class="label" data-i18n="cpuLoad">بار CPU</div>
+          <div class="big" id="statCpu">—</div>
+        </div>
+        <div class="card">
+          <div class="label" data-i18n="activeTunnels">تانل‌های فعال</div>
+          <div class="big" id="statUnits">—</div>
+        </div>
+      </div>
+
+      <div class="grid g3" style="margin-bottom:14px">
+        <div class="card gauge-card">
+          <div class="ring">
+            <svg viewBox="0 0 92 92">
+              <circle class="bg" cx="46" cy="46" r="38"></circle>
+              <circle class="fg" id="ringCpu" cx="46" cy="46" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" style="stroke:var(--accent2)"></circle>
+            </svg>
+            <div class="pct" id="pctCpu">—</div>
+          </div>
+          <div class="gauge-info">
+            <div class="v" data-i18n="cpu">CPU</div>
+            <div class="s" id="cpuSub">—</div>
+          </div>
+        </div>
+        <div class="card gauge-card">
+          <div class="ring">
+            <svg viewBox="0 0 92 92">
+              <circle class="bg" cx="46" cy="46" r="38"></circle>
+              <circle class="fg" id="ringRam" cx="46" cy="46" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" style="stroke:var(--accent)"></circle>
+            </svg>
+            <div class="pct" id="pctRam">—</div>
+          </div>
+          <div class="gauge-info">
+            <div class="v" data-i18n="ram">RAM</div>
+            <div class="s" id="ramSub">—</div>
+          </div>
+        </div>
+        <div class="card gauge-card">
+          <div class="ring">
+            <svg viewBox="0 0 92 92">
+              <circle class="bg" cx="46" cy="46" r="38"></circle>
+              <circle class="fg" id="ringDisk" cx="46" cy="46" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" style="stroke:var(--violet)"></circle>
+            </svg>
+            <div class="pct" id="pctDisk">—</div>
+          </div>
+          <div class="gauge-info">
+            <div class="v" data-i18n="disk">دیسک</div>
+            <div class="s" id="diskSub">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid g2">
+        <div class="card">
+          <div class="card-title" data-i18n="services">وضعیت سرویس‌ها</div>
+          <div id="unitList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        </div>
+        <div class="card">
+          <div class="card-title" data-i18n="stateSummary">خلاصه state.conf</div>
+          <div id="stateSummary"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tunnels -->
+    <section class="panel" id="panel-tunnels">
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-title" data-i18n="tabTunnels">تانل‌ها</div>
+        <p style="color:var(--muted);font-size:13px" data-i18n="tunnelsIntro">مدیریت تانل‌ها در مرحله بعدی اضافه می‌شود.</p>
+      </div>
+      <div class="placeholder-grid">
+        <div class="ph-card"><h4>Reality</h4><p data-i18n="phReality">تانل VLESS Reality</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
+        <div class="ph-card"><h4>Hysteria2</h4><p data-i18n="phHy2">تانل UDP پرسرعت</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
+        <div class="ph-card"><h4>SNI-Spoofing-Go</h4><p data-i18n="phSpoof">تانل ضد DPI</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
+        <div class="ph-card"><h4>BackPack</h4><p data-i18n="phBackpack">تانل Reverse</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
+        <div class="ph-card"><h4>SMTP</h4><p data-i18n="phSmtp">تانل SMTP Spoof</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
+        <div class="ph-card"><h4>DNS</h4><p data-i18n="phDns">تانل Slipstream / DNSTT</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
+      </div>
+    </section>
+
+    <!-- Smart Bench & Nodes -->
+    <section class="panel" id="panel-nodes">
+      <div class="grid g2" style="margin-bottom:14px">
+        <div class="card">
+          <div class="card-title" data-i18n="benchTitle">تست هوشمند</div>
+          <p style="color:var(--muted);font-size:13px" data-i18n="benchIntro">بنچمارک یک‌کلیکی تانل‌ها در مرحله ۳ اضافه می‌شود.</p>
+          <span class="soon" style="margin-top:12px;display:inline-block" data-i18n="soon">به‌زودی</span>
+        </div>
+        <div class="card">
+          <div class="card-title" data-i18n="nodesTitle">نودها</div>
+          <p style="color:var(--muted);font-size:13px" data-i18n="nodesIntro">مدیریت ایران مستر و نود خارجی در مرحله ۳ اضافه می‌شود.</p>
+          <span class="soon" style="margin-top:12px;display:inline-block" data-i18n="soon">به‌زودی</span>
+        </div>
+      </div>
+      <div class="grid g2">
+        <div class="ph-wide">
+          <div class="card-title" style="margin-bottom:8px" data-i18n="iranMaster">ایران مستر</div>
+          <div data-i18n="iranMasterPh">پنل مدیریت سرور ایران — مرحله ۳</div>
+        </div>
+        <div class="ph-wide">
+          <div class="card-title" style="margin-bottom:8px" data-i18n="foreignNode">نود خارجی</div>
+          <div data-i18n="foreignNodePh">پنل مدیریت سرور خارجی — مرحله ۳</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Logs & Backup -->
+    <section class="panel" id="panel-logs">
+      <div class="ph-wide" style="min-height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px">
+        <div class="card-title" data-i18n="tabLogs">لاگ و بکاپ</div>
+        <div data-i18n="logsPh">مشاهده لاگ‌ها، بکاپ و بازیابی — به‌زودی</div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+var I18N = {
+  fa: {
+    loginTitle:"ورود به پنل", loginSub:"مدیریت تانل‌ها و وضعیت سرور", password:"رمز عبور",
+    loginBtn:"ورود", wrongPass:"رمز عبور اشتباه است", logout:"خروج",
+    tabOverview:"داشبورد", tabTunnels:"تانل‌ها", tabNodes:"تست هوشمند و نودها", tabLogs:"لاگ و بکاپ",
+    hostname:"هاست", uptime:"آپ‌تایم", cpuLoad:"بار CPU", activeTunnels:"تانل‌های فعال",
+    cpu:"CPU", ram:"RAM", disk:"دیسک", services:"وضعیت سرویس‌ها",
+    stateSummary:"خلاصه state.conf", loading:"در حال بارگذاری…",
+    tunnelsIntro:"مدیریت تانل‌ها در مرحله بعدی اضافه می‌شود.",
+    phReality:"تانل VLESS Reality", phHy2:"تانل UDP پرسرعت", phSpoof:"تانل ضد DPI",
+    phBackpack:"تانل Reverse", phSmtp:"تانل SMTP Spoof", phDns:"تانل Slipstream / DNSTT",
+    soon:"به‌زودی", benchTitle:"تست هوشمند",
+    benchIntro:"بنچمارک یک‌کلیکی تانل‌ها در مرحله ۳ اضافه می‌شود.",
+    nodesTitle:"نودها", nodesIntro:"مدیریت ایران مستر و نود خارجی در مرحله ۳ اضافه می‌شود.",
+    iranMaster:"ایران مستر", iranMasterPh:"پنل مدیریت سرور ایران — مرحله ۳",
+    foreignNode:"نود خارجی", foreignNodePh:"پنل مدیریت سرور خارجی — مرحله ۳",
+    logsPh:"مشاهده لاگ‌ها، بکاپ و بازیابی — به‌زودی",
+    active:"فعال", inactive:"غیرفعال", noUnits:"واحد sb-tunnel یافت نشد",
+    noSummary:"state.conf موجود نیست", used:"استفاده‌شده", total:"کل", load:"بار"
+  },
+  en: {
+    loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
+    loginBtn:"Sign in", wrongPass:"Wrong password", logout:"Logout",
+    tabOverview:"Overview", tabTunnels:"Tunnels", tabNodes:"Smart Bench & Nodes", tabLogs:"Logs & Backup",
+    hostname:"Host", uptime:"Uptime", cpuLoad:"CPU Load", activeTunnels:"Active Tunnels",
+    cpu:"CPU", ram:"RAM", disk:"Disk", services:"Service Status",
+    stateSummary:"state.conf Summary", loading:"Loading…",
+    tunnelsIntro:"Tunnel management arrives in the next step.",
+    phReality:"VLESS Reality tunnel", phHy2:"High-speed UDP tunnel", phSpoof:"Anti-DPI tunnel",
+    phBackpack:"Reverse tunnel", phSmtp:"SMTP Spoof tunnel", phDns:"Slipstream / DNSTT tunnel",
+    soon:"Coming soon", benchTitle:"Smart Bench",
+    benchIntro:"One-click tunnel benchmark arrives in Step 3.",
+    nodesTitle:"Nodes", nodesIntro:"Iran Master and Foreign Node control arrives in Step 3.",
+    iranMaster:"Iran Master", iranMasterPh:"Iran server control panel — Step 3",
+    foreignNode:"Foreign Node", foreignNodePh:"Foreign server control panel — Step 3",
+    logsPh:"Logs, backup and restore — coming soon",
+    active:"active", inactive:"inactive", noUnits:"No sb-tunnel units found",
+    noSummary:"state.conf not found", used:"used", total:"total", load:"load"
+  }
+};
+var lang = localStorage.getItem("jp_lang") || "fa";
+if(lang !== "fa" && lang !== "en") lang = "fa";
+
+function applyLang(){
+  var d = I18N[lang];
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(function(el){
+    var k = el.getAttribute("data-i18n");
+    if(d[k] !== undefined) el.textContent = d[k];
+  });
+  document.querySelectorAll("#langBtn,#loginLangBtn").forEach(function(b){
+    b.textContent = lang === "fa" ? "EN" : "فا";
+  });
+  if(lastData) render(lastData);
+}
+function toggleLang(){
+  lang = lang === "fa" ? "en" : "fa";
+  localStorage.setItem("jp_lang", lang);
+  applyLang();
+}
+
+/* ---- auth flow ---- */
+var loginView = document.getElementById("loginView");
+var appView = document.getElementById("appView");
+
+async function checkAuth(){
+  try{
+    var r = await fetch("/api/status", {credentials:"same-origin"});
+    if(r.ok){
+      var data = await r.json();
+      showApp();
+      render(data);
+      return;
+    }
+  }catch(e){}
+  showLogin();
+}
+function showLogin(){
+  loginView.classList.remove("hidden");
+  appView.classList.add("hidden");
+  var pw = document.getElementById("pw");
+  if(pw) pw.focus();
+}
+function showApp(){
+  loginView.classList.add("hidden");
+  appView.classList.remove("hidden");
+}
+async function logout(){
+  try{ await fetch("/logout", {method:"POST", credentials:"same-origin"}); }catch(e){}
+  showLogin();
+}
+document.getElementById("loginForm").addEventListener("submit", async function(ev){
+  ev.preventDefault();
+  var pw = document.getElementById("pw").value;
+  var err = document.getElementById("loginErr");
+  err.classList.remove("show");
+  try{
+    var r = await fetch("/login", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      credentials:"same-origin",
+      body: JSON.stringify({password: pw})
+    });
+    if(r.ok){
+      document.getElementById("pw").value = "";
+      await checkAuth();
+    }else{
+      err.classList.add("show");
+    }
+  }catch(e){
+    err.classList.add("show");
+  }
+});
+
+/* ---- tabs ---- */
+document.querySelectorAll(".tab").forEach(function(t){
+  t.addEventListener("click", function(){
+    document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
+    document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
+    t.classList.add("active");
+    var p = document.getElementById("panel-" + t.getAttribute("data-tab"));
+    if(p) p.classList.add("active");
+  });
+});
+
+/* ---- render ---- */
+var lastData = null;
+var CIRC = 238.76;
+
+function setRing(id, pctId, pct){
+  pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  var ring = document.getElementById(id);
+  var full = ring.getAttribute("stroke-dasharray");
+  ring.setAttribute("stroke-dashoffset", full * (1 - pct/100));
+  document.getElementById(pctId).textContent = pct + "%";
+}
+
+function badgeClass(active, sub){
+  if(active === "active" && sub === "running") return "ok";
+  if(active === "failed" || active === "inactive") return "bad";
+  return "warn";
+}
+
+function render(data){
+  lastData = data;
+  var d = I18N[lang];
+  var st = (data && data.stats) || {};
+  var pr = (data && data.pr) || {};
+
+  document.getElementById("statHost").textContent = st.hostname || "—";
+  document.getElementById("statUptime").textContent = st.uptime || "—";
+  document.getElementById("statCpu").textContent = (st.cpu_load || 0).toFixed ? Number(st.cpu_load || 0).toFixed(2) : (st.cpu_load || "—");
+  var units = (data && data.tunnel && data.tunnel.units) || [];
+  var activeCount = units.filter(function(u){ return u.active === "active"; }).length;
+  document.getElementById("statUnits").textContent = activeCount + " / " + units.length;
+
+  /* CPU ring: load relative to cpu count (sys.cpu_count approximated by load*10 cap) */
+  var cpuPct = Math.min(100, Number(st.cpu_load || 0) * 10);
+  setRing("ringCpu", "pctCpu", cpuPct);
+  document.getElementById("cpuSub").textContent = Number(st.cpu_load || 0).toFixed(2);
+
+  setRing("ringRam", "pctRam", st.ram_used_pct || 0);
+  document.getElementById("ramSub").textContent = (st.ram_used_mb || 0) + " / " + (st.ram_total_mb || 0) + " MB";
+
+  setRing("ringDisk", "pctDisk", st.disk_used_pct || 0);
+  document.getElementById("diskSub").textContent = (st.disk_total_gb || 0) + " GB";
+
+  /* unit list */
+  var ul = document.getElementById("unitList");
+  if(!units.length){
+    ul.innerHTML = '<div class="empty">' + d.noUnits + '</div>';
+  }else{
+    ul.innerHTML = units.map(function(u){
+      var cls = badgeClass(u.active, u.sub);
+      var lbl = u.active === "active" ? d.active : (u.active === "inactive" ? d.inactive : (u.active || "?"));
+      return '<div class="unit"><div><div class="name">' + esc(u.name) + '</div>' +
+             '<div class="desc">' + esc(u.description || u.sub) + '</div></div>' +
+             '<span class="badge ' + cls + '"><span class="dot"></span>' + esc(lbl) + ' · ' + esc(u.sub) + '</span></div>';
+    }).join("");
+  }
+
+  /* state.conf summary */
+  var sm = data && data.summary ? data.summary : {};
+  var keys = Object.keys(sm);
+  var ss = document.getElementById("stateSummary");
+  if(!keys.length){
+    ss.innerHTML = '<div class="empty">' + d.noSummary + '</div>';
+  }else{
+    ss.innerHTML = '<div class="kv">' + keys.map(function(k){
+      return '<div class="row"><span class="k">' + esc(k) + '</span><span class="v">' + esc(String(sm[k])) + '</span></div>';
+    }).join("") + '</div>';
+  }
+}
+function esc(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+
+/* ---- boot ---- */
+applyLang();
+checkAuth();
+setInterval(function(){
+  if(appView.classList.contains("hidden")) return;
+  fetch("/api/status", {credentials:"same-origin"})
+    .then(function(r){ if(r.status === 401){ showLogin(); throw new Error("unauth"); } return r.json(); })
+    .then(function(data){ render(data); })
+    .catch(function(){});
+}, 5000);
+</script>
+</body>
+</html>
