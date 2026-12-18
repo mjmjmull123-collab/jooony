@@ -269,7 +269,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .setup-type.active,.setup-side.active{border-color:var(--accent);color:#04121a;background:linear-gradient(135deg,var(--accent),var(--accent2))}
 .proto-field{margin-bottom:10px}
 .proto-field label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
-.proto-field input,.proto-field textarea{
+.proto-field input,.proto-field textarea,.proto-field select{
   width:100%;border-radius:9px;border:1px solid var(--stroke2);
   background:rgba(255,255,255,.04);color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
   font-size:12.5px;padding:9px 11px;outline:none;direction:ltr;text-align:left;
@@ -444,9 +444,9 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <div class="card" style="margin-bottom:14px">
         <div class="card-title" data-i18n="tunCurrent">تانل فعلی</div>
         <div class="grid g3" style="margin-bottom:12px">
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunPort">پورت</div><div class="card .big mono ltr-num" style="font-size:20px" id="tunPortEl">—</div></div>
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px">MODE</div><div class="card .big ltr-num" style="font-size:20px" id="tunModeEl">—</div></div>
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunSni">SNI</div><div class="card .big mono ltr-num" style="font-size:20px" id="tunSniEl">—</div></div>
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunPort">پورت</div><div class="big mono ltr-num" style="font-size:20px" id="tunPortEl">—</div></div>
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px">MODE</div><div class="big ltr-num" style="font-size:20px" id="tunModeEl">—</div></div>
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunSni">SNI</div><div class="big mono ltr-num" style="font-size:20px" id="tunSniEl">—</div></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div style="flex:1;min-width:180px">
@@ -597,7 +597,19 @@ var I18N = {
     setupFieldPort:"پورت گوش (listen)", setupFieldSni:"SNI", setupFieldSniList:"لیست SNI (با کاما)",
     setupFieldCode:"کد اتصال (SB2:...) را بچسبانید", setupFieldPorts:"پورت‌های فورواردشده (مثلاً 7788 80 443)",
     setupFieldPeer:"IP سرور مقابل",
-    setupSide1Note:"این سمت کد واقعی SB2:... را تولید می‌کند — کپی کن و به سمت دوم بفرست.",
+    setupFieldPublicIP:"IP عمومی این سرور ایران",
+    setupFieldToken:"توکن (خالی = ساخت خودکار)",
+    setupFieldTransport:"ترنسپورت", setupFieldBpUdp:"فوروارد UDP هم فعال باشد (پورت +1)",
+    setupFieldSMTPPort:"پورت SMTP (587 پیشنهادی؛ 25 معمولاً بسته است)",
+    setupFieldDNSType:"نوع DNS", setupFieldDNSDomain:"دامنه تانل (مثل t.example.com)",
+    setupFieldSGOPort:"پورت محلی هلپر روی 127.0.0.1", setupFieldFakeSNI:"Fake-SNI فعال",
+    setupFieldFragment:"fragment", fragTrue:"روشن (پیش‌فرض)", fragFalse:"خاموش",
+    optTcpmux:"TCP Mux (پیشنهادی)", optStealth:"TCP + Stealth", optWss:"WSS (وب‌سوکت + TLS)",
+    optSlipstream:"Slipstream (سریع‌ترین)", optDnstt:"DNSTT (کلاسیک)", optNoizdns:"NoizDNS (ضد DPI سنگین)",
+    side1SpoofNote:"سمت خارجی برای این موتور یک سرور Reality است؛ همین‌جا کد SB2 ساخته می‌شود.",
+    side1BackpackNote:"سمت ایران لیسنر است و توکن/کد SB3R تولید می‌کند.",
+    side1DnsNote:"رکورد A و NS و باز بودن UDP 53 روی خارجی لازم است.",
+    tokenAuto:"خالی بگذار تا خودکار ساخته شود",
     setupSide2Note:"این سمت کد SB2:... را پیست می‌کند و پورت‌های فوروارد را وارد می‌کند.",
     setupCliNotWired:"برای این موتور فعلاً از CLI استیبل استفاده کن — مرحله بعدی به پنل وصل می‌شه",
     setupDone:"تانل ایجاد شد ✓",
@@ -642,7 +654,19 @@ var I18N = {
     setupFieldPort:"Listen port", setupFieldSni:"SNI", setupFieldSniList:"SNI list (comma-separated)",
     setupFieldCode:"Paste connect code (SB2:...)", setupFieldPorts:"Forwarded ports (e.g. 7788 80 443)",
     setupFieldPeer:"Peer server IP",
-    setupSide1Note:"This side generates the real SB2:... code — copy and send to the other side.",
+    setupFieldPublicIP:"Public IP of this Iran server",
+    setupFieldToken:"Token (blank = auto-generate)",
+    setupFieldTransport:"Transport", setupFieldBpUdp:"Forward UDP too (port +1)",
+    setupFieldSMTPPort:"SMTP port (587 recommended; 25 usually blocked)",
+    setupFieldDNSType:"DNS type", setupFieldDNSDomain:"Tunnel domain (e.g. t.example.com)",
+    setupFieldSGOPort:"Local helper port on 127.0.0.1", setupFieldFakeSNI:"Active Fake-SNI",
+    setupFieldFragment:"fragment", fragTrue:"on (default)", fragFalse:"off",
+    optTcpmux:"TCP Mux (recommended)", optStealth:"TCP + Stealth", optWss:"WSS (WebSocket + TLS)",
+    optSlipstream:"Slipstream (fastest)", optDnstt:"DNSTT (classic)", optNoizdns:"NoizDNS (heavy DPI)",
+    side1SpoofNote:"For this engine the foreign side is a Reality server; SB2 code is built here.",
+    side1BackpackNote:"Iran side is the listener and generates token + SB3R code.",
+    side1DnsNote:"Foreign needs A + NS records and UDP 53 open.",
+    tokenAuto:"leave blank to auto-generate",
     setupSide2Note:"This side pastes the SB2:... code and enters forwarded ports.",
     setupCliNotWired:"For this engine use the stable CLI for now — panel wiring comes next",
     setupDone:"Tunnel created ✓",
@@ -700,6 +724,7 @@ async function checkAuth(){
       showApp();
       render(data);
       populateLogUnits(data);
+      refreshTunnel();
       return;
     }
   }catch(e){}
@@ -1040,12 +1065,11 @@ var _setupRole = ""; // iran | foreign
 
 var REVERSE_MODES = {backpack: true};
 var DIRECT_MODES = {reality: true, hysteria2: true, "sni-spoof": true, smtp: true, dns: true};
-var WIRED_MODES = {reality: true, hysteria2: true};
 
 function normMode(m){
   m = String(m || "").toLowerCase();
   if(m === "hysteria2" || m === "hy2") return "hysteria2";
-  if(m === "sni-spoof" || m === "snimode" || m.indexOf("sni") === 0) return "sni-spoof";
+  if(m === "sni-spoof" || m === "snimode" || m === "sgo" || m.indexOf("sni") === 0) return "sni-spoof";
   if(m === "backpack") return "backpack";
   if(m === "reality") return "reality";
   if(m === "smtp") return "smtp";
@@ -1108,51 +1132,88 @@ document.querySelectorAll(".setup-type").forEach(function(b){
   });
 });
 
+function pfInput(id, label, ph, val){
+  return '<div class="proto-field"><label>' + esc(label) + '</label><input id="' + id + '" placeholder="' + esc(ph || "") + '" value="' + esc(val || "") + '" dir="ltr"></div>';
+}
+function pfArea(id, label, ph){
+  return '<div class="proto-field"><label>' + esc(label) + '</label><textarea id="' + id + '" placeholder="' + esc(ph || "") + '" dir="ltr"></textarea></div>';
+}
+function pfSelect(id, label, opts){
+  return '<div class="proto-field"><label>' + esc(label) + '</label><select id="' + id + '" dir="ltr">' +
+    opts.map(function(o){ return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join("") + '</select></div>';
+}
+function pfNote(txt){
+  return '<div class="setup-paste-note">' + esc(txt) + '</div>';
+}
+
 function renderProtoFields(){
   var d = I18N[lang];
   var box = document.getElementById("protoFields");
   if(!box) return;
+  var m = _setupMode;
+  var isSide1 = (_setupRole === side1Role(m));
+  var s1Note = d.setupSide1Note, s2Note = d.setupSide2Note;
   var html = "";
-  var isWired = !!WIRED_MODES[_setupMode];
-  var isSide1 = (_setupRole === side1Role(_setupMode));
-  var isReverse = modeIsReverse(_setupMode);
+  var myIP = (lastData && lastData.role && lastData.role.ipv4) ? lastData.role.ipv4 : "";
 
-  if(!isWired){
-    // Honest CLI fallback notice (backend also returns this message)
-    html += '<div style="font-size:13px;color:var(--warn);margin-bottom:10px;padding:10px 12px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25)">' + d.setupCliNotWired + "</div>";
-  }
-
-  if(_setupMode === "backpack"){
-    // Reverse: Side 1 = Iran (listener/transport + token to copy), Side 2 = Foreign (paste Iran's token)
+  if(m === "reality" || m === "hysteria2"){
     if(isSide1){
-      html += '<div class="proto-field"><label>' + d.setupFieldPeer + '</label><input id="pfPeer" placeholder="" dir="ltr"></div>';
-      html += '<div class="proto-field"><label>' + d.setupFieldPort + '</label><input id="pfPort" placeholder="" dir="ltr"></div>';
-      html += '<div style="font-size:12px;color:var(--muted)">' + d.setupSide1Note + "</div>";
-    } else {
-      html += '<div class="proto-field"><label>' + d.setupFieldCode + ' (SB3R:...)</label><textarea id="pfCode" placeholder="SB3R:..." dir="ltr"></textarea></div>';
-      html += '<div style="font-size:12px;color:var(--muted)">' + d.setupSide2Note + "</div>";
+      html += pfInput("pfPort", d.setupFieldPort, "8443");
+      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com");
+      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net");
+      html += pfNote(s1Note);
+    }else{
+      html += pfArea("pfCode", d.setupFieldCode, "SB2:...");
+      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
+      html += pfNote(s2Note);
     }
-  } else if(_setupMode === "reality" || _setupMode === "hysteria2"){
-    // Direct: Side 1 = Foreign (setup fields + creates code), Side 2 = Iran (paste code + forwarded ports)
+  } else if(m === "sni-spoof"){
     if(isSide1){
-      html += '<div class="proto-field"><label>' + d.setupFieldPort + '</label><input id="pfPort" placeholder="8443" dir="ltr"></div>';
-      html += '<div class="proto-field"><label>' + d.setupFieldSni + '</label><input id="pfSni" placeholder="www.bing.com" dir="ltr"></div>';
-      html += '<div class="proto-field"><label>' + d.setupFieldSniList + '</label><input id="pfSniList" placeholder="www.bing.com,www.cloudflare.com,cdn.jsdelivr.net" dir="ltr"></div>';
-      html += '<div style="font-size:12px;color:var(--muted)">' + d.setupSide1Note + "</div>";
-    } else {
-      html += '<div class="proto-field"><label>' + d.setupFieldCode + '</label><textarea id="pfCode" placeholder="SB2:..." dir="ltr"></textarea></div>';
-      html += '<div class="proto-field"><label>' + d.setupFieldPorts + '</label><input id="pfPorts" placeholder="7788 80 443" dir="ltr"></div>';
-      html += '<div style="font-size:12px;color:var(--muted)">' + d.setupSide2Note + "</div>";
+      html += pfInput("pfPort", d.setupFieldPort, "8443");
+      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com");
+      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net");
+      html += pfNote(s1Note + " " + d.side1SpoofNote);
+    }else{
+      html += pfArea("pfCode", d.setupFieldCode, "SB2:...");
+      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
+      html += pfInput("pfFakeSni", d.setupFieldFakeSNI, "www.bing.com", "www.bing.com");
+      html += pfSelect("pfFragment", d.setupFieldFragment, [["true", d.fragTrue], ["false", d.fragFalse]]);
+      html += pfInput("pfSgoPort", d.setupFieldSGOPort, "40443", "40443");
+      html += pfNote(s2Note);
     }
-  } else if(_setupMode === "sni-spoof"){
-    html += '<div class="proto-field"><label>' + d.setupFieldPort + '</label><input id="pfPort" placeholder="443" dir="ltr"></div>';
-    html += '<div class="proto-field"><label>' + d.setupFieldSni + '</label><input id="pfSni" placeholder="" dir="ltr"></div>';
-  } else if(_setupMode === "smtp"){
-    html += '<div class="proto-field"><label>' + d.setupFieldPort + '</label><input id="pfPort" placeholder="587" dir="ltr"></div>';
-  } else if(_setupMode === "dns"){
-    html += '<div class="proto-field"><label>' + d.setupFieldPort + '</label><input id="pfPort" placeholder="53" dir="ltr"></div>';
+  } else if(m === "backpack"){
+    if(isSide1){
+      html += pfInput("pfPeer", d.setupFieldPublicIP, "", myIP);
+      html += pfInput("pfPort", d.setupFieldPort, "8443");
+      html += pfSelect("pfTransport", d.setupFieldTransport, [["tcpmux", d.optTcpmux], ["stealth", d.optStealth], ["wssmux", d.optWss]]);
+      html += pfInput("pfToken", d.setupFieldToken, d.tokenAuto);
+      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
+      html += '<div class="proto-field"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="pfBpUdp" style="width:auto" dir="ltr"> ' + esc(d.setupFieldBpUdp) + '</label></div>';
+      html += pfNote(s1Note + " " + d.side1BackpackNote);
+    }else{
+      html += pfArea("pfCode", d.setupFieldCode, "SB3R:...");
+      html += pfNote(s2Note);
+    }
+  } else if(m === "smtp"){
+    if(isSide1){
+      html += pfInput("pfSmtpPort", d.setupFieldSMTPPort, "587", "587");
+      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
+      html += pfNote(s1Note);
+    }else{
+      html += pfArea("pfCode", d.setupFieldCode, "SMTP:...");
+      html += pfNote(s2Note);
+    }
+  } else if(m === "dns"){
+    if(isSide1){
+      html += pfSelect("pfDnsType", d.setupFieldDNSType, [["slipstream", d.optSlipstream], ["dnstt", d.optDnstt], ["noizdns", d.optNoizdns]]);
+      html += pfInput("pfDnsDomain", d.setupFieldDNSDomain, "t.example.com");
+      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
+      html += pfNote(s1Note + " " + d.side1DnsNote);
+    }else{
+      html += pfArea("pfCode", d.setupFieldCode, "DNS:...");
+      html += pfNote(s2Note);
+    }
   }
-  // if the side is Side 2 for non-wired modes, show a paste hint
   box.innerHTML = html;
 }
 
@@ -1166,13 +1227,25 @@ async function submitSetup(){
   msg.style.color = "var(--muted)";
   msg.textContent = "…";
 
+  var val = function(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; };
   var body = {mode: _setupMode, role: _setupRole};
-  var get = function(id){ var el = document.getElementById(id); return el ? el.value.trim() : ""; };
-  body.port = get("pfPort");
-  body.sni = get("pfSni");
-  body.sni_list = get("pfSniList");
-  body.connect_code = get("pfCode");
-  body.ports = get("pfPorts");
+  body.port = val("pfPort");
+  body.sni = val("pfSni");
+  body.sni_list = val("pfSniList");
+  body.connect_code = val("pfCode");
+  body.ports = val("pfPorts");
+  body.peer = val("pfPeer");
+  body.token = val("pfToken");
+  body.transport = val("pfTransport");
+  var udpEl = document.getElementById("pfBpUdp");
+  body.bp_udp = !!(udpEl && udpEl.checked);
+  body.smtp_port = val("pfSmtpPort");
+  body.dns_type = val("pfDnsType");
+  body.dns_domain = val("pfDnsDomain");
+  body.sgo_port = val("pfSgoPort");
+  body.fake_sni = val("pfFakeSni");
+  var fragEl = document.getElementById("pfFragment");
+  body.fragment = fragEl ? fragEl.value : "";
 
   try{
     var r = await fetch("/api/tunnel/create", {

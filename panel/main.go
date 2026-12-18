@@ -220,8 +220,36 @@ func detectLocalIPs() (ipv4, ipv6 string) {
 	return
 }
 
-// geoIPLookup tries a chain of fast public APIs, 2s each. Returns cc (ISO-2), city, ok.
+type geoEntry struct {
+	cc, city string
+	ok       bool
+	at       time.Time
+}
+
+var (
+	geoMu    sync.Mutex
+	geoCache = map[string]geoEntry{}
+)
+
+// geoIPLookup caches results for 6h: /api/status is polled every 5s and each
+// uncached lookup can block up to 3x2s.
 func geoIPLookup(ip string) (string, string, bool) {
+	geoMu.Lock()
+	if e, ok := geoCache[ip]; ok && time.Since(e.at) < 6*time.Hour {
+		geoMu.Unlock()
+		return e.cc, e.city, e.ok
+	}
+	geoMu.Unlock()
+	cc, city, ok := geoIPLookupLive(ip)
+	if ok {
+		geoMu.Lock()
+		geoCache[ip] = geoEntry{cc, city, ok, time.Now()}
+		geoMu.Unlock()
+	}
+	return cc, city, ok
+}
+
+func geoIPLookupLive(ip string) (string, string, bool) {
 	type res struct{ country, city, cc, cityV string }
 	endpoints := []struct {
 		url string
@@ -399,21 +427,24 @@ func getUnits() []map[string]interface{} {
 			ordered = append(ordered, f[0])
 		}
 	}
-	// Explicit check on sb-tunnel.service if not seen
+	// Explicit check on sb-tunnel.service if not seen — only when systemd
+	// actually has the unit (fresh servers have none; never invent one).
 	if _, ok := byName["sb-tunnel.service"]; !ok {
-		statusOut, _ := exec.Command("systemctl", "is-active", "sb-tunnel.service").Output()
-		state := strings.TrimSpace(string(statusOut))
-		if state == "" {
-			state = "unknown"
+		if b, rerr := os.ReadFile("/etc/systemd/system/sb-tunnel.service"); rerr == nil && len(b) > 0 {
+			statusOut, _ := exec.Command("systemctl", "is-active", "sb-tunnel.service").Output()
+			state := strings.TrimSpace(string(statusOut))
+			if state == "" {
+				state = "unknown"
+			}
+			byName["sb-tunnel.service"] = map[string]interface{}{
+				"name":        "sb-tunnel.service",
+				"load":        "loaded",
+				"active":      state,
+				"sub":         state,
+				"description": "sb-tunnel",
+			}
+			ordered = append(ordered, "sb-tunnel.service")
 		}
-		byName["sb-tunnel.service"] = map[string]interface{}{
-			"name":        "sb-tunnel.service",
-			"load":        "loaded",
-			"active":      state,
-			"sub":         state,
-			"description": "sb-tunnel (reality)",
-		}
-		ordered = append(ordered, "sb-tunnel.service")
 	}
 	units := []map[string]interface{}{}
 	for _, n := range ordered {
@@ -898,8 +929,8 @@ func recLess(a, b map[string]interface{}) bool {
 	if ag != bg {
 		return ag
 	}
-	ar, _ := a["rtt_ms"].(int)
-	br, _ := b["rtt_ms"].(int)
+	ar, _ := a["rtt_ms"].(float64)
+	br, _ := b["rtt_ms"].(float64)
 	if ar != br {
 		return ar < br
 	}
@@ -980,62 +1011,12 @@ func isLiveServer() bool {
 
 // sbBinaryPath returns the sing-box binary path for the current SB_DIR
 func sbBinaryPath() string {
-	return sbDir() + "/bin/sing-box"
-}
-
-// ensureSBTunnelService restarts sb-tunnel.service, auto-creating a minimal
-// systemd unit on fresh servers if it is missing. argv-only, zero shell.
-// Dry-run (SB_DIR override) never touches systemd.
-func ensureSBTunnelService() error {
-	if !isLiveServer() {
-		return nil
-	}
-	const unitPath = "/etc/systemd/system/sb-tunnel.service"
-	if _, err := os.Stat(unitPath); err != nil {
-		bin := ""
-		if p, lerr := exec.LookPath("sing-box"); lerr == nil {
-			bin = p
-		}
-		if bin == "" {
-			for _, cand := range []string{sbBinaryPath(), "/opt/sb-tunnel/sing-box", "/usr/local/bin/sing-box"} {
-				if _, serr := os.Stat(cand); serr == nil {
-					bin = cand
-					break
-				}
-			}
-		}
-		if bin == "" {
-			return fmt.Errorf("sing-box not installed yet — install sing-box then retry")
-		}
-		unit := fmt.Sprintf(`[Unit]
-Description=sb-tunnel sing-box service
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=%s run -c %s/config.json
-Restart=on-failure
-RestartSec=3
-LimitNOFILE=65535
-
-[Install]
-WantedBy=multi-user.target
-`, bin, sbDir())
-		if werr := os.WriteFile(unitPath, []byte(unit), 0644); werr != nil {
-			return fmt.Errorf("write sb-tunnel.service failed: %v", werr)
-		}
-		if out, derr := exec.Command("systemctl", "daemon-reload").CombinedOutput(); derr != nil {
-			return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
-		}
-		if out, eerr := exec.Command("systemctl", "enable", "sb-tunnel.service").CombinedOutput(); eerr != nil {
-			return fmt.Errorf("systemctl enable failed: %s", strings.TrimSpace(string(out)))
+	for _, p := range []string{sbDir() + "/bin/sing-box", sbDir() + "/sing-box"} {
+		if _, err := os.Stat(p); err == nil {
+			return p
 		}
 	}
-	if out, rerr := exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput(); rerr != nil {
-		return fmt.Errorf("systemctl restart failed: %s", strings.TrimSpace(string(out)))
-	}
-	return nil
+	return sbDir() + "/sing-box"
 }
 
 // --- Rollback state (45s auto-rollback) ---
@@ -1072,9 +1053,9 @@ func rollbackRestore() {
 		_ = os.Remove(dir + "/config.json")
 	}
 	rollback.pending = false
-	// On live server: restart service to bring back old config
+	// On live server: restart the units for the restored MODE
 	if isLiveServer() {
-		_ = ensureSBTunnelService()
+		_ = restartForMode(getStateConf()["MODE"])
 	}
 }
 
@@ -1170,7 +1151,7 @@ func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, 
 	bpToken, bpTransport, bpSni, ports, bpUdp, dnsType, dnsDomain, dnsPubkey, smtpPort string) string {
 
 	switch mode {
-	case "reality", "hysteria2":
+	case "reality", "hysteria2", "sni-spoof", "hy2", "sgo":
 		// jooony.sh line 1337:
 		// code="SB2:$(b64_code "SB2|$ip|$PORT|$UUID|${SNI_LIST%%,*}|$SNI_LIST|$PUB|$SID|$HYPASS|$OBFS")"
 		sniFirst := sniList
@@ -1277,53 +1258,15 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 // buildIranConfig generates the real sing-box config.json for an Iran (entry) server
 // in reality or hysteria2 mode, matching jooony.sh gen_iran_config().
 // Port fields are JSON integers (uint16), NOT strings.
-func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports string) ([]byte, error) {
+func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports, helperPort string) ([]byte, error) {
 	// Validate main port as int
 	portNum, perr := strconv.Atoi(port)
 	if perr != nil || portNum < 1 || portNum > 65535 {
 		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
 	}
-	// Inbounds: direct forward for each port in PORTS
-	var inbounds []map[string]interface{}
-	if ports != "" {
-		for _, p := range strings.Fields(ports) {
-			// Support "listen=target" mapping format
-			if eq := strings.IndexByte(p, '='); eq >= 0 {
-				listen := p[:eq]
-				target := p[eq+1:]
-				addr, tgtPort := "127.0.0.1", target
-				if cs := strings.LastIndexByte(target, ':'); cs >= 0 {
-					addr = target[:cs]
-					tgtPort = target[cs+1:]
-				}
-				ln, errL := strconv.Atoi(listen)
-				tp, errT := strconv.Atoi(tgtPort)
-				if errL != nil || errT != nil || ln < 1 || ln > 65535 || tp < 1 || tp > 65535 {
-					return nil, fmt.Errorf("invalid port mapping %q: must be 1-65535", p)
-				}
-				inbounds = append(inbounds, map[string]interface{}{
-					"type":             "direct",
-					"tag":              "fwd-" + listen,
-					"listen":           "::",
-					"listen_port":      ln,
-					"override_address": addr,
-					"override_port":    tp,
-					})
-				} else {
-					ln, _ := strconv.Atoi(p)
-					if ln < 1 || ln > 65535 {
-						return nil, fmt.Errorf("invalid forwarded port %q: must be 1-65535", p)
-					}
-					inbounds = append(inbounds, map[string]interface{}{
-						"type":             "direct",
-						"tag":              "fwd-" + p,
-						"listen":           "::",
-						"listen_port":      ln,
-						"override_address": "127.0.0.1",
-						"override_port":    ln,
-					})
-				}
-		}
+	inbounds, err := buildForwardInbounds(ports)
+	if err != nil {
+		return nil, err
 	}
 
 	var outbounds []map[string]interface{}
@@ -1339,6 +1282,26 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports 
 			"tls": map[string]interface{}{
 				"enabled": true, "server_name": sni, "alpn": []string{"h3"}, "insecure": true,
 			},
+		}}
+	case "sni-spoof":
+		hp, herr := strconv.Atoi(helperPort)
+		if herr != nil || hp < 1 || hp > 65535 {
+			return nil, fmt.Errorf("invalid local helper port %q", helperPort)
+		}
+		outbounds = []map[string]interface{}{{
+			"type":          "vless",
+			"tag":           "tunnel",
+			"server":        "127.0.0.1",
+			"server_port":   hp,
+			"uuid":          uuid,
+			"tcp_fast_open": true,
+			"tls": map[string]interface{}{
+				"enabled":     true,
+				"server_name": sni,
+				"utls":        map[string]interface{}{"enabled": true, "fingerprint": "chrome"},
+				"reality":     map[string]interface{}{"enabled": true, "public_key": pub, "short_id": sid},
+			},
+			"multiplex": map[string]interface{}{"enabled": true, "protocol": "smux", "max_connections": 4, "padding": true},
 		}}
 	default: // reality
 		outbounds = []map[string]interface{}{{
@@ -1453,313 +1416,41 @@ func parseSB2Code(code string) (map[string]string, error) {
 	return f, nil
 }
 
-// POST /api/tunnel/create — 3-step form submit: build config for the selected
-// role+mode and apply it (dry-run safe via SB_DIR, sing-box check before write).
-func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if !requireAuth(w, r) {
-		return
-	}
-	var body struct {
-		Mode         string `json:"mode"`
-		Role         string `json:"role"`   // iran | foreign (step 2 selection)
-		Port         string `json:"port"`
-		SNI          string `json:"sni"`
-		SNIList      string `json:"sni_list"`
-		Peer         string `json:"peer"`   // remote IP (Iran side: foreign IP)
-		ConnectCode  string `json:"connect_code"` // Iran side: pasted SB2:...
-		Ports        string `json:"ports"` // Iran side: forwarded ports
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
-		return
-	}
-	if !validModes[body.Mode] {
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid mode: " + body.Mode})
-		return
-	}
-	if body.Role != "iran" && body.Role != "foreign" {
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "role must be 'iran' or 'foreign'"})
-		return
-	}
-
-	// Not yet wired in the panel backend: honest CLI fallback message.
-	// ponytail: sni-spoof/backpack/smtp/dns builders not wired yet — show CLI message instead of faking success
-	switch body.Mode {
-	case "sni-spoof", "backpack", "smtp", "dns":
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{
-			"ok":    false,
-			"cli":   true,
-			"error": "برای این موتور فعلاً از CLI استیبل استفاده کن — مرحله بعدی به پنل وصل می‌شه",
-		})
-		return
-	}
-
-	// --- reality / hysteria2: real creation ---
-	snapshotFiles()
-	sc := getStateConf()
-
-	// Step 1 validation
-	if body.Port != "" {
-		n, err := strconv.Atoi(body.Port)
-		if err != nil || n < 1 || n > 65535 {
-			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid port: " + body.Port})
-			return
-		}
-	}
-	port := body.Port
-	if port == "" {
-		port = sc["PORT"]
-	}
-	if port == "" {
-		port = "8443"
-	}
-	sni := body.SNI
-	if sni == "" {
-		sni = sc["SNI"]
-	}
-	if sni == "" {
-		sni = "www.bing.com"
-	}
-	sniList := body.SNIList
-	if sniList == "" {
-		sniList = sc["SNI_LIST"]
-	}
-	if sniList == "" {
-		sniList = "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net"
-	}
-	for _, s := range strings.Split(sniList, ",") {
-		if s = strings.TrimSpace(s); s != "" && !validSNI(s) {
-			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid SNI in list: " + s})
-			return
-		}
-	}
-	peer := strings.TrimSpace(body.Peer)
-	if peer != "" && net.ParseIP(peer) == nil {
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "peer must be a valid IP"})
-		return
-	}
-	if peer == "" {
-		peer = sc["PEER"]
-	}
-	ip := sc["IP"]
-	if ip == "" {
-		ip = getRoleInfo().IPv4
-	}
-
-	var cfgBytes []byte
-	var connectCode string
-	var err error
-
-	if body.Role == "foreign" {
-		// Foreign = exit side: create code. Generate or reuse credentials.
-		uuid := sc["UUID"]
-		priv := sc["PRIV"]
-		pub := sc["PUB"]
-		sid := sc["SID"]
-		hypass := sc["HYPASS"]
-		obfs := sc["OBFS"]
-		if uuid == "" {
-			uuid = genUUID()
-		}
-		if priv == "" || pub == "" {
-			priv, pub = genRealityKeypair()
-		}
-		if sid == "" {
-			sid = genRandomHex(8)
-		}
-		if hypass == "" {
-			hypass = genRandomHex(32)
-		}
-		if obfs == "" {
-			obfs = genRandomHex(32)
-		}
-		cfgBytes, err = buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs)
-		if err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to build config: " + err.Error()})
-			return
-		}
-		if err := validateConfigBytes(sbBinaryPath(), cfgBytes); err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		connectCode = buildConnectCode(body.Mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, hypass, obfs, "", "", "", sc["PORTS"], "", "", "", "", "")
-
-		// Persist new credentials + mode into state.conf
-		entries := map[string]string{
-			"MODE": body.Mode, "PORT": port, "SNI": sni, "SNI_LIST": sniList,
-			"UUID": uuid, "PRIV": priv, "PUB": pub, "SID": sid,
-			"HYPASS": hypass, "OBFS": obfs, "ROLE": "foreign",
-		}
-		if ip != "" {
-			entries["IP"] = ip
-		}
-		if peer != "" {
-			entries["PEER"] = peer
-		}
-		if err := writeStateConfEntry("MODE", body.Mode); err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write state.conf"})
-			return
-		}
-		for k, v := range entries {
-			if v != "" {
-				_ = writeStateConfEntry(k, v)
-			}
-		}
-	} else {
-		// Iran = entry side: decode pasted SB2 code (zero shell injection).
-		cf, err := parseSB2Code(body.ConnectCode)
-		if err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		peer = cf["IP"]
-		port = cf["PORT"]
-		hypass := cf["HYPASS"]
-		obfs := cf["OBFS"]
-		ports := strings.TrimSpace(body.Ports)
-		if ports == "" {
-			ports = sc["PORTS"]
-		}
-		cfgBytes, err = buildIranConfig(body.Mode, peer, port, cf["UUID"], cf["PUB"], cf["SID"], cf["SNI_FIRST"], hypass, obfs, ports)
-		if err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		if err := validateConfigBytes(sbBinaryPath(), cfgBytes); err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
-		// Persist decoded credentials + mode
-		entries := map[string]string{
-			"MODE": body.Mode, "PORT": port, "PEER": peer, "IP": peer,
-			"UUID": cf["UUID"], "PUB": cf["PUB"], "SID": cf["SID"],
-			"HYPASS": hypass, "OBFS": obfs, "SNI": cf["SNI_FIRST"],
-			"SNI_LIST": cf["SNI_LIST"], "ROLE": "iran", "PORTS": ports,
-		}
-		if err := writeStateConfEntry("MODE", body.Mode); err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write state.conf"})
-			return
-		}
-		for k, v := range entries {
-			if v != "" {
-				_ = writeStateConfEntry(k, v)
-			}
-		}
-		// Iran side: connect code is the one pasted
-		connectCode = body.ConnectCode
-	}
-
-	// Write validated config (already sing-box checked above)
-	if err := writeConfigJSON(cfgBytes); err != nil {
-		rollbackRestore()
-		w.WriteHeader(http.StatusInternalServerError)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write config.json"})
-		return
-	}
-	_ = writeStateConfEntry("SB2", connectCode)
-
-	// Live server: restart service
-	if isLiveServer() {
-		if serr := ensureSBTunnelService(); serr != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": serr.Error()})
-			return
-		}
-	}
-
-	// 45s auto-rollback timer
-	rollback.mu.Lock()
-	rollback.pending = true
-	if rollback.timer != nil {
-		rollback.timer.Stop()
-	}
-	rollback.timer = time.AfterFunc(45*time.Second, func() {
-		rollback.mu.Lock()
-		if rollback.pending {
-			rollbackRestore()
-			fmt.Println("[rollback] 45s expired, auto-restored previous config")
-		}
-		rollback.mu.Unlock()
-	})
-	rollback.mu.Unlock()
-
-	writeJSON(w, map[string]interface{}{
-		"ok":           true,
-		"mode":         body.Mode,
-		"role":         body.Role,
-		"port":         port,
-		"sni":          sni,
-		"connect_code": connectCode,
-		"rollback":     true,
-		"rollback_s":   45,
-	})
-}
-
 // GET /api/tunnel — current active mode, port, sni, connect code
 func apiTunnelViewHandler(w http.ResponseWriter, r *http.Request) {
 	if !requireAuth(w, r) {
 		return
 	}
 	sc := getStateConf()
-	mode := sc["MODE"]
+	mode := panelMode(sc["MODE"])
 	port := sc["PORT"]
 	sni := sc["SNI"]
 	if sni == "" {
+		sni = sc["FAKE_SNI"]
+	}
+	if sni == "" {
 		sni = "www.bing.com"
 	}
-	// Build real connect code from state.conf values
 	connectCode := buildConnectCode(
 		mode,
-		sc["IP"],       // ip
-		sc["PEER"],     // peer
-		port,           // port
-		sc["UUID"],     // uuid
-		sc["PRIV"],     // priv
-		sc["PUB"],      // pub
-		sc["SID"],      // sid
-		sni,            // sni
-		sc["SNI_LIST"], // sniList
-		sc["HYPASS"],   // hypass
-		sc["OBFS"],     // obfs
-		sc["BP_TOKEN"], // bpToken
-		sc["BP_TRANSPORT"], // bpTransport
-		sc["BP_SNI"],   // bpSni
-		sc["PORTS"],    // ports
-		sc["BP_UDP"],   // bpUdp
-		sc["DNS_TYPE"], // dnsType
-		sc["DNS_DOMAIN"], // dnsDomain
-		sc["DNS_PUBKEY"], // dnsPubkey
-		sc["SMTP_PORT"], // smtpPort
+		sc["IP"], sc["PEER"], port,
+		sc["UUID"], sc["PRIV"], sc["PUB"], sc["SID"], sni, sc["SNI_LIST"],
+		sc["HYPASS"], sc["OBFS"],
+		sc["BP_TOKEN"], sc["BP_TRANSPORT"], sc["BP_SNI"], sc["PORTS"], sc["BP_UDP"],
+		sc["DNS_TYPE"], sc["DNS_DOMAIN"], sc["DNS_PUBKEY"], sc["SMTP_PORT"],
 	)
-	// Prefer SB2: key if already stored in state.conf
-	if sb2 := sc["SB2"]; sb2 != "" {
-		connectCode = sb2
+	// Prefer the stored code key for the active mode
+	codeKey := "SB2"
+	switch mode {
+	case "backpack":
+		codeKey = "SB3R"
+	case "smtp":
+		codeKey = "SMTP"
+	case "dns":
+		codeKey = "DNS"
+	}
+	if v := sc[codeKey]; v != "" {
+		connectCode = v
 	}
 	writeJSON(w, map[string]interface{}{
 		"ok":           true,
@@ -1778,225 +1469,53 @@ func rollbackPending() bool {
 	return rollback.pending
 }
 
-// POST /api/tunnel/switch {mode, port, sni}
-func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
+// decodeTunnelReq: POST + auth + JSON decode into tunnelReq.
+func decodeTunnelReq(w http.ResponseWriter, r *http.Request) (*tunnelReq, bool) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
+		return nil, false
 	}
 	if !requireAuth(w, r) {
-		return
+		return nil, false
 	}
-	var body struct {
-		Mode string `json:"mode"`
-		Port string `json:"port"`
-		SNI  string `json:"sni"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	var req tunnelReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return nil, false
+	}
+	return &req, true
+}
+
+// POST /api/tunnel/create — 3-step form submit for all 6 engines.
+func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeTunnelReq(w, r)
+	if !ok {
 		return
 	}
-	// Strict allowlist validation — zero shell injection
-	if !validModes[body.Mode] {
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid mode: " + body.Mode})
+	apiTunnelApply(w, req)
+}
+
+// POST /api/tunnel/switch — same builder; role defaults to current state role.
+func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeTunnelReq(w, r)
+	if !ok {
 		return
 	}
-	if body.Port != "" {
-		n, err := strconv.Atoi(body.Port)
-		if err != nil || n < 1 || n > 65535 {
-			w.WriteHeader(http.StatusBadRequest)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid port: " + body.Port})
-			return
-		}
+	if req.Role == "" {
+		req.Role = getStateConf()["ROLE"]
 	}
-	if body.SNI != "" && !validSNI(body.SNI) {
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid SNI"})
-		return
-	}
+	apiTunnelApply(w, req)
+}
 
-	// Modes requiring extra fields not yet in the form
-	switch body.Mode {
-	case "sni-spoof", "backpack", "smtp", "dns":
-		w.WriteHeader(http.StatusBadRequest)
-		writeJSON(w, map[string]interface{}{
-			"ok":    false,
-			"cli":   true,
-			"error": "برای این موتور فعلاً از CLI استیبل استفاده کن — مرحله بعدی به پنل وصل می‌شه",
-		})
-		return
-	}
-
-	// Snapshot for rollback
-	snapshotFiles()
-
-	// Read current state
-	sc := getStateConf()
-	role := sc["ROLE"]
-
-	// Generate or reuse credentials
-	uuid := sc["UUID"]
-	priv := sc["PRIV"]
-	pub := sc["PUB"]
-	sid := sc["SID"]
-	hypass := sc["HYPASS"]
-	obfs := sc["OBFS"]
-	sniList := sc["SNI_LIST"]
-
-	// For foreign role: generate new credentials if missing
-	if role == "foreign" || role == "" {
-		if uuid == "" {
-			uuid = genUUID()
-		}
-		if priv == "" || pub == "" {
-			priv, pub = genRealityKeypair()
-		}
-		if sid == "" {
-			sid = genRandomHex(8)
-		}
-		if hypass == "" {
-			hypass = genRandomHex(32)
-		}
-		if obfs == "" {
-			obfs = genRandomHex(32)
-		}
-		if sniList == "" {
-			sniList = "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net"
-		}
-	} else {
-		// Iran role: reuse existing or generate minimal
-		if uuid == "" {
-			uuid = genUUID()
-		}
-		if pub == "" {
-			pub = genRandomHex(64)
-		}
-		if sid == "" {
-			sid = genRandomHex(8)
-		}
-		if hypass == "" {
-			hypass = genRandomHex(32)
-		}
-		if obfs == "" {
-			obfs = genRandomHex(32)
-		}
-	}
-
-	// Determine values for config
-	port := body.Port
-	if port == "" {
-		port = sc["PORT"]
-	}
-	if port == "" {
-		port = "8443"
-	}
-	sni := body.SNI
-	if sni == "" {
-		sni = sc["SNI"]
-	}
-	if sni == "" {
-		sni = "www.bing.com"
-	}
-	peer := sc["PEER"]
-	ip := sc["IP"]
-
-	// Write new state entries
-	if err := writeStateConfEntry("MODE", body.Mode); err != nil {
-		rollbackRestore()
-		w.WriteHeader(http.StatusInternalServerError)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write state.conf"})
-		return
-	}
-	entries := map[string]string{
-		"PORT": port, "SNI": sni, "UUID": uuid, "PRIV": priv,
-		"PUB": pub, "SID": sid, "HYPASS": hypass, "OBFS": obfs,
-	}
-	if sniList != "" {
-		entries["SNI_LIST"] = sniList
-	}
-	for k, v := range entries {
-		if v != "" {
-			_ = writeStateConfEntry(k, v)
-		}
-	}
-
-	// Build real config.json
-	var cfgBytes []byte
-	var err error
-	switch role {
-	case "iran":
-		ports := sc["PORTS"]
-		cfgBytes, err = buildIranConfig(body.Mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports)
-	default: // foreign or empty
-		cfgBytes, err = buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs)
-	}
+func apiTunnelApply(w http.ResponseWriter, req *tunnelReq) {
+	res, status, err := applyTunnel(req)
 	if err != nil {
-		rollbackRestore()
-		w.WriteHeader(http.StatusInternalServerError)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to build config: " + err.Error()})
-		return
-	}
-
-	// Validate with sing-box check on a temp file BEFORE overwriting config.json
-	if err := validateConfigBytes(sbBinaryPath(), cfgBytes); err != nil {
-		rollbackRestore()
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(status)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-
-	if err := writeConfigJSON(cfgBytes); err != nil {
-		rollbackRestore()
-		w.WriteHeader(http.StatusInternalServerError)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write config.json"})
-		return
-	}
-
-	// On live server: restart service
-	if isLiveServer() {
-		// Restart sb-tunnel.service
-		if out, serr := exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput(); serr != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "systemctl restart failed: " + strings.TrimSpace(string(out))})
-			return
-		}
-	}
-
-	// Start 45s auto-rollback timer
-	rollback.mu.Lock()
-	rollback.pending = true
-	if rollback.timer != nil {
-		rollback.timer.Stop()
-	}
-	rollback.timer = time.AfterFunc(45*time.Second, func() {
-		rollback.mu.Lock()
-		if rollback.pending {
-			rollbackRestore()
-			fmt.Println("[rollback] 45s expired, auto-restored previous config")
-		}
-		rollback.mu.Unlock()
-	})
-	rollback.mu.Unlock()
-
-	// Build real connect code
-	connectCode := buildConnectCode(
-		body.Mode, ip, peer, port, uuid, priv, pub, sid,
-		sni, sniList, hypass, obfs,
-		"", "", "", sc["PORTS"], "", "", "", "", "",
-	)
-
-	writeJSON(w, map[string]interface{}{
-		"ok":           true,
-		"mode":         body.Mode,
-		"port":         port,
-		"sni":          sni,
-		"connect_code": connectCode,
-		"rollback":     true,
-		"rollback_s":   45,
-	})
+	writeJSON(w, res)
 }
 
 // POST /api/tunnel/confirm — cancel rollback timer
