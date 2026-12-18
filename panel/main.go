@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -68,6 +69,194 @@ func getHostname() string {
 		return "unknown"
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// --- Role / IP detection ---
+
+type RoleInfo struct {
+	Role     string `json:"role"`      // iran | foreign | unknown
+	Source   string `json:"source"`    // geoip | state.conf | manual | unknown
+	IPv4     string `json:"ipv4"`
+	IPv6     string `json:"ipv6"`
+	Country  string `json:"country"`   // ISO-2 or ""
+	City     string `json:"city"`
+}
+
+// panelConfDir / panelConfFile — role override lives in /opt/sb-tunnel/panel.conf
+// alongside the password. panel.conf may hold:
+//   <password>            (line 1, existing)
+//   ROLE_OVERRIDE=iran|foreign
+const panelDir   = "/opt/sb-tunnel"
+const panelConfF = "/opt/sb-tunnel/panel.conf"
+
+func readRoleOverride() string {
+	data, err := os.ReadFile(panelConfF)
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "ROLE_OVERRIDE=") {
+			v := strings.TrimSpace(strings.TrimPrefix(line, "ROLE_OVERRIDE="))
+			if v == "iran" || v == "foreign" {
+				return v
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
+func writeRoleOverride(role string) error {
+	data, _ := os.ReadFile(panelConfF)
+	var lines []string
+	if data != nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if strings.HasPrefix(line, "ROLE_OVERRIDE=") {
+				continue
+			}
+			lines = append(lines, line)
+		}
+	}
+	lines = append(lines, "ROLE_OVERRIDE="+role)
+	out := strings.Join(lines, "\n") + "\n"
+	return os.WriteFile(panelConfF, []byte(out), 0600)
+}
+
+func getRoleInfo() RoleInfo {
+	ri := RoleInfo{}
+	// Manual override wins
+	if ov := readRoleOverride(); ov != "" {
+		ri.Role = ov
+		ri.Source = "manual"
+	}
+	// IPs
+	ri.IPv4, ri.IPv6 = detectLocalIPs()
+	// GeoIP lookup on public IPv4 (fallback chain, 2s each)
+	if ri.IPv4 != "" {
+		if cc, city, ok := geoIPLookup(ri.IPv4); ok {
+			ri.Country = cc
+			ri.City = city
+			if ri.Source == "" {
+				if cc == "IR" {
+					ri.Role = "iran"
+				} else {
+					ri.Role = "foreign"
+				}
+				ri.Source = "geoip"
+			}
+		}
+	}
+	// state.conf ROLE fallback
+	if ri.Role == "" {
+		if role := getStateConf()["ROLE"]; role != "" {
+			ri.Role = role
+			ri.Source = "state.conf"
+		}
+	}
+	if ri.Role == "" {
+		ri.Role = "unknown"
+		if ri.Source == "" {
+			ri.Source = "unknown"
+		}
+	}
+	return ri
+}
+
+func detectLocalIPs() (ipv4, ipv6 string) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "", ""
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip := ipn.IP
+			if ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+				continue
+			}
+			if ip.To4() != nil {
+				// skip docker/private ranges
+				v4 := ip.To4()
+				if v4[0] == 10 || v4[0] == 172 && (v4[1] >= 16 && v4[1] <= 31) || v4[0] == 192 && v4[1] == 168 {
+					continue
+				}
+				if ipv4 == "" {
+					ipv4 = ip.String()
+				}
+			} else if ip.To16() != nil && ipv6 == "" {
+				if ip.IsLinkLocalMulticast() {
+					continue
+				}
+				ipv6 = ip.String()
+			}
+		}
+	}
+	return
+}
+
+// geoIPLookup tries a chain of fast public APIs, 2s each. Returns cc (ISO-2), city, ok.
+func geoIPLookup(ip string) (string, string, bool) {
+	type res struct{ country, city, cc, cityV string }
+	endpoints := []struct {
+		url string
+		f   func([]byte) res
+	}{
+		{"https://ipapi.co", func(b []byte) res {
+			var d struct {
+				CountryCode string `json:"country_code"`
+				City        string `json:"city"`
+			}
+			_ = json.Unmarshal(b, &d)
+			return res{cc: d.CountryCode, city: d.City}
+		}},
+		{"https://ipinfo.io", func(b []byte) res {
+			var d struct {
+				Country string `json:"country"`
+				City    string `json:"city"`
+			}
+			_ = json.Unmarshal(b, &d)
+			return res{cc: d.Country, city: d.City}
+		}},
+		{"https://ip-api.com", func(b []byte) res {
+			var d struct {
+				CountryCode string `json:"countryCode"`
+				City        string `json:"city"`
+			}
+			_ = json.Unmarshal(b, &d)
+			return res{cc: d.CountryCode, city: d.City}
+		}},
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	for _, ep := range endpoints {
+		urlStr := fmt.Sprintf("%s/%s", ep.url, ip)
+		resp, err := client.Get(urlStr)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		r := ep.f(b)
+		if r.cc != "" {
+			// normalize: ipinfo uses 2-letter country; ip-api uses 2-letter; ipapi uses 2-letter
+			return r.cc, r.city, true
+		}
+	}
+	return "", "", false
 }
 
 func getUptime() string {
@@ -148,27 +337,76 @@ func getDisk() (used, total int64) {
 }
 
 func getUnits() []map[string]interface{} {
+	// Active units from list-units
 	out, err := exec.Command("systemctl", "list-units", "sb-tunnel*", "--all", "--no-pager", "--no-legend", "--plain").Output()
-	if err != nil {
-		return []map[string]interface{}{}
+	byName := map[string]map[string]interface{}{}
+	ordered := []string{}
+	if err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			f := strings.Fields(line)
+			if len(f) < 4 {
+				continue
+			}
+			desc := ""
+			if len(f) > 4 {
+				desc = strings.Join(f[4:], " ")
+			}
+			u := map[string]interface{}{
+				"name":        f[0],
+				"load":        f[1],
+				"active":      f[2],
+				"sub":         f[3],
+				"description": desc,
+			}
+			byName[f[0]] = u
+			ordered = append(ordered, f[0])
+		}
+	}
+	// Enabled but stopped units: list-unit-files gives the full set
+	fileOut, err := exec.Command("systemctl", "list-unit-files", "sb-tunnel*.service", "--no-pager", "--no-legend").Output()
+	if err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(string(fileOut)), "\n") {
+			f := strings.Fields(line)
+			if len(f) == 0 || !strings.HasSuffix(f[0], ".service") {
+				continue
+			}
+			if _, ok := byName[f[0]]; ok {
+				continue
+			}
+			statusOut, _ := exec.Command("systemctl", "is-active", f[0]).Output()
+			state := strings.TrimSpace(string(statusOut))
+			if state == "" {
+				state = "unknown"
+			}
+			byName[f[0]] = map[string]interface{}{
+				"name":        f[0],
+				"load":        "loaded",
+				"active":      state,
+				"sub":         state,
+				"description": "enabled",
+			}
+			ordered = append(ordered, f[0])
+		}
+	}
+	// Explicit check on sb-tunnel.service if not seen
+	if _, ok := byName["sb-tunnel.service"]; !ok {
+		statusOut, _ := exec.Command("systemctl", "is-active", "sb-tunnel.service").Output()
+		state := strings.TrimSpace(string(statusOut))
+		if state == "" {
+			state = "unknown"
+		}
+		byName["sb-tunnel.service"] = map[string]interface{}{
+			"name":        "sb-tunnel.service",
+			"load":        "loaded",
+			"active":      state,
+			"sub":         state,
+			"description": "sb-tunnel (reality)",
+		}
+		ordered = append(ordered, "sb-tunnel.service")
 	}
 	units := []map[string]interface{}{}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 {
-			continue
-		}
-		desc := ""
-		if len(f) > 4 {
-			desc = strings.Join(f[4:], " ")
-		}
-		units = append(units, map[string]interface{}{
-			"name":        f[0],
-			"load":        f[1],
-			"active":      f[2],
-			"sub":         f[3],
-			"description": desc,
-		})
+	for _, n := range ordered {
+		units = append(units, byName[n])
 	}
 	return units
 }
@@ -333,10 +571,37 @@ func apiStatusHandler(w http.ResponseWriter, r *http.Request) {
 			"disk_used_pct": diskPct,
 			"disk_total_gb": diskTotal / 1024 / 1024 / 1024,
 		},
+		"role":    getRoleInfo(),
 		"tunnel":  map[string]interface{}{"units": getUnits()},
 		"summary": summaryForAPI(),
 	}
 	writeJSON(w, combined)
+}
+
+// POST /api/role {role:"iran"|"foreign"} — manual override, persisted to panel.conf
+func apiRoleHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Role string `json:"role"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.Role != "iran" && body.Role != "foreign" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "role must be 'iran' or 'foreign'"})
+		return
+	}
+	if err := writeRoleOverride(body.Role); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "role": body.Role})
 }
 
 // POST /api/service/action {unit, action} — start|stop|restart, allowlisted units only
@@ -445,9 +710,8 @@ func apiBenchmarkHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// ICMP latency
-	rtt, pingErr := runPing(target)
-	pingOK := pingErr == nil
+	// Multi-probe RTT: 4 pings, avg + jitter + loss
+	rttStats := runPing4(target)
 
 	// TCP reachability
 	tcp := map[string]bool{}
@@ -461,7 +725,7 @@ func apiBenchmarkHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// UDP 53 check (best-effort: send DNS probe, treat timeout as likely blocked)
+	// UDP 53 check (best-effort)
 	udp53 := false
 	if conn, err := net.Dial("udp", target+":53"); err == nil {
 		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
@@ -475,67 +739,138 @@ func apiBenchmarkHandler(w http.ResponseWriter, r *http.Request) {
 		_ = conn.Close()
 	}
 
+	// IPv6 variant when target is IPv6
+	isV6 := net.ParseIP(target).To4() == nil
+	var ipv6Result map[string]interface{}
+	if isV6 {
+		ipv6Result = map[string]interface{}{
+			"rtt_stats": rttStats,
+			"tcp":       tcp,
+			"udp53":     udp53,
+		}
+	}
+
+	role := getRoleInfo()
 	writeJSON(w, map[string]interface{}{
-		"ok":        true,
-		"target":    target,
-		"rtt_ms":    rtt,
-		"ping":      map[string]interface{}{"ok": pingOK},
-		"tcp":       tcp,
-		"udp53":     udp53,
-		"recommend": buildRecommendations(rtt, pingOK, tcp, udp53),
+		"ok":          true,
+		"target":      target,
+		"ipv6":        isV6,
+		"role":        role,
+		"rtt_stats":   rttStats,
+		"tcp":         tcp,
+		"udp53":       udp53,
+		"ipv6_result": ipv6Result,
+		"recommend":   buildRecommendations(rttStats, tcp, udp53),
 	})
 }
 
-func runPing(target string) (int, error) {
-	// ping -c 2 -W 1 -n; parse rtt mean; 0 = unreachable
-	cmd := exec.Command("ping", "-c", "2", "-W", "1", "-n", target)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return 0, err
-	}
+type rttStats struct {
+	Count   int     `json:"count"`
+	Avail   int     `json:"avail"`
+	Avg     float64 `json:"avg_ms"`
+	Min     float64 `json:"min_ms"`
+	Max     float64 `json:"max_ms"`
+	Jitter  float64 `json:"jitter_ms"`
+	LossPct float64 `json:"loss_pct"`
+	OK      bool    `json:"ok"`
+}
+
+// runPing4 fires 4 ICMP probes; returns avg, min, max, jitter, loss.
+func runPing4(target string) rttStats {
+	var s rttStats
+	s.Count = 4
+	cmd := exec.Command("ping", "-c", "4", "-W", "1", "-n", target)
+	out, _ := cmd.CombinedOutput()
+
+	var latencies []float64
 	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(line, "rtt") && strings.Contains(line, "avg") {
-			// "rtt min/avg/max/mdev = 10.123/12.456/14.789/0.234 ms"
-			parts := strings.Split(line, "=")
-			if len(parts) > 1 {
-				nums := strings.Fields(strings.ReplaceAll(strings.TrimSuffix(parts[1], " ms"), "/", " "))
-				if len(nums) >= 2 {
-					if f, perr := strconv.ParseFloat(nums[1], 64); perr == nil {
-						return int(f + 0.5), nil
-					}
+		if strings.Contains(line, "icmp_seq=") && strings.Contains(line, "time=") {
+			idx := strings.Index(line, "time=")
+			rest := line[idx+5:]
+			rest = strings.TrimSuffix(rest, " ms")
+			if v, perr := strconv.ParseFloat(rest, 64); perr == nil {
+				latencies = append(latencies, v)
+			}
+		}
+	}
+
+	var lossPct float64
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.Contains(line, "packet loss") {
+			fields := strings.Fields(line)
+			for i, fld := range fields {
+				if strings.HasSuffix(fld, "%") && i+1 < len(fields) && fields[i+1] == "packet" {
+					lossPct, _ = strconv.ParseFloat(strings.TrimSuffix(fld, "%"), 64)
 				}
 			}
 		}
 	}
-	if strings.Contains(string(out), "100% packet loss") {
-		return 0, fmt.Errorf("packet loss")
+
+	s.Avail = len(latencies)
+	if len(latencies) > 0 {
+		sum := 0.0
+		for _, v := range latencies {
+			sum += v
+		}
+		s.Avg = sum / float64(len(latencies))
+		s.Min = latencies[0]
+		s.Max = latencies[0]
+		for _, v := range latencies {
+			if v < s.Min {
+				s.Min = v
+			}
+			if v > s.Max {
+				s.Max = v
+			}
+		}
+		if len(latencies) > 1 {
+			var diffs []float64
+			for i := 1; i < len(latencies); i++ {
+				d := latencies[i] - latencies[i-1]
+				if d < 0 {
+					d = -d
+				}
+				diffs = append(diffs, d)
+			}
+			jsum := 0.0
+			for _, d := range diffs {
+				jsum += d
+			}
+			s.Jitter = jsum / float64(len(diffs))
+		}
 	}
-	return 0, nil
+	s.LossPct = lossPct
+	s.OK = len(latencies) > 0
+	if s.Avail == 0 && lossPct == 0 && strings.Contains(string(out), "100% packet loss") {
+		s.LossPct = 100
+	}
+	return s
 }
 
-func buildRecommendations(rtt int, pingOK bool, tcp map[string]bool, udp53 bool) []map[string]interface{} {
+func buildRecommendations(rs rttStats, tcp map[string]bool, udp53 bool) []map[string]interface{} {
 	t443, t8443, t587 := tcp["443"], tcp["8443"], tcp["587"]
+	anyTCP443 := t443 || t8443
 	recs := []struct {
 		name   string
 		good   bool
 		reason string
 	}{
-		{"Reality", t443 || t8443, "TLS camouflage via SNI — port 443" + portNote(t443)},
-		{"Hysteria2", udp53, "QUIC/UDP fast tunnel — needs open UDP 53"},
-		{"SNI-Spoofing-Go", t443 || t8443, "Anti-DPI SNI spoof — port 443" + portNote(t443)},
-		{"SMTP", t587, "SMTP framing — port 587" + portNote(t587)},
+		{"Reality", anyTCP443, "TLS/SNI camouflage — TCP 443" + portNote(t443)},
+		{"Hysteria2", anyTCP443, "QUIC/UDP fast tunnel — runs on its own configured UDP port (often 443/8443); closed ports may simply have no listener yet, not necessarily filtered"},
+		{"SNI-Spoofing-Go", anyTCP443, "Anti-DPI SNI spoof — TCP 443" + portNote(t443)},
+		{"SMTP", t587, "SMTP framing — TCP 587" + portNote(t587)},
 		{"DNS", udp53, "UDP 53 DNS tunnel — probe " + probeNote(udp53)},
 	}
+	avgRtt := rs.Avg
 	out := []map[string]interface{}{}
 	for _, rc := range recs {
 		out = append(out, map[string]interface{}{
-			"name":     rc.name,
-			"good":     rc.good,
-			"rtt_ms":   rtt,
-			"reason":   rc.reason,
+			"name":   rc.name,
+			"good":   rc.good,
+			"rtt_ms": avgRtt,
+			"reason": rc.reason,
 		})
 	}
-	// rank: good first, then lower RTT, then name
 	for i := 1; i < len(out); i++ {
 		j := i
 		for j > 0 && recLess(out[j], out[j-1]) {
@@ -609,8 +944,19 @@ func main() {
 	panelConf := "/opt/sb-tunnel/panel.conf"
 	if envPass := os.Getenv("PANEL_PASS"); envPass != "" {
 		config.Password = envPass
-	} else if data, err := os.ReadFile(panelConf); err == nil && strings.TrimSpace(string(data)) != "" {
-		config.Password = strings.TrimSpace(string(data))
+	} else if data, err := os.ReadFile(panelConf); err == nil {
+		// First non-empty line without "=" is the password; skip KEY=value lines
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" && !strings.Contains(line, "=") {
+				config.Password = line
+				break
+			}
+		}
+		if config.Password == "" {
+			// fallback: treat whole trimmed content as password (legacy format)
+			config.Password = strings.TrimSpace(string(data))
+		}
 	} else {
 		b := make([]byte, 16)
 		_, _ = rand.Read(b)
@@ -623,6 +969,7 @@ func main() {
 	mux.HandleFunc("/login", loginHandler)
 	mux.HandleFunc("/logout", logoutHandler)
 	mux.HandleFunc("/api/status", apiStatusHandler)
+	mux.HandleFunc("/api/role", apiRoleHandler)
 	mux.HandleFunc("/api/service/action", apiServiceActionHandler)
 	mux.HandleFunc("/api/logs", apiLogsHandler)
 	mux.HandleFunc("/api/benchmark", apiBenchmarkHandler)

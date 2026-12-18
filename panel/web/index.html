@@ -336,6 +336,11 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         <div class="card">
           <div class="label" data-i18n="hostname">هاست</div>
           <div class="big mono ltr-num" id="statHost">—</div>
+          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+            <span id="roleBadge" class="badge warn" style="display:none"></span>
+            <span id="ip4Badge" class="badge warn ltr-num" style="display:none"></span>
+            <span id="ip6Badge" class="badge warn ltr-num" style="display:none"></span>
+          </div>
         </div>
         <div class="card">
           <div class="label" data-i18n="uptime">آپ‌تایم</div>
@@ -478,7 +483,7 @@ var I18N = {
     phBackpack:"تانل Reverse", phSmtp:"تانل SMTP Spoof", phDns:"تانل Slipstream / DNSTT",
     soon:"به‌زودی", benchTitle:"تست هوشمند",
     benchBtn:"اجرای تست", benchPh:"IP هدف (پیش‌فرض PEER در state.conf)",
-    benchOk:"قابل استفاده", benchBad:"نامناسب", benchRtt:"RTT", benchNoRtt:"—",
+    benchOk:"قابل استفاده", benchBad:"نامناسب", benchRtt:"RTT", benchNoRtt:"—", benchJitter:"جیتِر", benchLoss:"تخلخل",
     benchTcp:"TCP", benchUdp53:"UDP 53",
     nodesTitle:"نودها",
     iranMaster:"ایران مستر", iranMasterPh:"پنل مدیریت سرور ایران — مرحله ۳",
@@ -488,7 +493,8 @@ var I18N = {
     downloadBackup:"دانلود بکاپ", backupErr:"خطا در دانلود بکاپ",
     active:"فعال", inactive:"غیرفعال", noUnits:"واحد sb-tunnel یافت نشد",
     noSummary:"state.conf موجود نیست", used:"استفاده‌شده", total:"کل", load:"بار",
-    start:"راه‌اندازی", stop:"توقف", restart:"ایستارت", svcBusy:"در حال اجرا…"
+    start:"راه‌اندازی", stop:"توقف", restart:"ایستارت", svcBusy:"در حال اجرا…",
+    roleIran:"ایران", roleForeign:"خارج", roleUnknown:"نامشخص", roleSrc:"منبع", roleErr:"خطا در تغییر نقش"
   },
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
@@ -502,7 +508,7 @@ var I18N = {
     phBackpack:"Reverse tunnel", phSmtp:"SMTP Spoof tunnel", phDns:"Slipstream / DNSTT tunnel",
     soon:"Coming soon", benchTitle:"Smart Bench",
     benchBtn:"Run Test", benchPh:"Target IP (default: PEER from state.conf)",
-    benchOk:"Suitable", benchBad:"Not ideal", benchRtt:"RTT", benchNoRtt:"—",
+    benchOk:"Suitable", benchBad:"Not ideal", benchRtt:"RTT", benchNoRtt:"—", benchJitter:"Jitter", benchLoss:"Loss",
     benchTcp:"TCP", benchUdp53:"UDP 53",
     nodesTitle:"Nodes",
     iranMaster:"Iran Master", iranMasterPh:"Iran server control panel — Step 3",
@@ -512,7 +518,8 @@ var I18N = {
     downloadBackup:"Download Backup", backupErr:"Backup download error",
     active:"active", inactive:"inactive", noUnits:"No sb-tunnel units found",
     noSummary:"state.conf not found", used:"used", total:"total", load:"load",
-    start:"Start", stop:"Stop", restart:"Restart", svcBusy:"Working…"
+    start:"Start", stop:"Stop", restart:"Restart", svcBusy:"Working…",
+    roleIran:"Iran", roleForeign:"Foreign", roleUnknown:"Unknown", roleSrc:"Source", roleErr:"Role change error"
   }
 };
 var lang = localStorage.getItem("jp_lang") || "fa";
@@ -726,17 +733,35 @@ async function runBench(){
     ["443","8443","587"].forEach(function(p){
       tcpParts.push('<span class="ltr-num">' + d.benchTcp + " " + p + ": " + (tcp[p] ? "✓" : "✗") + '</span>');
     });
-    var pingOk = j.ping ? j.ping.ok : false;
-    var rttLabel = (pingOk && j.rtt_ms > 0) ? '<span class="ltr-num">' + j.rtt_ms + " ms</span>" : d.benchNoRtt;
-    var html = '<div style="margin-bottom:12px;font-size:13px;color:var(--muted)">' +
+    var rs = j.rtt_stats || {};
+    var availMs = (rs.ok && rs.avail > 0) ? (rs.avg_ms || 0).toFixed(1) + " ms" : d.benchNoRtt;
+    var jitter = (rs.ok && rs.avail > 1) ? " · " + d.benchJitter + " " + (rs.jitter_ms || 0).toFixed(1) + " ms" : "";
+    var loss = (rs.ok) ? " · " + d.benchLoss + " " + (rs.loss_pct || 0) + "%" : "";
+    var roleLine = "";
+    if(j.role && j.role.role){
+      var roleTxt = j.role.role === "iran" ? d.roleIran : (j.role.role === "foreign" ? d.roleForeign : d.roleUnknown);
+      roleLine = '<span style="margin-right:8px;color:var(--violet);font-weight:600">' + roleTxt + "</span>";
+    }
+    var ipv6Line = "";
+    if(j.ipv6 && j.ipv6_result){
+      ipv6Line = '<div style="margin-top:8px;padding:8px 12px;background:rgba(167,139,250,.08);border-radius:8px;font-size:12.5px;color:var(--muted)">' +
+                 '<span style="color:var(--violet);font-weight:600">IPv6</span> ' + esc(j.target) +
+                 ' · ' + d.benchRtt + " " + (j.ipv6_result.rtt_stats && j.ipv6_result.rtt_stats.avg_ms ? j.ipv6_result.rtt_stats.avg_ms.toFixed(1)+" ms" : "—") +
+                 ' · ' + d.benchLoss + " " + (j.ipv6_result.rtt_stats ? (j.ipv6_result.rtt_stats.loss_pct||0)+"%" : "—") +
+                 '</div>';
+    }
+    var html = roleLine +
+      '<div style="margin-bottom:12px;font-size:13px;color:var(--muted)">' +
       '<span class="ltr-num" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace">' + esc(j.target) + '</span> · ' +
-      rttLabel + " · " + d.benchUdp53 + ": " + (j.udp53 ? "✓" : "✗") + " · " +
-      tcpParts.join(" · ") + '</div>';
+      d.benchRtt + " " + availMs + jitter + loss + " · " +
+      d.benchUdp53 + ": " + (j.udp53 ? "✓" : "✗") + " · " +
+      tcpParts.join(" · ") + '</div>' +
+      ipv6Line;
     var recs = j.recommend || [];
     html += recs.map(function(rc){
       var cls = rc.good ? "ok" : "warn";
       var label = rc.good ? d.benchOk : d.benchBad;
-      var rtt = (rc.good && rc.rtt_ms > 0) ? ' <span class="ltr-num" style="font-size:11.5px;color:var(--muted)">' + d.benchRtt + " " + rc.rtt_ms + " ms</span>" : "";
+      var rtt = (rc.good && rc.rtt_ms > 0) ? ' <span class="ltr-num" style="font-size:11.5px;color:var(--muted)">' + d.benchRtt + " " + (rc.rtt_ms||0).toFixed(1) + " ms</span>" : "";
       return '<div class="bench-row"><div><span class="bname">' + esc(rc.name) + '</span>' +
              '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + esc(rc.reason || "") + "</div></div>" +
              '<span class="badge ' + cls + '">' + label + rtt + "</span></div>";
@@ -758,6 +783,43 @@ function render(data){
   var units = (data && data.tunnel && data.tunnel.units) || [];
   var activeCount = units.filter(function(u){ return u.active === "active"; }).length;
   document.getElementById("statUnits").textContent = activeCount + " / " + units.length;
+
+  /* role + IP badges */
+  var role = data && data.role ? data.role : {};
+  var roleBadge = document.getElementById("roleBadge");
+  var ip4Badge = document.getElementById("ip4Badge");
+  var ip6Badge = document.getElementById("ip6Badge");
+  if(roleBadge){
+    var roleTxt = role.role === "iran" ? d.roleIran : (role.role === "foreign" ? d.roleForeign : d.roleUnknown);
+    if(role.country) roleTxt += " · " + role.country;
+    roleBadge.textContent = roleTxt;
+    roleBadge.className = "badge " + (role.role === "iran" ? "ok" : (role.role === "foreign" ? "warn" : "bad")) + " ltr-num";
+    roleBadge.style.display = "inline-flex";
+    roleBadge.title = d.roleSrc + ": " + (role.source || "unknown");
+    if(role.role === "iran") roleBadge.onclick = function(){ switchRole("foreign"); };
+    else if(role.role === "foreign") roleBadge.onclick = function(){ switchRole("iran"); };
+    else roleBadge.onclick = null;
+  }
+  if(ip4Badge){
+    if(role.ipv4){
+      ip4Badge.textContent = "IPv4 " + role.ipv4;
+      ip4Badge.style.display = "inline-flex";
+      ip4Badge.className = "badge ok ltr-num";
+    } else {
+      ip4Badge.style.display = "none";
+    }
+  }
+  if(ip6Badge){
+    if(role.ipv6){
+      ip6Badge.textContent = "IPv6 " + role.ipv6;
+      ip6Badge.style.display = "inline-flex";
+      ip6Badge.className = "badge warn ltr-num";
+    } else {
+      ip6Badge.textContent = "IPv6 —";
+      ip6Badge.style.display = "inline-flex";
+      ip6Badge.className = "badge bad ltr-num";
+    }
+  }
 
   var cpuPct = Math.min(100, Number(st.cpu_load || 0) * 10);
   setRing("ringCpu", "pctCpu", cpuPct);
@@ -802,8 +864,27 @@ function render(data){
 }
 function esc(s){
   return String(s).replace(/[&<>"']/g, function(c){
-    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    return {"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;"}[c];
   });
+}
+
+async function switchRole(to){
+  var d = I18N[lang];
+  try{
+    var r = await fetch("/api/role", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      credentials:"same-origin",
+      body: JSON.stringify({role: to})
+    });
+    var j = await r.json();
+    if(!j.ok){
+      alert(d.roleErr + ": " + (j.error || r.status));
+    }
+    loadStatus();
+  }catch(e){
+    alert(d.roleErr + ": " + e);
+  }
 }
 
 /* ---- boot ---- */
