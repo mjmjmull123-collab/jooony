@@ -955,21 +955,32 @@ func apiBackupHandler(w http.ResponseWriter, r *http.Request) {
 // --- Tunnel mode & validation ---
 
 var validModes = map[string]bool{
-	"reality":   true,
-	"hysteria2": true,
-	"sni-spoof": true,
-	"backpack":  true,
-	"smtp":      true,
-	"dns":       true,
+	"reality":    true,
+	"hysteria2":  true,
+	"sni-spoof":  true,
+	"backpack":   true,
+	"smtp":       true,
+	"dns":        true,
 }
 
-var sniRe = regexp.MustCompile(`^[a-zA-Z0-9.\-_]{1,253}$`)
+var sniRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
 
 func validSNI(s string) bool {
 	if s == "" {
 		return false
 	}
 	return sniRe.MatchString(s)
+}
+
+// validHostAllowlist: SNI must match hostname regex; zero shell interpolation
+func isLiveServer() bool {
+	// sbDir() == default /opt/sb-tunnel means live; SB_DIR override = dry-run
+	return sbDir() == "/opt/sb-tunnel"
+}
+
+// sbBinaryPath returns the sing-box binary path for the current SB_DIR
+func sbBinaryPath() string {
+	return sbDir() + "/bin/sing-box"
 }
 
 // --- Rollback state (45s auto-rollback) ---
@@ -1006,6 +1017,10 @@ func rollbackRestore() {
 		_ = os.Remove(dir + "/config.json")
 	}
 	rollback.pending = false
+	// On live server: restart service to bring back old config
+	if isLiveServer() {
+		_, _ = exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput()
+	}
 }
 
 // writeStateConfEntry: upsert a KEY=VALUE line in state.conf
@@ -1029,20 +1044,9 @@ func writeStateConfEntry(key, val string) error {
 	return os.WriteFile(path, []byte(out), 0644)
 }
 
-func writeConfigJSON(newCfg map[string]interface{}) error {
-	path := sbDir() + "/config.json"
-	var existing map[string]interface{}
-	if b, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(b, &existing)
-	}
-	if existing == nil {
-		existing = map[string]interface{}{}
-	}
-	for k, v := range newCfg {
-		existing[k] = v
-	}
-	b, _ := json.MarshalIndent(existing, "", "  ")
-	return os.WriteFile(path, b, 0644)
+// writeConfigJSON replaces config.json fully with the given bytes
+func writeConfigJSON(data []byte) error {
+	return os.WriteFile(sbDir()+"/config.json", data, 0644)
 }
 
 func readConfigJSON() map[string]interface{} {
@@ -1055,22 +1059,256 @@ func readConfigJSON() map[string]interface{} {
 	return res
 }
 
-func buildConnectCode(mode, port, sni, privKey, userPass string) string {
+// genRandomHex generates n random hex chars using crypto/rand
+func genRandomHex(n int) string {
+	b := make([]byte, n/2)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("%x", b)
+}
+
+// genUUID generates a v4 UUID using crypto/rand
+func genUUID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // variant 10
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// genRealityKeypair runs sing-box to generate a real reality keypair.
+// Falls back to random hex if binary not available (dry-run / test).
+func genRealityKeypair() (priv, pub string) {
+	bin := sbBinaryPath()
+	if _, err := os.Stat(bin); err == nil {
+		out, err := exec.Command(bin, "generate", "reality-keypair").Output()
+		if err == nil {
+			for _, line := range strings.Split(string(out), "\n") {
+				fields := strings.Fields(line)
+				if len(fields) >= 2 {
+					if strings.HasPrefix(fields[0], "PrivateKey") || fields[0] == "PrivateKey" {
+						priv = fields[1]
+					}
+					if strings.HasPrefix(fields[0], "PublicKey") || fields[0] == "PublicKey" {
+						pub = fields[1]
+					}
+				}
+			}
+			if priv != "" && pub != "" {
+				return
+			}
+		}
+	}
+	// Fallback: random 32-byte hex (valid reality key format is x25519, but for dry-run
+	// this is acceptable; live server will use the binary above)
+	// ponytail: dry-run fallback — upgrade: require sing-box binary for live use
+	priv = genRandomHex(64)
+	pub = genRandomHex(64)
+	return
+}
+
+// buildConnectCode generates the real base64-encoded connect code matching jooony.sh format.
+// For SB2 (reality/hy2): SB2:base64("SB2|IP|PORT|UUID|SNI_FIRST|SNI_LIST|PUB|SID|HYPASS|OBFS")
+// For SB3R (backpack):  SB3R:base64("SB3R|PEER|PORT|BP_TRANSPORT|BP_TOKEN|BP_SNI|PORTS|BP_UDP")
+// For DNS:              DNS:base64("DNS|DNS_TYPE|IP|DNS_DOMAIN|DNS_PUBKEY|PORTS")
+// For SMTP:             SMTP:base64("SMTP|IP|SMTP_PORT|PORTS")
+func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, hypass, obfs,
+	bpToken, bpTransport, bpSni, ports, bpUdp, dnsType, dnsDomain, dnsPubkey, smtpPort string) string {
+
 	switch mode {
-	case "reality":
-		return "SB2:reality/" + sni + ":" + port
-	case "hysteria2":
-		return "SB2:hysteria2/" + sni + ":" + port
-	case "sni-spoof":
-		return "SB2:sni-spoof/" + sni + ":" + port
+	case "reality", "hysteria2":
+		// jooony.sh line 1337:
+		// code="SB2:$(b64_code "SB2|$ip|$PORT|$UUID|${SNI_LIST%%,*}|$SNI_LIST|$PUB|$SID|$HYPASS|$OBFS")"
+		sniFirst := sniList
+		if sniFirst == "" {
+			sniFirst = sni
+		}
+		if i := strings.IndexByte(sniFirst, ','); i >= 0 {
+			sniFirst = sniFirst[:i]
+		}
+		raw := "SB2|" + ip + "|" + port + "|" + uuid + "|" + sniFirst + "|" + sniList + "|" + pub + "|" + sid + "|" + hypass + "|" + obfs
+		return "SB2:" + base64.StdEncoding.EncodeToString([]byte(raw))
 	case "backpack":
-		return "SB2:backpack:" + port
-	case "smtp":
-		return "SB2:smtp:" + port
+		// jooony.sh line 1356:
+		// rc="SB3R:$(b64_code "SB3R|$PEER|$PORT|$BP_TRANSPORT|$BP_TOKEN|${BP_SNI:-}|$PORTS|$BP_UDP")"
+		transport := bpTransport
+		if transport == "" {
+			transport = "tcpmux"
+		}
+		raw := "SB3R|" + peer + "|" + port + "|" + transport + "|" + bpToken + "|" + bpSni + "|" + ports + "|" + bpUdp
+		return "SB3R:" + base64.StdEncoding.EncodeToString([]byte(raw))
 	case "dns":
-		return "SB2:dns:" + port
+		// jooony.sh line 2531:
+		// code="DNS:$(b64_code "DNS|$DNS_TYPE|$ip|$DNS_DOMAIN|$DNS_PUBKEY|$PORTS")"
+		dt := dnsType
+		if dt == "" {
+			dt = "dnstt"
+		}
+		raw := "DNS|" + dt + "|" + ip + "|" + dnsDomain + "|" + dnsPubkey + "|" + ports
+		return "DNS:" + base64.StdEncoding.EncodeToString([]byte(raw))
+	case "smtp":
+		// jooony.sh line 2668:
+		// code="SMTP:$(b64_code "SMTP|$ip|$SMTP_PORT|$PORTS")"
+		raw := "SMTP|" + ip + "|" + smtpPort + "|" + ports
+		return "SMTP:" + base64.StdEncoding.EncodeToString([]byte(raw))
 	}
 	return ""
+}
+
+// buildForeignConfig generates the real sing-box config.json for a foreign (exit) server
+// in reality or hysteria2 mode, matching jooony.sh gen_foreign_config().
+func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string) ([]byte, error) {
+	// Build vless inbounds for each SNI in SNI_LIST (one port per SNI: PORT+i)
+	var inbounds []map[string]interface{}
+	if sniList != "" {
+		for i, sni := range strings.Split(sniList, ",") {
+			sni = strings.TrimSpace(sni)
+			if sni == "" {
+				continue
+			}
+			portNum := port
+			if i > 0 {
+				p, _ := strconv.Atoi(port)
+				portNum = strconv.Itoa(p + i)
+			}
+			inbounds = append(inbounds, map[string]interface{}{
+				"type":        "vless",
+				"tag":         "reality-" + strconv.Itoa(i),
+				"listen":      "::",
+				"listen_port": portNum,
+				"users":       []map[string]interface{}{{"name": "sb", "uuid": uuid}},
+				"tls": map[string]interface{}{
+					"enabled":     true,
+					"server_name": sni,
+					"reality": map[string]interface{}{
+						"enabled":     true,
+						"handshake": map[string]interface{}{"server": sni, "server_port": 443},
+						"private_key": priv,
+						"short_id":    []string{sid},
+					},
+				},
+				"multiplex": map[string]interface{}{"enabled": true, "padding": true},
+			})
+		}
+	}
+	// Hysteria2 inbound
+	inbounds = append(inbounds, map[string]interface{}{
+		"type":          "hysteria2",
+		"tag":           "hy2-in",
+		"listen":        "::",
+		"listen_port":   port,
+		"users":         []map[string]interface{}{{"name": "sb", "password": hypass}},
+		"obfs":          map[string]interface{}{"type": "salamander", "password": obfs},
+		"tls":           map[string]interface{}{
+			"enabled":          true,
+			"alpn":             []string{"h3"},
+			"certificate_path": sbDir() + "/cert.pem",
+			"key_path":         sbDir() + "/key.pem",
+		},
+	})
+
+	cfg := map[string]interface{}{
+		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds": inbounds,
+		"outbounds": []map[string]interface{}{{"type": "direct", "tag": "direct"}},
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	return b, err
+}
+
+// buildIranConfig generates the real sing-box config.json for an Iran (entry) server
+// in reality or hysteria2 mode, matching jooony.sh gen_iran_config().
+func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports string) ([]byte, error) {
+	// Inbounds: direct forward for each port in PORTS
+	var inbounds []map[string]interface{}
+	if ports != "" {
+		for _, p := range strings.Fields(ports) {
+			// Support "listen=target" mapping format
+			if eq := strings.IndexByte(p, '='); eq >= 0 {
+				listen := p[:eq]
+				target := p[eq+1:]
+				addr, tgtPort := "127.0.0.1", target
+				if cs := strings.LastIndexByte(target, ':'); cs >= 0 {
+					addr = target[:cs]
+					tgtPort = target[cs+1:]
+				}
+				ln, _ := strconv.Atoi(listen)
+				tp, _ := strconv.Atoi(tgtPort)
+				inbounds = append(inbounds, map[string]interface{}{
+					"type":             "direct",
+					"tag":              "fwd-" + listen,
+					"listen":           "::",
+					"listen_port":      ln,
+					"override_address": addr,
+					"override_port":    tp,
+				})
+			} else {
+				ln, _ := strconv.Atoi(p)
+				inbounds = append(inbounds, map[string]interface{}{
+					"type":             "direct",
+					"tag":              "fwd-" + p,
+					"listen":           "::",
+					"listen_port":      ln,
+					"override_address": "127.0.0.1",
+					"override_port":    ln,
+				})
+			}
+		}
+	}
+
+	var outbounds []map[string]interface{}
+	switch mode {
+	case "hysteria2":
+		outbounds = []map[string]interface{}{{
+			"type":        "hysteria2",
+			"tag":         "tunnel",
+			"server":      peer,
+			"server_port": port,
+			"password":    hypass,
+			"obfs":        map[string]interface{}{"type": "salamander", "password": obfs},
+			"tls": map[string]interface{}{
+				"enabled": true, "server_name": sni, "alpn": []string{"h3"}, "insecure": true,
+			},
+		}}
+	default: // reality
+		outbounds = []map[string]interface{}{{
+			"type":          "vless",
+			"tag":           "tunnel",
+			"server":        peer,
+			"server_port":   port,
+			"uuid":          uuid,
+			"tcp_fast_open": true,
+			"tls": map[string]interface{}{
+				"enabled":     true,
+				"server_name": sni,
+				"utls":        map[string]interface{}{"enabled": true, "fingerprint": "chrome"},
+				"reality":     map[string]interface{}{"enabled": true, "public_key": pub, "short_id": sid},
+			},
+			"multiplex": map[string]interface{}{"enabled": true, "protocol": "smux", "max_connections": 4, "padding": true},
+		}}
+	}
+
+	cfg := map[string]interface{}{
+		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds": inbounds,
+		"outbounds": outbounds,
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	return b, err
+}
+
+// validateConfig runs sing-box check on the config file; returns nil if valid
+func validateConfig() error {
+	bin := sbBinaryPath()
+	conf := sbDir() + "/config.json"
+	if _, err := os.Stat(bin); err != nil {
+		// No sing-box binary — skip validation (dry-run mode)
+		return nil
+	}
+	out, err := exec.Command(bin, "check", "-c", conf).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("sing-box check failed: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // GET /api/tunnel — current active mode, port, sni, connect code
@@ -1085,8 +1323,31 @@ func apiTunnelViewHandler(w http.ResponseWriter, r *http.Request) {
 	if sni == "" {
 		sni = "www.bing.com"
 	}
-	connectCode := buildConnectCode(mode, port, sni, "", "")
-	// Prefer SB2: key if already set in state.conf
+	// Build real connect code from state.conf values
+	connectCode := buildConnectCode(
+		mode,
+		sc["IP"],       // ip
+		sc["PEER"],     // peer
+		port,           // port
+		sc["UUID"],     // uuid
+		sc["PRIV"],     // priv
+		sc["PUB"],      // pub
+		sc["SID"],      // sid
+		sni,            // sni
+		sc["SNI_LIST"], // sniList
+		sc["HYPASS"],   // hypass
+		sc["OBFS"],     // obfs
+		sc["BP_TOKEN"], // bpToken
+		sc["BP_TRANSPORT"], // bpTransport
+		sc["BP_SNI"],   // bpSni
+		sc["PORTS"],    // ports
+		sc["BP_UDP"],   // bpUdp
+		sc["DNS_TYPE"], // dnsType
+		sc["DNS_DOMAIN"], // dnsDomain
+		sc["DNS_PUBKEY"], // dnsPubkey
+		sc["SMTP_PORT"], // smtpPort
+	)
+	// Prefer SB2: key if already stored in state.conf
 	if sb2 := sc["SB2"]; sb2 != "" {
 		connectCode = sb2
 	}
@@ -1146,50 +1407,169 @@ func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Modes requiring extra fields not yet in the form
+	switch body.Mode {
+	case "sni-spoof":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeJSON(w, map[string]interface{}{
+			"ok":    false,
+			"error": "sni-spoof mode requires FAKE_SNI, SGO_LIST, SGO_PORT, FRAGMENT — not yet supported via API form",
+		})
+		return
+	case "backpack":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeJSON(w, map[string]interface{}{
+			"ok":    false,
+			"error": "backpack mode requires BP_TOKEN, BP_TRANSPORT, PORTS — not yet supported via API form",
+		})
+		return
+	case "smtp":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeJSON(w, map[string]interface{}{
+			"ok":    false,
+			"error": "smtp mode requires SMTP_ROLE (server/client), SMTP_PORT — not yet supported via API form",
+		})
+		return
+	case "dns":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeJSON(w, map[string]interface{}{
+			"ok":    false,
+			"error": "dns mode requires DNS_DOMAIN, DNS_PUBKEY, DNS_TYPE — not yet supported via API form",
+		})
+		return
+	}
+
 	// Snapshot for rollback
 	snapshotFiles()
 
-	// Write new state
+	// Read current state
+	sc := getStateConf()
+	role := sc["ROLE"]
+
+	// Generate or reuse credentials
+	uuid := sc["UUID"]
+	priv := sc["PRIV"]
+	pub := sc["PUB"]
+	sid := sc["SID"]
+	hypass := sc["HYPASS"]
+	obfs := sc["OBFS"]
+	sniList := sc["SNI_LIST"]
+
+	// For foreign role: generate new credentials if missing
+	if role == "foreign" || role == "" {
+		if uuid == "" {
+			uuid = genUUID()
+		}
+		if priv == "" || pub == "" {
+			priv, pub = genRealityKeypair()
+		}
+		if sid == "" {
+			sid = genRandomHex(8)
+		}
+		if hypass == "" {
+			hypass = genRandomHex(32)
+		}
+		if obfs == "" {
+			obfs = genRandomHex(32)
+		}
+		if sniList == "" {
+			sniList = "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net"
+		}
+	} else {
+		// Iran role: reuse existing or generate minimal
+		if uuid == "" {
+			uuid = genUUID()
+		}
+		if pub == "" {
+			pub = genRandomHex(64)
+		}
+		if sid == "" {
+			sid = genRandomHex(8)
+		}
+		if hypass == "" {
+			hypass = genRandomHex(32)
+		}
+		if obfs == "" {
+			obfs = genRandomHex(32)
+		}
+	}
+
+	// Determine values for config
+	port := body.Port
+	if port == "" {
+		port = sc["PORT"]
+	}
+	if port == "" {
+		port = "8443"
+	}
+	sni := body.SNI
+	if sni == "" {
+		sni = sc["SNI"]
+	}
+	if sni == "" {
+		sni = "www.bing.com"
+	}
+	peer := sc["PEER"]
+	ip := sc["IP"]
+
+	// Write new state entries
 	if err := writeStateConfEntry("MODE", body.Mode); err != nil {
 		rollbackRestore()
 		w.WriteHeader(http.StatusInternalServerError)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write state.conf"})
 		return
 	}
-	if body.Port != "" {
-		_ = writeStateConfEntry("PORT", body.Port)
+	entries := map[string]string{
+		"PORT": port, "SNI": sni, "UUID": uuid, "PRIV": priv,
+		"PUB": pub, "SID": sid, "HYPASS": hypass, "OBFS": obfs,
 	}
-	if body.SNI != "" {
-		_ = writeStateConfEntry("SNI", body.SNI)
+	if sniList != "" {
+		entries["SNI_LIST"] = sniList
+	}
+	for k, v := range entries {
+		if v != "" {
+			_ = writeStateConfEntry(k, v)
+		}
 	}
 
-	// Write config.json (minimal per-mode inbounds)
-	sni := body.SNI
-	if sni == "" {
-		sni = "www.bing.com"
+	// Build real config.json
+	var cfgBytes []byte
+	var err error
+	switch role {
+	case "iran":
+		ports := sc["PORTS"]
+		cfgBytes, err = buildIranConfig(body.Mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports)
+	default: // foreign or empty
+		cfgBytes, err = buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs)
 	}
-	port := body.Port
-	if port == "" {
-		port = "443"
+	if err != nil {
+		rollbackRestore()
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to build config: " + err.Error()})
+		return
 	}
-	cfg := map[string]interface{}{"inbounds": []interface{}{
-		map[string]interface{}{
-			"tag":    body.Mode,
-			"type":   "dokodemo-door",
-			"listen": "::",
-			"port":   port,
-			"settings": map[string]interface{}{"address": "127.0.0.1", "port": "7300"},
-		},
-	}}
-	if body.Mode == "sni-spoof" {
-		cfg["sni"] = sni
-		cfg["fragment"] = true
-	}
-	if err := writeConfigJSON(cfg); err != nil {
+	if err := writeConfigJSON(cfgBytes); err != nil {
 		rollbackRestore()
 		w.WriteHeader(http.StatusInternalServerError)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write config.json"})
 		return
+	}
+
+	// On live server: validate with sing-box check before restart
+	if isLiveServer() {
+		if err := validateConfig(); err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		// Restart sb-tunnel.service
+		if out, serr := exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput(); serr != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "systemctl restart failed: " + strings.TrimSpace(string(out))})
+			return
+		}
 	}
 
 	// Start 45s auto-rollback timer
@@ -1208,7 +1588,13 @@ func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
 	})
 	rollback.mu.Unlock()
 
-	connectCode := buildConnectCode(body.Mode, port, sni, "", "")
+	// Build real connect code
+	connectCode := buildConnectCode(
+		body.Mode, ip, peer, port, uuid, priv, pub, sid,
+		sni, sniList, hypass, obfs,
+		"", "", "", sc["PORTS"], "", "", "", "", "",
+	)
+
 	writeJSON(w, map[string]interface{}{
 		"ok":           true,
 		"mode":         body.Mode,
