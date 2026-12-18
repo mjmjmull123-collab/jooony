@@ -22,6 +22,29 @@ import (
 //go:embed web/index.html
 var pageHTML string
 
+// Decoy page: clean neutral HTML, zero mention of Jooony/tunnel/login
+const decoyHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Site Under Maintenance</title>
+<style>
+body{display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;
+font-family:system-ui,-apple-system,sans-serif;background:#f5f5f5;color:#333}
+.box{text-align:center;padding:40px;max-width:400px}
+h1{font-size:1.4rem;margin:0 0 12px}
+p{color:#666;font-size:.95rem;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="box">
+<h1>Site Under Maintenance</h1>
+<p>This website is temporarily unavailable. Please check back later.</p>
+</div>
+</body>
+</html>`
+
 type PanelConfig struct {
 	Password string
 }
@@ -30,34 +53,24 @@ var (
 	config   PanelConfig
 	sessMu   sync.Mutex
 	sessions = map[string]time.Time{}
+	// sbDirOverride: set via SB_DIR env, empty = default /opt/sb-tunnel
+	sbDirOverride string
 )
 
 const sessionTTL = 24 * time.Hour
 
+func sbDir() string {
+	if sbDirOverride != "" {
+		return sbDirOverride
+	}
+	if env := os.Getenv("SB_DIR"); env != "" {
+		return env
+	}
+	return "/opt/sb-tunnel"
+}
+
 // allowed sb-tunnel systemd units: strict whitelist, zero shell interpolation
 var unitRe = regexp.MustCompile(`^sb-tunnel(-[a-z0-9]+)?\.service$`)
-
-func allowedUnits() []string {
-	out, err := exec.Command("systemctl", "list-unit-files", "sb-tunnel*.service", "--no-pager", "--no-legend").Output()
-	if err != nil {
-		return []string{}
-	}
-	var names []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 {
-			continue
-		}
-		n := f[0]
-		if unitRe.MatchString(n) {
-			names = append(names, n)
-		}
-	}
-	if len(names) == 0 {
-		names = []string{"sb-tunnel.service"}
-	}
-	return names
-}
 
 func isAllowedUnit(name string) bool {
 	return unitRe.MatchString(name)
@@ -82,11 +95,6 @@ type RoleInfo struct {
 	City     string `json:"city"`
 }
 
-// panelConfDir / panelConfFile — role override lives in /opt/sb-tunnel/panel.conf
-// alongside the password. panel.conf may hold:
-//   <password>            (line 1, existing)
-//   ROLE_OVERRIDE=iran|foreign
-const panelDir   = "/opt/sb-tunnel"
 const panelConfF = "/opt/sb-tunnel/panel.conf"
 
 func readRoleOverride() string {
@@ -200,6 +208,9 @@ func detectLocalIPs() (ipv4, ipv6 string) {
 				}
 			} else if ip.To16() != nil && ipv6 == "" {
 				if ip.IsLinkLocalMulticast() {
+					continue
+				}
+				if filterPrivateIPv6(ip) {
 					continue
 				}
 				ipv6 = ip.String()
@@ -413,7 +424,7 @@ func getUnits() []map[string]interface{} {
 
 func getStateConf() map[string]string {
 	res := map[string]string{}
-	b, err := os.ReadFile("/opt/sb-tunnel/state.conf")
+	b, err := os.ReadFile(sbDir()+"/state.conf")
 	if err != nil {
 		return res
 	}
@@ -916,11 +927,12 @@ func apiBackupHandler(w http.ResponseWriter, r *http.Request) {
 	if !requireAuth(w, r) {
 		return
 	}
+	dir := sbDir()
 	files := []string{}
-	if _, err := os.Stat("/opt/sb-tunnel/state.conf"); err == nil {
+	if _, err := os.Stat(dir + "/state.conf"); err == nil {
 		files = append(files, "state.conf")
 	}
-	if _, err := os.Stat("/opt/sb-tunnel/config.json"); err == nil {
+	if _, err := os.Stat(dir + "/config.json"); err == nil {
 		files = append(files, "config.json")
 	}
 	if len(files) == 0 {
@@ -928,7 +940,7 @@ func apiBackupHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "nothing to back up"})
 		return
 	}
-	cmd2 := exec.Command("tar", append([]string{"czf", "-", "-C", "/opt/sb-tunnel"}, files...)...)
+	cmd2 := exec.Command("tar", append([]string{"czf", "-", "-C", dir}, files...)...)
 	out, err := cmd2.Output()
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -940,7 +952,333 @@ func apiBackupHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out)
 }
 
+// --- Tunnel mode & validation ---
+
+var validModes = map[string]bool{
+	"reality":   true,
+	"hysteria2": true,
+	"sni-spoof": true,
+	"backpack":  true,
+	"smtp":      true,
+	"dns":       true,
+}
+
+var sniRe = regexp.MustCompile(`^[a-zA-Z0-9.\-_]{1,253}$`)
+
+func validSNI(s string) bool {
+	if s == "" {
+		return false
+	}
+	return sniRe.MatchString(s)
+}
+
+// --- Rollback state (45s auto-rollback) ---
+
+type rollbackState struct {
+	mu           sync.Mutex
+	pending      bool
+	timer        *time.Timer
+	stateBackup  []byte
+	configBackup []byte
+}
+
+var rollback rollbackState
+
+func snapshotFiles() {
+	rollback.mu.Lock()
+	defer rollback.mu.Unlock()
+	rollback.stateBackup, _ = os.ReadFile(sbDir() + "/state.conf")
+	rollback.configBackup, _ = os.ReadFile(sbDir() + "/config.json")
+}
+
+func rollbackRestore() {
+	rollback.mu.Lock()
+	defer rollback.mu.Unlock()
+	dir := sbDir()
+	if len(rollback.stateBackup) > 0 {
+		_ = os.WriteFile(dir+"/state.conf", rollback.stateBackup, 0644)
+	} else {
+		_ = os.Remove(dir + "/state.conf")
+	}
+	if len(rollback.configBackup) > 0 {
+		_ = os.WriteFile(dir+"/config.json", rollback.configBackup, 0644)
+	} else {
+		_ = os.Remove(dir + "/config.json")
+	}
+	rollback.pending = false
+}
+
+// writeStateConfEntry: upsert a KEY=VALUE line in state.conf
+func writeStateConfEntry(key, val string) error {
+	path := sbDir() + "/state.conf"
+	var lines []string
+	if b, err := os.ReadFile(path); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if strings.HasPrefix(line, key+"=") {
+				continue
+			}
+			lines = append(lines, line)
+		}
+	}
+	lines = append(lines, key+"="+val)
+	out := strings.Join(lines, "\n") + "\n"
+	return os.WriteFile(path, []byte(out), 0644)
+}
+
+func writeConfigJSON(newCfg map[string]interface{}) error {
+	path := sbDir() + "/config.json"
+	var existing map[string]interface{}
+	if b, err := os.ReadFile(path); err == nil {
+		_ = json.Unmarshal(b, &existing)
+	}
+	if existing == nil {
+		existing = map[string]interface{}{}
+	}
+	for k, v := range newCfg {
+		existing[k] = v
+	}
+	b, _ := json.MarshalIndent(existing, "", "  ")
+	return os.WriteFile(path, b, 0644)
+}
+
+func readConfigJSON() map[string]interface{} {
+	res := map[string]interface{}{}
+	b, err := os.ReadFile(sbDir() + "/config.json")
+	if err != nil {
+		return res
+	}
+	_ = json.Unmarshal(b, &res)
+	return res
+}
+
+func buildConnectCode(mode, port, sni, privKey, userPass string) string {
+	switch mode {
+	case "reality":
+		return "SB2:reality/" + sni + ":" + port
+	case "hysteria2":
+		return "SB2:hysteria2/" + sni + ":" + port
+	case "sni-spoof":
+		return "SB2:sni-spoof/" + sni + ":" + port
+	case "backpack":
+		return "SB2:backpack:" + port
+	case "smtp":
+		return "SB2:smtp:" + port
+	case "dns":
+		return "SB2:dns:" + port
+	}
+	return ""
+}
+
+// GET /api/tunnel — current active mode, port, sni, connect code
+func apiTunnelViewHandler(w http.ResponseWriter, r *http.Request) {
+	if !requireAuth(w, r) {
+		return
+	}
+	sc := getStateConf()
+	mode := sc["MODE"]
+	port := sc["PORT"]
+	sni := sc["SNI"]
+	if sni == "" {
+		sni = "www.bing.com"
+	}
+	connectCode := buildConnectCode(mode, port, sni, "", "")
+	// Prefer SB2: key if already set in state.conf
+	if sb2 := sc["SB2"]; sb2 != "" {
+		connectCode = sb2
+	}
+	writeJSON(w, map[string]interface{}{
+		"ok":           true,
+		"mode":         mode,
+		"port":         port,
+		"sni":          sni,
+		"connect_code": connectCode,
+		"config":       readConfigJSON(),
+		"rollback":     rollbackPending(),
+	})
+}
+
+func rollbackPending() bool {
+	rollback.mu.Lock()
+	defer rollback.mu.Unlock()
+	return rollback.pending
+}
+
+// POST /api/tunnel/switch {mode, port, sni}
+func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Mode string `json:"mode"`
+		Port string `json:"port"`
+		SNI  string `json:"sni"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	// Strict allowlist validation — zero shell injection
+	if !validModes[body.Mode] {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid mode: " + body.Mode})
+		return
+	}
+	if body.Port != "" {
+		n, err := strconv.Atoi(body.Port)
+		if err != nil || n < 1 || n > 65535 {
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid port: " + body.Port})
+			return
+		}
+	}
+	if body.SNI != "" && !validSNI(body.SNI) {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid SNI"})
+		return
+	}
+
+	// Snapshot for rollback
+	snapshotFiles()
+
+	// Write new state
+	if err := writeStateConfEntry("MODE", body.Mode); err != nil {
+		rollbackRestore()
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write state.conf"})
+		return
+	}
+	if body.Port != "" {
+		_ = writeStateConfEntry("PORT", body.Port)
+	}
+	if body.SNI != "" {
+		_ = writeStateConfEntry("SNI", body.SNI)
+	}
+
+	// Write config.json (minimal per-mode inbounds)
+	sni := body.SNI
+	if sni == "" {
+		sni = "www.bing.com"
+	}
+	port := body.Port
+	if port == "" {
+		port = "443"
+	}
+	cfg := map[string]interface{}{"inbounds": []interface{}{
+		map[string]interface{}{
+			"tag":    body.Mode,
+			"type":   "dokodemo-door",
+			"listen": "::",
+			"port":   port,
+			"settings": map[string]interface{}{"address": "127.0.0.1", "port": "7300"},
+		},
+	}}
+	if body.Mode == "sni-spoof" {
+		cfg["sni"] = sni
+		cfg["fragment"] = true
+	}
+	if err := writeConfigJSON(cfg); err != nil {
+		rollbackRestore()
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write config.json"})
+		return
+	}
+
+	// Start 45s auto-rollback timer
+	rollback.mu.Lock()
+	rollback.pending = true
+	if rollback.timer != nil {
+		rollback.timer.Stop()
+	}
+	rollback.timer = time.AfterFunc(45*time.Second, func() {
+		rollback.mu.Lock()
+		if rollback.pending {
+			rollbackRestore()
+			fmt.Println("[rollback] 45s expired, auto-restored previous config")
+		}
+		rollback.mu.Unlock()
+	})
+	rollback.mu.Unlock()
+
+	connectCode := buildConnectCode(body.Mode, port, sni, "", "")
+	writeJSON(w, map[string]interface{}{
+		"ok":           true,
+		"mode":         body.Mode,
+		"port":         port,
+		"sni":          sni,
+		"connect_code": connectCode,
+		"rollback":     true,
+		"rollback_s":   45,
+	})
+}
+
+// POST /api/tunnel/confirm — cancel rollback timer
+func apiTunnelConfirmHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	rollback.mu.Lock()
+	if rollback.timer != nil {
+		rollback.timer.Stop()
+		rollback.timer = nil
+	}
+	rollback.pending = false
+	rollback.mu.Unlock()
+	writeJSON(w, map[string]interface{}{"ok": true, "confirmed": true})
+}
+
+// POST /api/tunnel/rollback — manual rollback now
+func apiTunnelRollbackHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	rollback.mu.Lock()
+	if rollback.timer != nil {
+		rollback.timer.Stop()
+		rollback.timer = nil
+	}
+	rollback.pending = false
+	rollback.mu.Unlock()
+	rollbackRestore()
+	writeJSON(w, map[string]interface{}{"ok": true, "rolled_back": true})
+}
+
+// filterPrivateIPv6: exclude ULA (fc00::/7) and link-local (fe80::/10)
+func filterPrivateIPv6(ip net.IP) bool {
+	if ip.To4() != nil {
+		return false
+	}
+	if ip[0]&0xfe == 0xfc { // fc00::/7 = ULA (includes fd00::/8)
+		return true
+	}
+	if ip[0]&0xff == 0xfe && ip[1]&0xc0 == 0x80 { // fe80::/10 = link-local
+		return true
+	}
+	return false
+}
+
 func main() {
+	// SB_DIR: if set, use it instead of /opt/sb-tunnel for all data files
+	if env := os.Getenv("SB_DIR"); env != "" {
+		sbDirOverride = env
+	}
+
 	panelConf := "/opt/sb-tunnel/panel.conf"
 	if envPass := os.Getenv("PANEL_PASS"); envPass != "" {
 		config.Password = envPass
@@ -966,22 +1304,96 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/login", loginHandler)
-	mux.HandleFunc("/logout", logoutHandler)
+
+	// Decoy handler: clean neutral page, zero Jooony mention
+	dec := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(decoyHTML))
+	}
+
+	// Panel page handler: serves index.html (login JS decides auth)
+	panelPage := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(pageHTML))
+	}
+
+	// Register tunnel API routes
+	mux.HandleFunc("/api/tunnel", apiTunnelViewHandler)
+	mux.HandleFunc("/api/tunnel/switch", apiTunnelSwitchHandler)
+	mux.HandleFunc("/api/tunnel/confirm", apiTunnelConfirmHandler)
+	mux.HandleFunc("/api/tunnel/rollback", apiTunnelRollbackHandler)
+
+	// Existing API routes
 	mux.HandleFunc("/api/status", apiStatusHandler)
 	mux.HandleFunc("/api/role", apiRoleHandler)
 	mux.HandleFunc("/api/service/action", apiServiceActionHandler)
 	mux.HandleFunc("/api/logs", apiLogsHandler)
 	mux.HandleFunc("/api/benchmark", apiBenchmarkHandler)
 	mux.HandleFunc("/api/backup", apiBackupHandler)
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
+	mux.HandleFunc("/logout", logoutHandler)
+
+	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
+	pp := os.Getenv("PANEL_PATH")
+	if pp != "" {
+		// Normalize to leading slash
+		if !strings.HasPrefix(pp, "/") {
+			pp = "/" + pp
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(pageHTML))
-	})
+		// Under secret prefix: serve panel
+		mux.HandleFunc(pp+"/", func(w http.ResponseWriter, r *http.Request) {
+			// Strip prefix so sub-paths work normally
+			sub := strings.TrimPrefix(r.URL.Path, pp+"/")
+			switch {
+			case sub == "login" || sub == "":
+				// login form or panel root
+				if sub == "login" && r.Method == http.MethodPost {
+					loginHandler(w, r)
+				} else {
+					panelPage(w, r)
+				}
+			default:
+				// API routes under prefix
+				// Net/http won't re-route, so handle inline
+				switch sub {
+				case "api/status":
+					apiStatusHandler(w, r)
+				case "api/role":
+					apiRoleHandler(w, r)
+				case "api/service/action":
+					apiServiceActionHandler(w, r)
+				case "api/logs":
+					apiLogsHandler(w, r)
+				case "api/benchmark":
+					apiBenchmarkHandler(w, r)
+				case "api/backup":
+					apiBackupHandler(w, r)
+				case "api/tunnel":
+					apiTunnelViewHandler(w, r)
+				case "api/tunnel/switch":
+					apiTunnelSwitchHandler(w, r)
+				case "api/tunnel/confirm":
+					apiTunnelConfirmHandler(w, r)
+				case "api/tunnel/rollback":
+					apiTunnelRollbackHandler(w, r)
+				case "logout":
+					logoutHandler(w, r)
+				default:
+					panelPage(w, r)
+				}
+			}
+		})
+		mux.HandleFunc(pp, func(w http.ResponseWriter, r *http.Request) {
+			panelPage(w, r)
+		})
+		// Root and everything NOT under prefix → decoy
+		mux.HandleFunc("/", dec)
+		// Also intercept /login without prefix → decoy
+		mux.HandleFunc("/login", dec)
+	} else {
+		// No PANEL_PATH: normal routing
+		mux.HandleFunc("/login", loginHandler)
+		mux.HandleFunc("/", panelPage)
+	}
 
 	port := "7788"
 	if p := os.Getenv("PANEL_PORT"); p != "" {
