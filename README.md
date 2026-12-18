@@ -111,4 +111,4 @@ The terminal guide is 100% English (to keep SSH/RTL safe). This section mirrors 
 - **Status/Test:** Check active services, listening ports, and live connection logs.
 - **Edit / Switch:** Change ports, SNI, Auto-Heal, or fast-swap the direct mode without a reinstall.
 - **Stop/Remove:** Cleanly removes `/opt/sb-tunnel/` and its systemd services without touching other apps.
-- **Update:** Menu 7 option 1 always downloads `jooony.sh` (stable). Option 2 always downloads `jooony-beta.sh` (testing). Active configs and tunnels are kept.
+- **Update:** Menu 7 option 1 always downloads `jooony.sh` (stable). Option 2 (Beta) is **currently paused** and routes to Stable — Beta is frozen; use Stable v2.0.0 only.

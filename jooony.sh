@@ -1912,13 +1912,14 @@ update_self() {
   local ch
   ttl "Update  ${D}[STABLE BUILD]${N}"
   printf "  1) ${G}Update Script (Stable)${N}  ${D}switch to jooony.sh stable release${N}\n"
-  printf "  2) ${G}Update Script (Beta)${N}      ${D}(Beta - testing only) track jooony-beta.sh${N}\n"
+  printf "  2) Update Script (Beta)      ${Y}PAUSED${N}  ${D}Beta is paused — use Stable v2.0.0${N}\n"
   printf "  3) ${G}Update Cores${N}                ${D}check & update sing-box / BackPack${N}\n"
   ask ch "Update option" "1"
   case $ch in
     1) _update_stable ;;
+    2) printf "  ${Y}Beta is currently paused — updating Stable v2.0.0${N}\n"; sleep 1; _update_stable ;;
     3) update_cores ;;
-    *) _update_beta ;;
+    *) _update_stable ;;
   esac
 }
 
