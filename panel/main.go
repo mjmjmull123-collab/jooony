@@ -1156,7 +1156,12 @@ func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, 
 
 // buildForeignConfig generates the real sing-box config.json for a foreign (exit) server
 // in reality or hysteria2 mode, matching jooony.sh gen_foreign_config().
+// Port fields are JSON integers (uint16), NOT strings.
 func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string) ([]byte, error) {
+	portNum, perr := strconv.Atoi(port)
+	if perr != nil || portNum < 1 || portNum > 65535 {
+		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
+	}
 	// Build vless inbounds for each SNI in SNI_LIST (one port per SNI: PORT+i)
 	var inbounds []map[string]interface{}
 	if sniList != "" {
@@ -1165,16 +1170,15 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 			if sni == "" {
 				continue
 			}
-			portNum := port
+			lp := portNum
 			if i > 0 {
-				p, _ := strconv.Atoi(port)
-				portNum = strconv.Itoa(p + i)
+				lp = portNum + i
 			}
 			inbounds = append(inbounds, map[string]interface{}{
 				"type":        "vless",
 				"tag":         "reality-" + strconv.Itoa(i),
 				"listen":      "::",
-				"listen_port": portNum,
+				"listen_port":  lp,
 				"users":       []map[string]interface{}{{"name": "sb", "uuid": uuid}},
 				"tls": map[string]interface{}{
 					"enabled":     true,
@@ -1190,12 +1194,12 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 			})
 		}
 	}
-	// Hysteria2 inbound
+	// Hysteria2 inbound — listen_port is integer
 	inbounds = append(inbounds, map[string]interface{}{
 		"type":          "hysteria2",
 		"tag":           "hy2-in",
 		"listen":        "::",
-		"listen_port":   port,
+		"listen_port":   portNum,
 		"users":         []map[string]interface{}{{"name": "sb", "password": hypass}},
 		"obfs":          map[string]interface{}{"type": "salamander", "password": obfs},
 		"tls":           map[string]interface{}{
@@ -1217,7 +1221,13 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 
 // buildIranConfig generates the real sing-box config.json for an Iran (entry) server
 // in reality or hysteria2 mode, matching jooony.sh gen_iran_config().
+// Port fields are JSON integers (uint16), NOT strings.
 func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports string) ([]byte, error) {
+	// Validate main port as int
+	portNum, perr := strconv.Atoi(port)
+	if perr != nil || portNum < 1 || portNum > 65535 {
+		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
+	}
 	// Inbounds: direct forward for each port in PORTS
 	var inbounds []map[string]interface{}
 	if ports != "" {
@@ -1262,7 +1272,7 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports 
 			"type":        "hysteria2",
 			"tag":         "tunnel",
 			"server":      peer,
-			"server_port": port,
+			"server_port":  portNum,
 			"password":    hypass,
 			"obfs":        map[string]interface{}{"type": "salamander", "password": obfs},
 			"tls": map[string]interface{}{
@@ -1274,7 +1284,7 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports 
 			"type":          "vless",
 			"tag":           "tunnel",
 			"server":        peer,
-			"server_port":   port,
+			"server_port":   portNum,
 			"uuid":          uuid,
 			"tcp_fast_open": true,
 			"tls": map[string]interface{}{
@@ -1299,12 +1309,33 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports 
 // validateConfig runs sing-box check on the config file; returns nil if valid
 func validateConfig() error {
 	bin := sbBinaryPath()
-	conf := sbDir() + "/config.json"
+	// Read config bytes so we can validate before overwriting
+	data, err := os.ReadFile(sbDir() + "/config.json")
+	if err != nil {
+		// No config yet — nothing to validate
+		return nil
+	}
+	return validateConfigBytes(bin, data)
+}
+
+// validateConfigBytes writes bytes to a temp file and runs sing-box check on it.
+// Returns nil if valid or if sing-box binary not available.
+func validateConfigBytes(bin string, data []byte) error {
 	if _, err := os.Stat(bin); err != nil {
 		// No sing-box binary — skip validation (dry-run mode)
 		return nil
 	}
-	out, err := exec.Command(bin, "check", "-c", conf).CombinedOutput()
+	tmp, err := os.CreateTemp("", "sb-check-*.json")
+	if err != nil {
+		return fmt.Errorf("cannot create temp config: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("cannot write temp config: %w", err)
+	}
+	tmp.Close()
+	out, err := exec.Command(bin, "check", "-c", tmp.Name()).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("sing-box check failed: %s", strings.TrimSpace(string(out)))
 	}
@@ -1548,6 +1579,15 @@ func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to build config: " + err.Error()})
 		return
 	}
+
+	// Validate with sing-box check on a temp file BEFORE overwriting config.json
+	if err := validateConfigBytes(sbBinaryPath(), cfgBytes); err != nil {
+		rollbackRestore()
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+
 	if err := writeConfigJSON(cfgBytes); err != nil {
 		rollbackRestore()
 		w.WriteHeader(http.StatusInternalServerError)
@@ -1555,14 +1595,8 @@ func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// On live server: validate with sing-box check before restart
+	// On live server: restart service
 	if isLiveServer() {
-		if err := validateConfig(); err != nil {
-			rollbackRestore()
-			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-			return
-		}
 		// Restart sb-tunnel.service
 		if out, serr := exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput(); serr != nil {
 			rollbackRestore()
