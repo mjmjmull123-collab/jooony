@@ -1241,8 +1241,11 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports 
 					addr = target[:cs]
 					tgtPort = target[cs+1:]
 				}
-				ln, _ := strconv.Atoi(listen)
-				tp, _ := strconv.Atoi(tgtPort)
+				ln, errL := strconv.Atoi(listen)
+				tp, errT := strconv.Atoi(tgtPort)
+				if errL != nil || errT != nil || ln < 1 || ln > 65535 || tp < 1 || tp > 65535 {
+					return nil, fmt.Errorf("invalid port mapping %q: must be 1-65535", p)
+				}
 				inbounds = append(inbounds, map[string]interface{}{
 					"type":             "direct",
 					"tag":              "fwd-" + listen,
@@ -1250,18 +1253,21 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports 
 					"listen_port":      ln,
 					"override_address": addr,
 					"override_port":    tp,
-				})
-			} else {
-				ln, _ := strconv.Atoi(p)
-				inbounds = append(inbounds, map[string]interface{}{
-					"type":             "direct",
-					"tag":              "fwd-" + p,
-					"listen":           "::",
-					"listen_port":      ln,
-					"override_address": "127.0.0.1",
-					"override_port":    ln,
-				})
-			}
+					})
+				} else {
+					ln, _ := strconv.Atoi(p)
+					if ln < 1 || ln > 65535 {
+						return nil, fmt.Errorf("invalid forwarded port %q: must be 1-65535", p)
+					}
+					inbounds = append(inbounds, map[string]interface{}{
+						"type":             "direct",
+						"tag":              "fwd-" + p,
+						"listen":           "::",
+						"listen_port":      ln,
+						"override_address": "127.0.0.1",
+						"override_port":    ln,
+					})
+				}
 		}
 	}
 
@@ -1340,6 +1346,324 @@ func validateConfigBytes(bin string, data []byte) error {
 		return fmt.Errorf("sing-box check failed: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// parseSB2Code safely decodes an "SB2:..." connect code into its fields.
+// SB2|IP|PORT|UUID|SNI_FIRST|SNI_LIST|PUB|SID|HYPASS|OBFS — zero shell use.
+func parseSB2Code(code string) (map[string]string, error) {
+	code = strings.TrimSpace(code)
+	if !strings.HasPrefix(code, "SB2:") {
+		return nil, fmt.Errorf("connect code must start with SB2:")
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(code, "SB2:"))
+	if err != nil {
+		return nil, fmt.Errorf("connect code is not valid base64")
+	}
+	fields := strings.Split(string(raw), "|")
+	if len(fields) != 10 {
+		return nil, fmt.Errorf("connect code must have 10 fields, got %d", len(fields))
+	}
+	if fields[0] != "SB2" {
+		return nil, fmt.Errorf("connect code magic must be SB2")
+	}
+	f := map[string]string{}
+	f["IP"] = fields[1]
+	f["PORT"] = fields[2]
+	f["UUID"] = fields[3]
+	f["SNI_FIRST"] = fields[4]
+	f["SNI_LIST"] = fields[5]
+	f["PUB"] = fields[6]
+	f["SID"] = fields[7]
+	f["HYPASS"] = fields[8]
+	f["OBFS"] = fields[9]
+	// validate the critical fields
+	if net.ParseIP(f["IP"]) == nil {
+		return nil, fmt.Errorf("connect code IP %q is not a valid IP", f["IP"])
+	}
+	p, err := strconv.Atoi(f["PORT"])
+	if err != nil || p < 1 || p > 65535 {
+		return nil, fmt.Errorf("connect code port %q must be 1-65535", f["PORT"])
+	}
+	if uuidRe, _ := regexp.Compile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`); uuidRe != nil && f["UUID"] != "" && !uuidRe.MatchString(f["UUID"]) {
+		return nil, fmt.Errorf("connect code UUID %q is invalid", f["UUID"])
+	}
+	if f["PUB"] == "" || f["SID"] == "" {
+		return nil, fmt.Errorf("connect code PUB/SID must not be empty")
+	}
+	for _, s := range strings.Split(f["SNI_LIST"], ",") {
+		if s != "" && !validSNI(s) {
+			return nil, fmt.Errorf("connect code SNI %q is invalid", s)
+		}
+	}
+	return f, nil
+}
+
+// POST /api/tunnel/create — 3-step form submit: build config for the selected
+// role+mode and apply it (dry-run safe via SB_DIR, sing-box check before write).
+func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Mode         string `json:"mode"`
+		Role         string `json:"role"`   // iran | foreign (step 2 selection)
+		Port         string `json:"port"`
+		SNI          string `json:"sni"`
+		SNIList      string `json:"sni_list"`
+		Peer         string `json:"peer"`   // remote IP (Iran side: foreign IP)
+		ConnectCode  string `json:"connect_code"` // Iran side: pasted SB2:...
+		Ports        string `json:"ports"` // Iran side: forwarded ports
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	if !validModes[body.Mode] {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid mode: " + body.Mode})
+		return
+	}
+	if body.Role != "iran" && body.Role != "foreign" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "role must be 'iran' or 'foreign'"})
+		return
+	}
+
+	// Not yet wired in the panel backend: honest CLI fallback message.
+	// ponytail: sni-spoof/backpack/smtp/dns builders not wired yet — show CLI message instead of faking success
+	switch body.Mode {
+	case "sni-spoof", "backpack", "smtp", "dns":
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		writeJSON(w, map[string]interface{}{
+			"ok":    false,
+			"cli":   true,
+			"error": "برای این موتور فعلاً از CLI استیبل استفاده کن — مرحله بعدی به پنل وصل می‌شه",
+		})
+		return
+	}
+
+	// --- reality / hysteria2: real creation ---
+	snapshotFiles()
+	sc := getStateConf()
+
+	// Step 1 validation
+	if body.Port != "" {
+		n, err := strconv.Atoi(body.Port)
+		if err != nil || n < 1 || n > 65535 {
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid port: " + body.Port})
+			return
+		}
+	}
+	port := body.Port
+	if port == "" {
+		port = sc["PORT"]
+	}
+	if port == "" {
+		port = "8443"
+	}
+	sni := body.SNI
+	if sni == "" {
+		sni = sc["SNI"]
+	}
+	if sni == "" {
+		sni = "www.bing.com"
+	}
+	sniList := body.SNIList
+	if sniList == "" {
+		sniList = sc["SNI_LIST"]
+	}
+	if sniList == "" {
+		sniList = "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net"
+	}
+	for _, s := range strings.Split(sniList, ",") {
+		if s = strings.TrimSpace(s); s != "" && !validSNI(s) {
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid SNI in list: " + s})
+			return
+		}
+	}
+	peer := strings.TrimSpace(body.Peer)
+	if peer != "" && net.ParseIP(peer) == nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "peer must be a valid IP"})
+		return
+	}
+	if peer == "" {
+		peer = sc["PEER"]
+	}
+	ip := sc["IP"]
+	if ip == "" {
+		ip = getRoleInfo().IPv4
+	}
+
+	var cfgBytes []byte
+	var connectCode string
+	var err error
+
+	if body.Role == "foreign" {
+		// Foreign = exit side: create code. Generate or reuse credentials.
+		uuid := sc["UUID"]
+		priv := sc["PRIV"]
+		pub := sc["PUB"]
+		sid := sc["SID"]
+		hypass := sc["HYPASS"]
+		obfs := sc["OBFS"]
+		if uuid == "" {
+			uuid = genUUID()
+		}
+		if priv == "" || pub == "" {
+			priv, pub = genRealityKeypair()
+		}
+		if sid == "" {
+			sid = genRandomHex(8)
+		}
+		if hypass == "" {
+			hypass = genRandomHex(32)
+		}
+		if obfs == "" {
+			obfs = genRandomHex(32)
+		}
+		cfgBytes, err = buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs)
+		if err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to build config: " + err.Error()})
+			return
+		}
+		if err := validateConfigBytes(sbBinaryPath(), cfgBytes); err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		connectCode = buildConnectCode(body.Mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, hypass, obfs, "", "", "", sc["PORTS"], "", "", "", "", "")
+
+		// Persist new credentials + mode into state.conf
+		entries := map[string]string{
+			"MODE": body.Mode, "PORT": port, "SNI": sni, "SNI_LIST": sniList,
+			"UUID": uuid, "PRIV": priv, "PUB": pub, "SID": sid,
+			"HYPASS": hypass, "OBFS": obfs, "ROLE": "foreign",
+		}
+		if ip != "" {
+			entries["IP"] = ip
+		}
+		if peer != "" {
+			entries["PEER"] = peer
+		}
+		if err := writeStateConfEntry("MODE", body.Mode); err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write state.conf"})
+			return
+		}
+		for k, v := range entries {
+			if v != "" {
+				_ = writeStateConfEntry(k, v)
+			}
+		}
+	} else {
+		// Iran = entry side: decode pasted SB2 code (zero shell injection).
+		cf, err := parseSB2Code(body.ConnectCode)
+		if err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		peer = cf["IP"]
+		port = cf["PORT"]
+		hypass := cf["HYPASS"]
+		obfs := cf["OBFS"]
+		ports := strings.TrimSpace(body.Ports)
+		if ports == "" {
+			ports = sc["PORTS"]
+		}
+		cfgBytes, err = buildIranConfig(body.Mode, peer, port, cf["UUID"], cf["PUB"], cf["SID"], cf["SNI_FIRST"], hypass, obfs, ports)
+		if err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		if err := validateConfigBytes(sbBinaryPath(), cfgBytes); err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		// Persist decoded credentials + mode
+		entries := map[string]string{
+			"MODE": body.Mode, "PORT": port, "PEER": peer, "IP": peer,
+			"UUID": cf["UUID"], "PUB": cf["PUB"], "SID": cf["SID"],
+			"HYPASS": hypass, "OBFS": obfs, "SNI": cf["SNI_FIRST"],
+			"SNI_LIST": cf["SNI_LIST"], "ROLE": "iran", "PORTS": ports,
+		}
+		if err := writeStateConfEntry("MODE", body.Mode); err != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write state.conf"})
+			return
+		}
+		for k, v := range entries {
+			if v != "" {
+				_ = writeStateConfEntry(k, v)
+			}
+		}
+		// Iran side: connect code is the one pasted
+		connectCode = body.ConnectCode
+	}
+
+	// Write validated config (already sing-box checked above)
+	if err := writeConfigJSON(cfgBytes); err != nil {
+		rollbackRestore()
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "failed to write config.json"})
+		return
+	}
+	_ = writeStateConfEntry("SB2", connectCode)
+
+	// Live server: restart service
+	if isLiveServer() {
+		if out, serr := exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput(); serr != nil {
+			rollbackRestore()
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "systemctl restart failed: " + strings.TrimSpace(string(out))})
+			return
+		}
+	}
+
+	// 45s auto-rollback timer
+	rollback.mu.Lock()
+	rollback.pending = true
+	if rollback.timer != nil {
+		rollback.timer.Stop()
+	}
+	rollback.timer = time.AfterFunc(45*time.Second, func() {
+		rollback.mu.Lock()
+		if rollback.pending {
+			rollbackRestore()
+			fmt.Println("[rollback] 45s expired, auto-restored previous config")
+		}
+		rollback.mu.Unlock()
+	})
+	rollback.mu.Unlock()
+
+	writeJSON(w, map[string]interface{}{
+		"ok":           true,
+		"mode":         body.Mode,
+		"role":         body.Role,
+		"port":         port,
+		"sni":          sni,
+		"connect_code": connectCode,
+		"rollback":     true,
+		"rollback_s":   45,
+	})
 }
 
 // GET /api/tunnel — current active mode, port, sni, connect code
@@ -1740,6 +2064,7 @@ func main() {
 	// Register tunnel API routes
 	mux.HandleFunc("/api/tunnel", apiTunnelViewHandler)
 	mux.HandleFunc("/api/tunnel/switch", apiTunnelSwitchHandler)
+	mux.HandleFunc("/api/tunnel/create", apiTunnelCreateHandler)
 	mux.HandleFunc("/api/tunnel/confirm", apiTunnelConfirmHandler)
 	mux.HandleFunc("/api/tunnel/rollback", apiTunnelRollbackHandler)
 
@@ -1791,6 +2116,8 @@ func main() {
 					apiTunnelViewHandler(w, r)
 				case "api/tunnel/switch":
 					apiTunnelSwitchHandler(w, r)
+				case "api/tunnel/create":
+					apiTunnelCreateHandler(w, r)
 				case "api/tunnel/confirm":
 					apiTunnelConfirmHandler(w, r)
 				case "api/tunnel/rollback":
