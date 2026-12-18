@@ -983,6 +983,61 @@ func sbBinaryPath() string {
 	return sbDir() + "/bin/sing-box"
 }
 
+// ensureSBTunnelService restarts sb-tunnel.service, auto-creating a minimal
+// systemd unit on fresh servers if it is missing. argv-only, zero shell.
+// Dry-run (SB_DIR override) never touches systemd.
+func ensureSBTunnelService() error {
+	if !isLiveServer() {
+		return nil
+	}
+	const unitPath = "/etc/systemd/system/sb-tunnel.service"
+	if _, err := os.Stat(unitPath); err != nil {
+		bin := ""
+		if p, lerr := exec.LookPath("sing-box"); lerr == nil {
+			bin = p
+		}
+		if bin == "" {
+			for _, cand := range []string{sbBinaryPath(), "/opt/sb-tunnel/sing-box", "/usr/local/bin/sing-box"} {
+				if _, serr := os.Stat(cand); serr == nil {
+					bin = cand
+					break
+				}
+			}
+		}
+		if bin == "" {
+			return fmt.Errorf("sing-box not installed yet — install sing-box then retry")
+		}
+		unit := fmt.Sprintf(`[Unit]
+Description=sb-tunnel sing-box service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s run -c %s/config.json
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+`, bin, sbDir())
+		if werr := os.WriteFile(unitPath, []byte(unit), 0644); werr != nil {
+			return fmt.Errorf("write sb-tunnel.service failed: %v", werr)
+		}
+		if out, derr := exec.Command("systemctl", "daemon-reload").CombinedOutput(); derr != nil {
+			return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
+		}
+		if out, eerr := exec.Command("systemctl", "enable", "sb-tunnel.service").CombinedOutput(); eerr != nil {
+			return fmt.Errorf("systemctl enable failed: %s", strings.TrimSpace(string(out)))
+		}
+	}
+	if out, rerr := exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput(); rerr != nil {
+		return fmt.Errorf("systemctl restart failed: %s", strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // --- Rollback state (45s auto-rollback) ---
 
 type rollbackState struct {
@@ -1019,7 +1074,7 @@ func rollbackRestore() {
 	rollback.pending = false
 	// On live server: restart service to bring back old config
 	if isLiveServer() {
-		_, _ = exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput()
+		_ = ensureSBTunnelService()
 	}
 }
 
@@ -1438,7 +1493,7 @@ func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
 	// ponytail: sni-spoof/backpack/smtp/dns builders not wired yet — show CLI message instead of faking success
 	switch body.Mode {
 	case "sni-spoof", "backpack", "smtp", "dns":
-		w.WriteHeader(http.StatusUnprocessableEntity)
+		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{
 			"ok":    false,
 			"cli":   true,
@@ -1630,10 +1685,10 @@ func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Live server: restart service
 	if isLiveServer() {
-		if out, serr := exec.Command("systemctl", "restart", "sb-tunnel.service").CombinedOutput(); serr != nil {
+		if serr := ensureSBTunnelService(); serr != nil {
 			rollbackRestore()
 			w.WriteHeader(http.StatusInternalServerError)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "systemctl restart failed: " + strings.TrimSpace(string(out))})
+			writeJSON(w, map[string]interface{}{"ok": false, "error": serr.Error()})
 			return
 		}
 	}
@@ -1764,32 +1819,12 @@ func apiTunnelSwitchHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Modes requiring extra fields not yet in the form
 	switch body.Mode {
-	case "sni-spoof":
-		w.WriteHeader(http.StatusUnprocessableEntity)
+	case "sni-spoof", "backpack", "smtp", "dns":
+		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{
 			"ok":    false,
-			"error": "sni-spoof mode requires FAKE_SNI, SGO_LIST, SGO_PORT, FRAGMENT — not yet supported via API form",
-		})
-		return
-	case "backpack":
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		writeJSON(w, map[string]interface{}{
-			"ok":    false,
-			"error": "backpack mode requires BP_TOKEN, BP_TRANSPORT, PORTS — not yet supported via API form",
-		})
-		return
-	case "smtp":
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		writeJSON(w, map[string]interface{}{
-			"ok":    false,
-			"error": "smtp mode requires SMTP_ROLE (server/client), SMTP_PORT — not yet supported via API form",
-		})
-		return
-	case "dns":
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		writeJSON(w, map[string]interface{}{
-			"ok":    false,
-			"error": "dns mode requires DNS_DOMAIN, DNS_PUBKEY, DNS_TYPE — not yet supported via API form",
+			"cli":   true,
+			"error": "برای این موتور فعلاً از CLI استیبل استفاده کن — مرحله بعدی به پنل وصل می‌شه",
 		})
 		return
 	}

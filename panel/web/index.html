@@ -479,24 +479,24 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           <div class="setup-step" data-step="1">
             <div class="step-head"><span class="step-num">۱</span><span data-i18n="setupStep1">نوع تانل</span></div>
             <div class="setup-group" style="margin-bottom:8px">
-              <div class="setup-group-label" data-i18n="setupGroupDirect">مستقیم (Direct) — خروجی از خارج</div>
+              <div class="setup-group-label" data-i18n="setupGroupDirect">مستقیم (Direct) — خارجی Side 1 / ایران Side 2</div>
               <div class="setup-cards">
                 <button type="button" class="setup-type" data-mode="reality" data-group="direct">Reality</button>
                 <button type="button" class="setup-type" data-mode="hysteria2" data-group="direct">Hysteria2</button>
-                <button type="button" class="setup-type" data-mode="smtp" data-group="direct">SMTP</button>
-                <button type="button" class="setup-type" data-mode="dns" data-group="direct">DNS</button>
               </div>
             </div>
             <div class="setup-group" style="margin-bottom:8px">
-              <div class="setup-group-label" data-i18n="setupGroupReverse">برعکس (Reverse)</div>
+              <div class="setup-group-label" data-i18n="setupGroupReverse">معکوس (Reverse) — ایران Side 1 / خارجی Side 2</div>
               <div class="setup-cards">
                 <button type="button" class="setup-type" data-mode="backpack" data-group="reverse">BackPack</button>
               </div>
             </div>
             <div class="setup-group">
-              <div class="setup-group-label" data-i18n="setupGroupSpoof">اسپوف (Spoof)</div>
+              <div class="setup-group-label" data-i18n="setupGroupSpoof">اسپوف / اضطراری (Spoof) — خارجی Side 1 / ایران Side 2</div>
               <div class="setup-cards">
-                <button type="button" class="setup-type" data-mode="sni-spoof" data-group="spoof">SNI-Spoofing</button>
+                <button type="button" class="setup-type" data-mode="sni-spoof" data-group="spoof">SNI-Spoofing-Go</button>
+                <button type="button" class="setup-type" data-mode="smtp" data-group="spoof">SMTP</button>
+                <button type="button" class="setup-type" data-mode="dns" data-group="spoof">DNS</button>
               </div>
             </div>
           </div>
@@ -521,40 +521,6 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
               <span id="setupMsg" style="font-size:12px"></span>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div class="card-title" data-i18n="tabTunnels" style="margin-bottom:10px">تانل‌ها</div>
-      <div class="placeholder-grid">
-        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="reality" onclick="openSwitch('reality')">
-          <h4>Reality <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
-          <p data-i18n="phReality">تانل VLESS Reality</p>
-          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
-        </div>
-        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="hysteria2" onclick="openSwitch('hysteria2')">
-          <h4>Hysteria2 <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
-          <p data-i18n="phHy2">تانل UDP پرسرعت</p>
-          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
-        </div>
-        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="sni-spoof" onclick="openSwitch('sni-spoof')">
-          <h4>SNI-Spoofing-Go <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
-          <p data-i18n="phSpoof">تانل ضد DPI</p>
-          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
-        </div>
-        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="backpack" onclick="openSwitch('backpack')">
-          <h4>BackPack <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
-          <p data-i18n="phBackpack">تانل Reverse</p>
-          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
-        </div>
-        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="smtp" onclick="openSwitch('smtp')">
-          <h4>SMTP <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
-          <p data-i18n="phSmtp">تانل SMTP Spoof</p>
-          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
-        </div>
-        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="dns" onclick="openSwitch('dns')">
-          <h4>DNS <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
-          <p data-i18n="phDns">تانل Slipstream / DNSTT</p>
-          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
         </div>
       </div>
     </section>
@@ -607,7 +573,7 @@ var I18N = {
   fa: {
     loginTitle:"ورود به پنل", loginSub:"مدیریت تانل‌ها و وضعیت سرور", password:"رمز عبور",
     loginBtn:"ورود", wrongPass:"رمز عبور اشتباه است", logout:"خروج",
-    tabOverview:"داشبورد", tabTunnels:"تانل‌ها", tabNodes:"تست هوشمند و نودها", tabLogs:"لاگ و بکاپ",
+    tabOverview:"داشبورد", tabTunnels:"تانل‌ها", tabNodes:"مسیرسنج", tabLogs:"لاگ و بکاپ",
     hostname:"هاست", uptime:"آپ‌تایم", cpuLoad:"بار CPU", activeTunnels:"تانل‌های فعال",
     cpu:"CPU", ram:"RAM", disk:"دیسک", services:"وضعیت سرویس‌ها",
     stateSummary:"خلاصه state.conf", loading:"در حال بارگذاری…",
@@ -622,8 +588,8 @@ var I18N = {
     tunErr:"خطا در سوییچ تانل", tunCardBtn:"انتخاب", tunBenchUse:"استفاده از این تانل", benchTitle:"مسیرسنج",
     setupTitle:"راه‌اندازی تانل — ۳ مرحله", setupClose:"بستن",
     setupStep1:"نوع تانل", setupStep2:"سمت سرور (نقش)", setupStep3:"فیلدهای پروتکل",
-    setupGroupDirect:"مستقیم (Direct) — خروجی از خارج", setupGroupReverse:"برعکس (Reverse)",
-    setupGroupSpoof:"اسپوف (Spoof)",
+    setupGroupDirect:"مستقیم (Direct) — خارجی Side 1 / ایران Side 2", setupGroupReverse:"معکوس (Reverse) — ایران Side 1 / خارجی Side 2",
+    setupGroupSpoof:"اسپوف / اضطراری (Spoof) — خارجی Side 1 / ایران Side 2",
     setupSideHint:"نقش به‌صورت خودکار شناسایی می‌شود؛ قابل تغییر:",
     setupSideSide1:"خارجی — Side 1 (تولید کد)", setupSideSide2:"ایران — Side 2 (پیست کد)",
     side1Tag:"Side 1 — تولید کد", side2Tag:"Side 2 — پیست کد",
@@ -667,8 +633,8 @@ var I18N = {
     tunErr:"Tunnel switch error", tunCardBtn:"Select", tunBenchUse:"Use this tunnel", benchTitle:"Route Check",
     setupTitle:"Tunnel Setup — 3 Steps", setupClose:"Close",
     setupStep1:"Tunnel Type", setupStep2:"Server Side (Role)", setupStep3:"Protocol Fields",
-    setupGroupDirect:"Direct — exit from foreign", setupGroupReverse:"Reverse",
-    setupGroupSpoof:"Spoof",
+    setupGroupDirect:"Direct — Foreign Side 1 / Iran Side 2", setupGroupReverse:"Reverse — Iran Side 1 / Foreign Side 2",
+    setupGroupSpoof:"Spoof / Emergency — Foreign Side 1 / Iran Side 2",
     setupSideHint:"Role auto-detected; can be changed:",
     setupSideSide1:"Foreign — Side 1 (creates code)", setupSideSide2:"Iran — Side 2 (pastes code)",
     side1Tag:"Side 1 — creates code", side2Tag:"Side 2 — pastes code",
@@ -1096,9 +1062,6 @@ function side2Role(m){ return modeIsReverse(m) ? "foreign" : "iran"; }
 function openSwitch(mode) {
   _setupMode = normMode(mode);
   if(!DIRECT_MODES[_setupMode] && !REVERSE_MODES[_setupMode]) _setupMode = "reality";
-  document.querySelectorAll(".ph-card").forEach(function(c){ c.style.borderColor = ""; });
-  var card = document.querySelector('.ph-card[data-mode="' + _setupMode + '"]');
-  if(card){ card.style.borderColor = "var(--accent)"; }
   renderSetupForm();
   document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
@@ -1194,7 +1157,7 @@ function renderProtoFields(){
 }
 
 document.getElementById("setupCloseBtn").addEventListener("click", function(){
-  document.querySelectorAll(".ph-card").forEach(function(c){ c.style.borderColor = ""; });
+  document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
 });
 
 async function submitSetup(){
@@ -1319,15 +1282,6 @@ function refreshTunnel(){
     document.getElementById("tunModeEl").textContent = j.mode || "—";
     document.getElementById("tunSniEl").textContent = j.sni || "—";
     document.getElementById("tunCodeBox").textContent = j.connect_code || "—";
-    // highlight active card
-    document.querySelectorAll(".ph-card").forEach(function(c){
-      c.style.borderColor = (c.dataset.mode === j.mode) ? "var(--accent)" : "";
-      var hint = c.querySelector(".tun-select-hint");
-      if(hint){
-        var d = I18N[lang];
-        hint.textContent = (c.dataset.mode === j.mode && j.mode) ? "● " + (c.dataset.mode) : "";
-      }
-    });
     if(j.rollback){
       startRollbackCountdown(45);
     } else {
