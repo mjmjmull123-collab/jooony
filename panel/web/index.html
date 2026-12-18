@@ -413,16 +413,84 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
     <!-- Tunnels -->
     <section class="panel" id="panel-tunnels">
       <div class="card" style="margin-bottom:14px">
-        <div class="card-title" data-i18n="tabTunnels">تانل‌ها</div>
-        <p style="color:var(--muted);font-size:13px" data-i18n="tunnelsIntro">مدیریت تانل‌ها در مرحله بعدی اضافه می‌شود.</p>
+        <div class="card-title" data-i18n="tunCurrent">تانل فعلی</div>
+        <div class="grid g3" style="margin-bottom:12px">
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunPort">پورت</div><div class="card .big mono ltr-num" style="font-size:20px" id="tunPortEl">—</div></div>
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px">MODE</div><div class="card .big ltr-num" style="font-size:20px" id="tunModeEl">—</div></div>
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunSni">SNI</div><div class="card .big mono ltr-num" style="font-size:20px" id="tunSniEl">—</div></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <div style="flex:1;min-width:180px">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:4px" data-i18n="tunCode">کد اتصال</div>
+            <div id="tunCodeBox" style="background:rgba(45,212,191,.07);border:1px solid rgba(45,212,191,.2);border-radius:9px;padding:9px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;direction:ltr;text-align:left;color:var(--accent);word-break:break-all;min-height:36px;display:flex;align-items:center">—</div>
+          </div>
+          <button class="btn btn-ghost" style="margin-top:16px;height:38px" onclick="copyTunCode(this)" data-i18n="tunCopy">کپی</button>
+        </div>
+        <!-- Rollback bar (hidden by default) -->
+        <div id="rollbackBar" style="display:none;margin-top:14px;padding:12px 14px;border-radius:11px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+            <span style="font-size:13px;font-weight:600;color:var(--warn)" id="rollbackLabel"></span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="svc-btn" style="border-color:var(--ok);color:var(--ok)" onclick="tunConfirm()" id="btnTunConfirm"></button>
+              <button class="svc-btn" style="border-color:var(--bad);color:var(--bad)" onclick="tunRollback()" id="btnTunRollback"></button>
+            </div>
+          </div>
+          <div style="height:5px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden">
+            <div id="rollbackFill" style="height:100%;background:linear-gradient(90deg,var(--warn),var(--bad));border-radius:99px;transition:width 1s linear;width:100%"></div>
+          </div>
+        </div>
+        <!-- Switch form (hidden by default) -->
+        <div id="switchForm" style="display:none;margin-top:14px;padding:14px;border-radius:11px;background:var(--glass2);border:1px solid var(--stroke)">
+          <div style="font-size:13px;font-weight:700;margin-bottom:10px" data-i18n="tunSwitchTitle">سوییچ تانل</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <div style="flex:1;min-width:110px">
+              <label style="font-size:11.5px;color:var(--muted);display:block;margin-bottom:4px" data-i18n="tunSwitchPort">پورت</label>
+              <input id="swPort" style="width:100%;height:38px;border-radius:9px;border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;padding:0 10px;outline:none;direction:ltr;text-align:left" placeholder="443">
+            </div>
+            <div style="flex:2;min-width:160px">
+              <label style="font-size:11.5px;color:var(--muted);display:block;margin-bottom:4px" id="swSniLabel" data-i18n="tunSwitchSni">SNI</label>
+              <input id="swSni" style="width:100%;height:38px;border-radius:9px;border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;padding:0 10px;outline:none;direction:ltr;text-align:left" placeholder="www.bing.com">
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn" style="width:auto;margin-top:0;height:38px" onclick="doSwitch()" data-i18n="tunSwitchBtn">سوییچ</button>
+            <span id="switchMsg" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+        </div>
       </div>
+
+      <div class="card-title" data-i18n="tabTunnels" style="margin-bottom:10px">تانل‌ها</div>
       <div class="placeholder-grid">
-        <div class="ph-card"><h4>Reality</h4><p data-i18n="phReality">تانل VLESS Reality</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
-        <div class="ph-card"><h4>Hysteria2</h4><p data-i18n="phHy2">تانل UDP پرسرعت</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
-        <div class="ph-card"><h4>SNI-Spoofing-Go</h4><p data-i18n="phSpoof">تانل ضد DPI</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
-        <div class="ph-card"><h4>BackPack</h4><p data-i18n="phBackpack">تانل Reverse</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
-        <div class="ph-card"><h4>SMTP</h4><p data-i18n="phSmtp">تانل SMTP Spoof</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
-        <div class="ph-card"><h4>DNS</h4><p data-i18n="phDns">تانل Slipstream / DNSTT</p><span class="soon" data-i18n="soon">به‌زودی</span></div>
+        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="reality" onclick="openSwitch('reality')">
+          <h4>Reality <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
+          <p data-i18n="phReality">تانل VLESS Reality</p>
+          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
+        </div>
+        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="hysteria2" onclick="openSwitch('hysteria2')">
+          <h4>Hysteria2 <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
+          <p data-i18n="phHy2">تانل UDP پرسرعت</p>
+          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
+        </div>
+        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="sni-spoof" onclick="openSwitch('sni-spoof')">
+          <h4>SNI-Spoofing-Go <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
+          <p data-i18n="phSpoof">تانل ضد DPI</p>
+          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
+        </div>
+        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="backpack" onclick="openSwitch('backpack')">
+          <h4>BackPack <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
+          <p data-i18n="phBackpack">تانل Reverse</p>
+          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
+        </div>
+        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="smtp" onclick="openSwitch('smtp')">
+          <h4>SMTP <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
+          <p data-i18n="phSmtp">تانل SMTP Spoof</p>
+          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
+        </div>
+        <div class="ph-card" style="cursor:pointer;border-style:solid;transition:border-color .15s" data-mode="dns" onclick="openSwitch('dns')">
+          <h4>DNS <span style="font-size:10.5px;color:var(--accent);font-weight:600" class="tun-select-hint"></span></h4>
+          <p data-i18n="phDns">تانل Slipstream / DNSTT</p>
+          <button class="svc-btn" style="margin-top:10px" data-i18n="tunCardBtn">انتخاب</button>
+        </div>
       </div>
     </section>
 
@@ -478,10 +546,16 @@ var I18N = {
     hostname:"هاست", uptime:"آپ‌تایم", cpuLoad:"بار CPU", activeTunnels:"تانل‌های فعال",
     cpu:"CPU", ram:"RAM", disk:"دیسک", services:"وضعیت سرویس‌ها",
     stateSummary:"خلاصه state.conf", loading:"در حال بارگذاری…",
-    tunnelsIntro:"مدیریت تانل‌ها در مرحله بعدی اضافه می‌شود.",
+    tunnelsIntro:"تانل فعال و سوییچ سریع",
     phReality:"تانل VLESS Reality", phHy2:"تانل UDP پرسرعت", phSpoof:"تانل ضد DPI",
     phBackpack:"تانل Reverse", phSmtp:"تانل SMTP Spoof", phDns:"تانل Slipstream / DNSTT",
-    soon:"به‌زودی", benchTitle:"تست هوشمند",
+    soon:"به‌زودی",
+    tunCurrent:"تانل فعلی", tunPort:"پورت", tunSni:"SNI", tunCode:"کد اتصال",
+    tunCopy:"کپی", tunCopied:"کپی شد", tunSwitchTitle:"سوییچ تانل",
+    tunSwitchPort:"پورت (خالی = پیش‌فرض 443)", tunSwitchSni:"SNI (خالی = پیش‌فرض www.bing.com)",
+    tunSwitchBtn:"سوییچ", tunRollbackBar:"تا رول‌بک خودکار", tunConfirmBtn:"تأیید و حفظ",
+    tunRollbackBtn:"رول‌بک فوری", tunConfirmDone:"تانل حفظ شد ✓", tunRolledBack:"بازگشت به حالت قبل",
+    tunErr:"خطا در سوییچ تانل", tunCardBtn:"انتخاب", tunBenchUse:"استفاده از این تانل", benchTitle:"تست هوشمند",
     benchBtn:"اجرای تست", benchPh:"IP هدف (پیش‌فرض PEER در state.conf)",
     benchOk:"قابل استفاده", benchBad:"نامناسب", benchRtt:"RTT", benchNoRtt:"—", benchJitter:"جیتِر", benchLoss:"تخلخل",
     benchTcp:"TCP", benchUdp53:"UDP 53",
@@ -503,10 +577,16 @@ var I18N = {
     hostname:"Host", uptime:"Uptime", cpuLoad:"CPU Load", activeTunnels:"Active Tunnels",
     cpu:"CPU", ram:"RAM", disk:"Disk", services:"Service Status",
     stateSummary:"state.conf Summary", loading:"Loading…",
-    tunnelsIntro:"Tunnel management arrives in the next step.",
+    tunnelsIntro:"Active tunnel & quick switch",
     phReality:"VLESS Reality tunnel", phHy2:"High-speed UDP tunnel", phSpoof:"Anti-DPI tunnel",
     phBackpack:"Reverse tunnel", phSmtp:"SMTP Spoof tunnel", phDns:"Slipstream / DNSTT tunnel",
-    soon:"Coming soon", benchTitle:"Smart Bench",
+    soon:"Coming soon",
+    tunCurrent:"Active Tunnel", tunPort:"Port", tunSni:"SNI", tunCode:"Connect Code",
+    tunCopy:"Copy", tunCopied:"Copied", tunSwitchTitle:"Switch Tunnel",
+    tunSwitchPort:"Port (empty = default 443)", tunSwitchSni:"SNI (empty = default www.bing.com)",
+    tunSwitchBtn:"Switch", tunRollbackBar:"auto-rollback in", tunConfirmBtn:"Confirm & Keep",
+    tunRollbackBtn:"Rollback Now", tunConfirmDone:"Tunnel saved ✓", tunRolledBack:"Restored previous state",
+    tunErr:"Tunnel switch error", tunCardBtn:"Select", tunBenchUse:"Use this tunnel", benchTitle:"Smart Bench",
     benchBtn:"Run Test", benchPh:"Target IP (default: PEER from state.conf)",
     benchOk:"Suitable", benchBad:"Not ideal", benchRtt:"RTT", benchNoRtt:"—", benchJitter:"Jitter", benchLoss:"Loss",
     benchTcp:"TCP", benchUdp53:"UDP 53",
@@ -762,9 +842,10 @@ async function runBench(){
       var cls = rc.good ? "ok" : "warn";
       var label = rc.good ? d.benchOk : d.benchBad;
       var rtt = (rc.good && rc.rtt_ms > 0) ? ' <span class="ltr-num" style="font-size:11.5px;color:var(--muted)">' + d.benchRtt + " " + (rc.rtt_ms||0).toFixed(1) + " ms</span>" : "";
+      var benchBtn = rc.good ? '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent);margin-top:6px" onclick="switchToTunnels(\'' + esc(rc.mode || rc.name) + '\')"><span data-i18n="tunBenchUse">' + d.tunBenchUse + '</span></button>' : "";
       return '<div class="bench-row"><div><span class="bname">' + esc(rc.name) + '</span>' +
              '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + esc(rc.reason || "") + "</div></div>" +
-             '<span class="badge ' + cls + '">' + label + rtt + "</span></div>";
+             '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="badge ' + cls + '">' + label + rtt + "</span>" + benchBtn + "</div></div>";
     }).join("");
     res.innerHTML = html;
   }catch(e){
@@ -887,9 +968,171 @@ async function switchRole(to){
   }
 }
 
+/* ---- tunnel UI ---- */
+var _swMode = "";
+var _rollbackTimerId = null;
+var _rollbackEnd = 0;
+
+function openSwitch(mode) {
+  _swMode = mode;
+  var d = I18N[lang];
+  var card = document.querySelector('.ph-card[data-mode="' + mode + '"]');
+  if(card){ card.style.borderColor = "var(--accent)"; }
+  document.querySelectorAll(".ph-card").forEach(function(c){
+    if(c !== card) c.style.borderColor = "";
+  });
+  var form = document.getElementById("switchForm");
+  form.style.display = "block";
+  document.getElementById("swPort").value = "";
+  document.getElementById("swSni").value = (mode === "sni-spoof") ? "www.bing.com" : "";
+  document.getElementById("switchMsg").textContent = "";
+  form.scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+
+function copyTunCode(btn){
+  var box = document.getElementById("tunCodeBox");
+  var txt = box.textContent.trim();
+  if(!txt || txt === "—") return;
+  if(navigator.clipboard){
+    navigator.clipboard.writeText(txt).then(function(){
+      var d = I18N[lang];
+      btn.textContent = d.tunCopied;
+      setTimeout(function(){ btn.textContent = d.tunCopy; }, 1800);
+    });
+  }
+}
+
+function startRollbackCountdown(seconds) {
+  var d = I18N[lang];
+  var bar = document.getElementById("rollbackBar");
+  var fill = document.getElementById("rollbackFill");
+  var label = document.getElementById("rollbackLabel");
+  var btnC = document.getElementById("btnTunConfirm");
+  var btnR = document.getElementById("btnTunRollback");
+  btnC.textContent = d.tunConfirmBtn;
+  btnR.textContent = d.tunRollbackBtn;
+  bar.style.display = "block";
+  var total = seconds || 45;
+  _rollbackEnd = Date.now() + total * 1000;
+  fill.style.width = "100%";
+  label.textContent = d.tunRollbackBar + " " + total + "s";
+  if(_rollbackTimerId) clearInterval(_rollbackTimerId);
+  _rollbackTimerId = setInterval(function(){
+    var remain = Math.max(0, Math.round((_rollbackEnd - Date.now())/1000));
+    var pct = Math.max(0, Math.round(remain / total * 100));
+    fill.style.width = pct + "%";
+    label.textContent = d.tunRollbackBar + " " + remain + "s";
+    if(remain <= 0){
+      clearInterval(_rollbackTimerId);
+      _rollbackTimerId = null;
+      bar.style.display = "none";
+      refreshTunnel();
+    }
+  }, 1000);
+}
+
+function stopRollbackCountdown() {
+  if(_rollbackTimerId){ clearInterval(_rollbackTimerId); _rollbackTimerId = null; }
+  document.getElementById("rollbackBar").style.display = "none";
+}
+
+function doSwitch(){
+  var d = I18N[lang];
+  var port = document.getElementById("swPort").value.trim();
+  var sni  = document.getElementById("swSni").value.trim();
+  var body = {mode: _swMode, port: port, sni: sni};
+  fetch("/api/tunnel/switch", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    credentials:"same-origin",
+    body: JSON.stringify(body)
+  }).then(function(r){
+    return r.json().then(function(j){ return {status:r.status, j:j}; });
+  }).then(function(res){
+    var j = res.j;
+    if(!j.ok){
+      document.getElementById("switchMsg").textContent = d.tunErr + ": " + (j.error || res.status);
+      document.getElementById("switchMsg").style.color = "var(--bad)";
+      return;
+    }
+    document.getElementById("switchMsg").textContent = d.tunConfirmDone;
+    document.getElementById("switchMsg").style.color = "var(--ok)";
+    startRollbackCountdown(j.rollback_s || 45);
+    refreshTunnel();
+  }).catch(function(e){
+    document.getElementById("switchMsg").textContent = d.tunErr + ": " + e;
+    document.getElementById("switchMsg").style.color = "var(--bad)";
+  });
+}
+
+function tunConfirm(){
+  fetch("/api/tunnel/confirm",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"})
+  .then(function(r){return r.json();})
+  .then(function(j){
+    stopRollbackCountdown();
+    document.getElementById("switchMsg").textContent = I18N[lang].tunConfirmDone;
+    document.getElementById("switchMsg").style.color = "var(--ok)";
+    refreshTunnel();
+  })
+  .catch(function(){});
+}
+
+function tunRollback(){
+  fetch("/api/tunnel/rollback",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"})
+  .then(function(r){return r.json();})
+  .then(function(j){
+    stopRollbackCountdown();
+    document.getElementById("switchMsg").textContent = I18N[lang].tunRolledBack;
+    document.getElementById("switchMsg").style.color = "var(--warn)";
+    refreshTunnel();
+  })
+  .catch(function(){});
+}
+
+function refreshTunnel(){
+  fetch("/api/tunnel",{credentials:"same-origin"})
+  .then(function(r){return r.json();})
+  .then(function(j){
+    if(!j.ok) return;
+    document.getElementById("tunPortEl").textContent = j.port || "—";
+    document.getElementById("tunModeEl").textContent = j.mode || "—";
+    document.getElementById("tunSniEl").textContent = j.sni || "—";
+    document.getElementById("tunCodeBox").textContent = j.connect_code || "—";
+    // highlight active card
+    document.querySelectorAll(".ph-card").forEach(function(c){
+      c.style.borderColor = (c.dataset.mode === j.mode) ? "var(--accent)" : "";
+      var hint = c.querySelector(".tun-select-hint");
+      if(hint){
+        var d = I18N[lang];
+        hint.textContent = (c.dataset.mode === j.mode && j.mode) ? "● " + (c.dataset.mode) : "";
+      }
+    });
+    if(j.rollback){
+      startRollbackCountdown(45);
+    } else {
+      stopRollbackCountdown();
+    }
+  })
+  .catch(function(){});
+}
+
+/* bench: add switch-to-tunnels button on usable recs */
+function switchToTunnels(mode){
+  // switch tab
+  document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
+  document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
+  var tunnelTab = document.querySelector('.tab[data-tab="tunnels"]');
+  var panelT = document.getElementById("panel-tunnels");
+  if(tunnelTab) tunnelTab.classList.add("active");
+  if(panelT) panelT.classList.add("active");
+  refreshTunnel();
+  setTimeout(function(){ openSwitch(mode); }, 200);
+}
+
 /* ---- boot ---- */
 applyLang();
 checkAuth();
+refreshTunnel();
 setInterval(function(){
   if(appView.classList.contains("hidden")) return;
   fetch("/api/status", {credentials:"same-origin"})
