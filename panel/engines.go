@@ -1,12 +1,13 @@
 // engines.go — v2.0.0 engine builders for jooony-panel.
 // Mirrors jooony.sh gen_* functions, connect-code formats, flags and systemd
-// layout exactly (sing-box / BackPack / SNI-Spoofing-Go / SMTP / DNS).
+// layout exactly (sing-box / BackPack / SNI-Spoofing-Go / WS).
 // argv-only exec, strict input validation, zero shell interpolation.
 
 package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -29,6 +30,8 @@ const (
 )
 
 const defaultSNIList = "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net"
+const defaultSGOList = "hcaptcha.com,www.cloudflare.com,cdn.jsdelivr.net,www.bing.com"
+const defaultFakeSNI = "hcaptcha.com"
 
 // ---------- validation ----------
 
@@ -113,18 +116,6 @@ func normPorts(raw string) (string, error) {
 	return strings.Join(out, " "), nil
 }
 
-func firstPort(ports string) string {
-	f := strings.Fields(ports)
-	if len(f) == 0 {
-		return "443"
-	}
-	p := f[0]
-	if i := strings.IndexByte(p, '='); i >= 0 {
-		p = p[:i]
-	}
-	return p
-}
-
 // sniPort: Reality/SNI-Spoof inbound port for a given SNI (PORT + index).
 func sniPort(port, list, sni string) string {
 	base, err := strconv.Atoi(port)
@@ -146,6 +137,8 @@ func panelMode(m string) string {
 		return "hysteria2"
 	case "sgo", "sni-spoof":
 		return "sni-spoof"
+	case "ws", "httpupgrade":
+		return m
 	}
 	return m
 }
@@ -157,6 +150,8 @@ func stateMode(m string) string {
 		return "hy2"
 	case "sni-spoof", "sgo":
 		return "sgo"
+	case "ws", "httpupgrade":
+		return m
 	}
 	return m
 }
@@ -191,8 +186,6 @@ var allUnits = []string{
 	"sb-tunnel.service",
 	"sb-tunnel-sgo.service",
 	"sb-tunnel-udp.service",
-	"sb-tunnel-smtp.service",
-	"sb-tunnel-dns.service",
 }
 
 // restartUnits enables+restarts the given units and disables the rest.
@@ -229,10 +222,8 @@ func restartForMode(mode string) error {
 	switch mode {
 	case "sgo":
 		return restartUnits("sb-tunnel.service", "sb-tunnel-sgo.service")
-	case "smtp":
-		return restartUnits("sb-tunnel-smtp.service")
-	case "dns":
-		return restartUnits("sb-tunnel-dns.service")
+	case "ws", "httpupgrade":
+		return restartUnits("sb-tunnel.service")
 	case "backpack":
 		if sc["BP_UDP"] == "true" {
 			return restartUnits("sb-tunnel.service", "sb-tunnel-udp.service")
@@ -457,18 +448,15 @@ type tunnelReq struct {
 	BPSNI     string `json:"bp_sni"`
 	BPUDP     bool   `json:"bp_udp"`
 
-	// SMTP
-	SMTPPort string `json:"smtp_port"`
-
-	// DNS
-	DNSType   string `json:"dns_type"`
-	DNSDomain string `json:"dns_domain"`
-	DNSPubkey string `json:"dns_pubkey"`
-
 	// SNI-Spoofing-Go
 	SGOPort  string `json:"sgo_port"`
 	FakeSNI  string `json:"fake_sni"`
+	SGOList  string `json:"sgo_list"`
 	Fragment string `json:"fragment"`
+
+	// sing-box ws / httpupgrade (Direct: Foreign=Side1, Iran=Side2)
+	WSPath string `json:"ws_path"`
+	WSHost string `json:"ws_host"`
 }
 
 func setState(entries map[string]string) error {
@@ -531,12 +519,10 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		res, err = applyDirect(req)
 	case "sni-spoof":
 		res, err = applySGO(req)
+	case "ws", "httpupgrade":
+		res, err = applyWS(req)
 	case "backpack":
 		res, err = applyBackpack(req)
-	case "smtp":
-		res, err = applySMTP(req)
-	case "dns":
-		res, err = applyDNS(req)
 	default:
 		return nil, 400, fmt.Errorf("unsupported mode: %s", req.Mode)
 	}
@@ -698,7 +684,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 			_ = setState(map[string]string{"IP": ip})
 		}
 		code := buildConnectCode(mode, ip, "", port, uuid, priv, pub, sid, sni, sniList, hypass, obfs,
-			"", "", "", "", "", "", "", "", "")
+			"", "", "", "", "", "", "")
 		_ = writeStateConfEntry("SB2", code)
 		if err := restartUnits("sb-tunnel.service"); err != nil {
 			return nil, err
@@ -816,16 +802,25 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if !validPortNum(sgoPort) {
 		return nil, bad("invalid local helper port %q", sgoPort)
 	}
-	sniList := cf["SNI_LIST"]
+	sniList := req.SGOList
+	if sniList == "" {
+		sniList = sc["SGO_LIST"]
+	}
+	if sniList == "" {
+		sniList = cf["SNI_LIST"]
+	}
 	if sniList == "" {
 		sniList = cf["SNI_FIRST"]
+	}
+	if sniList == "" {
+		sniList = defaultSGOList
 	}
 	fakeSNI := req.FakeSNI
 	if fakeSNI == "" {
 		fakeSNI = sc["FAKE_SNI"]
 	}
 	if fakeSNI == "" {
-		fakeSNI = "www.bing.com" // v2.0.0 default (NOT hcaptcha.com)
+		fakeSNI = defaultFakeSNI
 	}
 	if !validSNI(fakeSNI) {
 		return nil, bad("invalid fake SNI %q", fakeSNI)
@@ -900,6 +895,213 @@ WantedBy=multi-user.target
 		"files":   []string{sbPath("config.json"), sbPath("sgo.ini"), up},
 		"units":   []string{"sb-tunnel.service", "sb-tunnel-sgo.service"},
 		"rollback": true, "rollback_s": 45,
+	}, nil
+}
+
+// ---------- sing-box WS / HTTPUpgrade (Direct: Foreign=Side1, Iran=Side2) ----------
+
+func wsTransport(path, host string) map[string]interface{} {
+	tr := map[string]interface{}{"type": "ws", "path": path}
+	if host != "" && host != "*" {
+		tr["headers"] = map[string]interface{}{"Host": host}
+	}
+	return tr
+}
+
+func buildWSConfig(isForeign bool, peer, port, uuid, path, host, forwardPorts string) ([]byte, error) {
+	portNum, perr := strconv.Atoi(port)
+	if perr != nil || portNum < 1 || portNum > 65535 {
+		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
+	}
+	if path == "" {
+		path = "/"
+	}
+	cfg := map[string]interface{}{
+		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
+		"outbounds": []map[string]interface{}{{"type": "direct", "tag": "direct"}},
+	}
+	if isForeign {
+		cfg["inbounds"] = []map[string]interface{}{{
+			"type":        "vless",
+			"tag":         "ws-in",
+			"listen":      "::",
+			"listen_port": portNum,
+			"users":       []map[string]interface{}{{"name": "sb", "uuid": uuid}},
+			"transport":   wsTransport(path, host),
+		}}
+	} else {
+		inbounds, err := buildForwardInbounds(forwardPorts)
+		if err != nil {
+			return nil, err
+		}
+		cfg["inbounds"] = inbounds
+		cfg["outbounds"] = []map[string]interface{}{{
+			"type":        "vless",
+			"tag":         "tunnel",
+			"server":      peer,
+			"server_port": portNum,
+			"uuid":        uuid,
+			"users":       []map[string]interface{}{{"name": "sb", "uuid": uuid}},
+			"transport":   wsTransport(path, host),
+		}}
+	}
+	return json.MarshalIndent(cfg, "", "  ")
+}
+
+func parseWSCode(code string) (peer, port, uuid, path, host, ports string, err error) {
+	code = strings.TrimSpace(code)
+	if !strings.HasPrefix(code, "WS:") {
+		err = fmt.Errorf("connect code must start with WS:")
+		return
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(code, "WS:"))
+	if err != nil {
+		err = fmt.Errorf("connect code is not valid base64")
+		return
+	}
+	f := strings.Split(string(raw), "|")
+	if len(f) != 8 || f[0] != "WS" {
+		err = fmt.Errorf("connect code must have 8 WS fields, got %d", len(f))
+		return
+	}
+	peer, port, uuid, path, host, ports = f[2], f[3], f[4], f[5], f[6], f[7]
+	return
+}
+
+func applyWS(req *tunnelReq) (map[string]interface{}, error) {
+	sc := getStateConf()
+	mode := req.Mode
+	if req.Role == "foreign" {
+		port := req.Port
+		if port == "" {
+			port = sc["PORT"]
+		}
+		if port == "" {
+			port = "8443"
+		}
+		if !validPortNum(port) {
+			return nil, bad("invalid port %q", port)
+		}
+		path := req.WSPath
+		if path == "" {
+			path = sc["WS_PATH"]
+		}
+		if path == "" {
+			path = "/"
+		}
+		host := req.WSHost
+		if host == "" {
+			host = sc["WS_HOST"]
+		}
+		uuid := sc["UUID"]
+		if uuid == "" {
+			uuid = genUUID()
+		}
+		cfg, err := buildWSConfig(true, "", port, uuid, path, host, "")
+		if err != nil {
+			return nil, err
+		}
+		if err := validateConfigBytes(sbBinaryPath(), cfg); err != nil {
+			return nil, err
+		}
+		if err := writeConfigJSON(cfg); err != nil {
+			return nil, fmt.Errorf("failed to write config.json")
+		}
+		if err := setState(map[string]string{
+			"MODE":    stateMode(mode),
+			"ROLE":    "foreign",
+			"PORT":    port,
+			"UUID":    uuid,
+			"WS_PATH": path,
+			"WS_HOST": host,
+			"IP":      sc["IP"],
+		}); err != nil {
+			return nil, err
+		}
+		ip := sc["IP"]
+		if ip == "" {
+			ip = localIP()
+			_ = setState(map[string]string{"IP": ip})
+		}
+		code := buildConnectCode(mode, ip, ip, port, uuid, "", "", "", "", "", "", "", "", "", "", "", "", path, host)
+		_ = writeStateConfEntry("WS", code)
+		if err := restartUnits("sb-tunnel.service"); err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{
+			"ok":           true,
+			"mode":         mode,
+			"role":         "foreign",
+			"port":         port,
+			"ws_path":      path,
+			"ws_host":      host,
+			"connect_code": code,
+			"files":        []string{sbPath("config.json")},
+			"units":        []string{"sb-tunnel.service"},
+			"rollback":     true, "rollback_s": 45,
+		}, nil
+	}
+
+	code := strings.TrimSpace(req.ConnectCode)
+	if !strings.HasPrefix(code, "WS:") {
+		return nil, bad("connect code must start with WS:")
+	}
+	peer, port, uuid, path, host, ports, err := parseWSCode(code)
+	if err != nil {
+		return nil, bad("%s", err.Error())
+	}
+	if !validHostName(peer) || !validPortNum(port) {
+		return nil, bad("connect code peer/port is invalid")
+	}
+	if uuid == "" {
+		return nil, bad("connect code uuid is invalid")
+	}
+	if req.Ports != "" {
+		ports, err = normPorts(req.Ports)
+		if err != nil {
+			return nil, bad("%s", err.Error())
+		}
+	} else if sc["PORTS"] != "" {
+		ports = sc["PORTS"]
+	}
+	cfg, err := buildWSConfig(false, peer, port, uuid, path, host, ports)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateConfigBytes(sbBinaryPath(), cfg); err != nil {
+		return nil, err
+	}
+	if err := writeConfigJSON(cfg); err != nil {
+		return nil, fmt.Errorf("failed to write config.json")
+	}
+	if err := setState(map[string]string{
+		"MODE":    stateMode(mode),
+		"ROLE":    "iran",
+		"PEER":    peer,
+		"PORT":    port,
+		"UUID":    uuid,
+		"WS_PATH": path,
+		"WS_HOST": host,
+		"PORTS":   ports,
+		"WS":      code,
+	}); err != nil {
+		return nil, err
+	}
+	if err := restartUnits("sb-tunnel.service"); err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{
+		"ok":           true,
+		"mode":         mode,
+		"role":         "iran",
+		"port":         port,
+		"peer":         peer,
+		"ws_path":      path,
+		"ws_host":      host,
+		"connect_code": code,
+		"files":        []string{sbPath("config.json")},
+		"units":        []string{"sb-tunnel.service"},
+		"rollback":     true, "rollback_s": 45,
 	}, nil
 }
 
@@ -1080,7 +1282,7 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 			return nil, err
 		}
 		code := buildConnectCode("backpack", ip, ip, port, "", "", "", "", "", "",
-			"", "", token, transport, bpSNI, ports, bpUDP, "", "", "", "")
+			"", "", token, transport, bpSNI, ports, bpUDP, "", "")
 		_ = writeStateConfEntry("SB3R", code)
 		if err := restartUnits(units...); err != nil {
 			return nil, err
@@ -1165,432 +1367,4 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 	}, nil
 }
 
-// ---------- SMTP (Direct: Foreign=Side1, Iran=Side2) ----------
 
-func smtpUnit(role, port, ports, peer string) string {
-	return fmt.Sprintf(`[Unit]
-Description=sb-tunnel SMTP Session Spoof
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-Environment="SMTP_ROLE=%s"
-Environment="SMTP_PORT=%s"
-Environment="PORTS=%s"
-Environment="PEER=%s"
-ExecStart=/usr/bin/python3 %s
-WorkingDirectory=%s
-Restart=always
-RestartSec=3
-LimitNOFILE=1048576
-
-[Install]
-WantedBy=multi-user.target
-`, role, port, ports, peer, sbPath("smtp_tunnel.py"), sbDir())
-}
-
-func applySMTP(req *tunnelReq) (map[string]interface{}, error) {
-	sc := getStateConf()
-	if err := os.MkdirAll(sbDir(), 0700); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(sbPath("smtp_tunnel.py"), []byte(smtpTunnelPy), 0755); err != nil {
-		return nil, fmt.Errorf("failed to write smtp_tunnel.py")
-	}
-	if req.Role == "foreign" {
-		port := req.SMTPPort
-		if port == "" {
-			port = req.Port
-		}
-		if port == "" {
-			port = sc["SMTP_PORT"]
-		}
-		if port == "" {
-			port = "587"
-		}
-		if !validPortNum(port) {
-			return nil, bad("invalid SMTP port %q", port)
-		}
-		ports, err := normPorts(req.Ports)
-		if err != nil {
-			return nil, bad("%s", err.Error())
-		}
-		if err := ensureCert("mx.example.com"); err != nil {
-			return nil, err
-		}
-		if _, err := writeUnitFile("sb-tunnel-smtp.service", smtpUnit("server", port, ports, "")); err != nil {
-			return nil, err
-		}
-		ip := sc["IP"]
-		if ip == "" {
-			ip = localIP()
-		}
-		if err := setState(map[string]string{
-			"MODE": "smtp", "ROLE": "foreign", "SMTP_ROLE": "server",
-			"SMTP_PORT": port, "PORT": port, "PORTS": ports, "IP": ip,
-		}); err != nil {
-			return nil, err
-		}
-		code := buildConnectCode("smtp", ip, "", port, "", "", "", "", "", "",
-			"", "", "", "", "", ports, "", "", "", "", port)
-		_ = writeStateConfEntry("SMTP", code)
-		if err := restartUnits("sb-tunnel-smtp.service"); err != nil {
-			return nil, err
-		}
-		return map[string]interface{}{
-			"ok": true, "mode": "smtp", "role": "foreign", "port": port,
-			"connect_code": code, "files": []string{sbPath("smtp_tunnel.py")},
-			"units": []string{"sb-tunnel-smtp.service"}, "rollback": true, "rollback_s": 45,
-		}, nil
-	}
-
-	code := strings.TrimSpace(req.ConnectCode)
-	if !strings.HasPrefix(code, "SMTP:") {
-		return nil, bad("connect code must start with SMTP:")
-	}
-	raw, err := b64decode(strings.TrimPrefix(code, "SMTP:"))
-	if err != nil {
-		return nil, bad("connect code is not valid base64")
-	}
-	f := strings.Split(string(raw), "|")
-	if len(f) != 4 || f[0] != "SMTP" {
-		return nil, bad("connect code must have 4 SMTP fields, got %d", len(f))
-	}
-	peer, port, ports := f[1], f[2], f[3]
-	if !validHostName(peer) || !validPortNum(port) {
-		return nil, bad("connect code peer/port is invalid")
-	}
-	if ports != "" {
-		if ports, err = normPorts(ports); err != nil {
-			return nil, bad("%s", err.Error())
-		}
-	}
-	if _, err := writeUnitFile("sb-tunnel-smtp.service", smtpUnit("client", port, ports, peer)); err != nil {
-		return nil, err
-	}
-	if err := setState(map[string]string{
-		"MODE": "smtp", "ROLE": "iran", "SMTP_ROLE": "client", "SMTP_PORT": port,
-		"PORT": port, "PEER": peer, "PORTS": ports, "SMTP": code,
-	}); err != nil {
-		return nil, err
-	}
-	if err := restartUnits("sb-tunnel-smtp.service"); err != nil {
-		return nil, err
-	}
-	return map[string]interface{}{
-		"ok": true, "mode": "smtp", "role": "iran", "port": port,
-		"connect_code": code, "files": []string{sbPath("smtp_tunnel.py")},
-		"units": []string{"sb-tunnel-smtp.service"}, "rollback": true, "rollback_s": 45,
-	}, nil
-}
-
-// ---------- DNS (Direct: Foreign=Side1, Iran=Side2) ----------
-
-func validDNSType(t string) bool {
-	switch t {
-	case "slipstream", "dnstt", "noizdns":
-		return true
-	}
-	return false
-}
-
-func dnsCoreFor(t string) []string {
-	if t == "slipstream" {
-		return []string{"slipstream-server", "slipstream-client"}
-	}
-	return []string{"dnstt-server", "dnstt-client"}
-}
-
-// genDNSKey runs the real binary (-gen-key) and returns pubkey, privkey.
-func genDNSKey(dnsType string) (pub, priv string, err error) {
-	var bin string
-	if dnsType == "slipstream" {
-		bin = binPath("slipstream-server")
-	} else {
-		bin = binPath("dnstt-server")
-	}
-	if _, serr := os.Stat(bin); serr != nil {
-		return "", "", fmt.Errorf("%s binary missing — install the DNS core first", filepath.Base(bin))
-	}
-	out, err := exec.Command(bin, "-gen-key").CombinedOutput()
-	if err != nil {
-		return "", "", fmt.Errorf("%s -gen-key failed: %s", filepath.Base(bin), strings.TrimSpace(string(out)))
-	}
-	txt := string(out)
-	if dnsType == "slipstream" {
-		for _, line := range strings.Split(txt, "\n") {
-			if i := strings.Index(strings.ToLower(line), "public key:"); i >= 0 {
-				pub = strings.TrimSpace(line[i+len("public key:"):])
-				pub = strings.Fields(pub)[0]
-			}
-			if i := strings.Index(strings.ToLower(line), "private key:"); i >= 0 {
-				priv = strings.TrimSpace(line[i+len("private key:"):])
-				priv = strings.Fields(priv)[0]
-			}
-		}
-	} else {
-		for _, line := range strings.Split(txt, "\n") {
-			fs := strings.Fields(line)
-			if len(fs) < 2 {
-				continue
-			}
-			switch strings.ToLower(fs[0]) {
-			case "pubkey":
-				pub = fs[1]
-			case "privkey":
-				priv = fs[1]
-			}
-		}
-	}
-	if pub == "" {
-		return "", "", fmt.Errorf("failed to parse %s -gen-key output", filepath.Base(bin))
-	}
-	return pub, priv, nil
-}
-
-func dnsUnit(role, dnsType, domain, pubkey, privkey, ports string) string {
-	var execCmd string
-	if role == "foreign" {
-		if dnsType == "slipstream" {
-			execCmd = fmt.Sprintf("%s -listen :53 -key %s %s", binPath("slipstream-server"), privkey, domain)
-		} else {
-			execCmd = fmt.Sprintf("%s -udp :53 -privkey %s %s 127.0.0.1:%s",
-				binPath("dnstt-server"), privkey, domain, firstPort(ports))
-		}
-	} else {
-		if dnsType == "slipstream" {
-			execCmd = fmt.Sprintf("%s -pubkey %s %s", binPath("slipstream-client"), pubkey, domain)
-		} else {
-			execCmd = fmt.Sprintf("%s -doh https://1.1.1.1/dns-query -pubkey %s %s 127.0.0.1:%s",
-				binPath("dnstt-client"), pubkey, domain, firstPort(ports))
-		}
-	}
-	return fmt.Sprintf(`[Unit]
-Description=sb-tunnel DNS Tunnel (%s)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=%s
-WorkingDirectory=%s
-Restart=always
-RestartSec=3
-LimitNOFILE=1048576
-
-[Install]
-WantedBy=multi-user.target
-`, dnsType, execCmd, sbDir())
-}
-
-func applyDNS(req *tunnelReq) (map[string]interface{}, error) {
-	sc := getStateConf()
-	if err := os.MkdirAll(sbDir(), 0700); err != nil {
-		return nil, err
-	}
-	if req.Role == "foreign" {
-		dnsType := req.DNSType
-		if dnsType == "" {
-			dnsType = sc["DNS_TYPE"]
-		}
-		if dnsType == "" {
-			dnsType = "dnstt"
-		}
-		if !validDNSType(dnsType) {
-			return nil, bad("invalid DNS variant %q (slipstream | dnstt | noizdns)", dnsType)
-		}
-		domain := strings.TrimSpace(req.DNSDomain)
-		if domain == "" {
-			domain = sc["DNS_DOMAIN"]
-		}
-		if !validSNI(domain) {
-			return nil, bad("invalid tunnel domain %q", domain)
-		}
-		ports, err := normPorts(req.Ports)
-		if err != nil {
-			return nil, bad("%s", err.Error())
-		}
-		for _, c := range dnsCoreFor(dnsType) {
-			if err := ensureCore(c); err != nil {
-				return nil, err
-			}
-		}
-		pub, priv, err := genDNSKey(dnsType)
-		if err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(sbPath("dns-privkey.txt"), []byte(priv+"\n"), 0600); err != nil {
-			return nil, fmt.Errorf("failed to write dns-privkey.txt")
-		}
-		if _, err := writeUnitFile("sb-tunnel-dns.service", dnsUnit("foreign", dnsType, domain, pub, priv, ports)); err != nil {
-			return nil, err
-		}
-		ip := sc["IP"]
-		if ip == "" {
-			ip = localIP()
-		}
-		if err := setState(map[string]string{
-			"MODE": "dns", "ROLE": "foreign", "DNS_TYPE": dnsType,
-			"DNS_DOMAIN": domain, "DNS_PUBKEY": pub, "PORT": "53",
-			"PORTS": ports, "IP": ip,
-		}); err != nil {
-			return nil, err
-		}
-		code := buildConnectCode("dns", ip, "", "53", "", "", "", "", "", "",
-			"", "", "", "", "", ports, "", dnsType, domain, pub, "")
-		_ = writeStateConfEntry("DNS", code)
-		if err := restartUnits("sb-tunnel-dns.service"); err != nil {
-			return nil, err
-		}
-		return map[string]interface{}{
-			"ok": true, "mode": "dns", "role": "foreign", "port": "53",
-			"dns_type": dnsType, "dns_domain": domain, "dns_pubkey": pub,
-			"connect_code": code, "files": []string{sbPath("dns-privkey.txt")},
-			"units": []string{"sb-tunnel-dns.service"}, "rollback": true, "rollback_s": 45,
-		}, nil
-	}
-
-	code := strings.TrimSpace(req.ConnectCode)
-	if !strings.HasPrefix(code, "DNS:") {
-		return nil, bad("connect code must start with DNS:")
-	}
-	raw, err := b64decode(strings.TrimPrefix(code, "DNS:"))
-	if err != nil {
-		return nil, bad("connect code is not valid base64")
-	}
-	f := strings.Split(string(raw), "|")
-	if len(f) != 6 || f[0] != "DNS" {
-		return nil, bad("connect code must have 6 DNS fields, got %d", len(f))
-	}
-	dnsType, peer, domain, pubkey, ports := f[1], f[2], f[3], f[4], f[5]
-	if !validDNSType(dnsType) {
-		return nil, bad("connect code DNS variant is invalid")
-	}
-	if !validHostName(peer) || !validSNI(domain) {
-		return nil, bad("connect code peer/domain is invalid")
-	}
-	if !keyRe.MatchString(pubkey) {
-		return nil, bad("connect code public key is invalid")
-	}
-	if ports != "" {
-		if ports, err = normPorts(ports); err != nil {
-			return nil, bad("%s", err.Error())
-		}
-	}
-	for _, c := range dnsCoreFor(dnsType) {
-		if err := ensureCore(c); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := writeUnitFile("sb-tunnel-dns.service", dnsUnit("iran", dnsType, domain, pubkey, "", ports)); err != nil {
-		return nil, err
-	}
-	if err := setState(map[string]string{
-		"MODE": "dns", "ROLE": "iran", "DNS_TYPE": dnsType, "PEER": peer,
-		"DNS_DOMAIN": domain, "DNS_PUBKEY": pubkey, "PORT": "53",
-		"PORTS": ports, "DNS": code,
-	}); err != nil {
-		return nil, err
-	}
-	if err := restartUnits("sb-tunnel-dns.service"); err != nil {
-		return nil, err
-	}
-	return map[string]interface{}{
-		"ok": true, "mode": "dns", "role": "iran", "port": "53",
-		"connect_code": code, "files": []string{sbPath("smtp_tunnel.py")},
-		"units": []string{"sb-tunnel-dns.service"}, "rollback": true, "rollback_s": 45,
-	}, nil
-}
-
-// ---------- SMTP helper script (exact v2.0.0 logic) ----------
-
-const smtpTunnelPy = `#!/usr/bin/env python3
-"""SMTP Session Spoof Tunnel - disguises traffic as SMTP STARTTLS session"""
-import asyncio, ssl, socket, sys, os
-
-ROLE = os.getenv("SMTP_ROLE", "server")
-PORT = int(os.getenv("SMTP_PORT", "587"))
-PORTS = os.getenv("PORTS", "443").split()
-PEER = os.getenv("PEER", "")
-
-async def handle_client(r, w):
-    try:
-        if ROLE == "server":
-            w.write(b"220 mx.example.com ESMTP ready\r\n"); await w.drain()
-            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
-            if b"EHLO" not in line and b"HELO" not in line: return
-            w.write(b"250-mx.example.com\r\n250 STARTTLS\r\n"); await w.drain()
-            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
-            if not line.startswith(b"STARTTLS"): return
-            w.write(b"220 Ready to start TLS\r\n"); await w.drain()
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            ctx.load_cert_chain("/opt/sb-tunnel/cert.pem", "/opt/sb-tunnel/key.pem")
-            await w.start_tls(ctx)
-            line = await asyncio.wait_for(r.readuntil(b"\r\n"), 10)
-            if not line.startswith(b"AUTH PLAIN"): return
-            w.write(b"235 Authentication successful\r\n"); await w.drain()
-            port_map = {}
-            for p in PORTS:
-                if "=" in p:
-                    l, t = p.split("=", 1); port_map[int(l)] = t
-                else:
-                    port_map[int(p)] = f"127.0.0.1:{p}"
-            hdr = await r.readexactly(2); dport = int.from_bytes(hdr, 'big')
-            tgt = port_map.get(dport, f"127.0.0.1:{dport}")
-            addr, tp = (tgt.split(":", 1) if ":" in tgt else (tgt, str(dport)))
-            tr, tw = await asyncio.open_connection(addr, int(tp))
-            await asyncio.gather(pump(r, tw), pump(tr, w))
-        else:
-            tr, tw = await asyncio.open_connection(PEER, PORT)
-            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
-            if not line.startswith(b"220 "): return
-            tw.write(b"EHLO client.local\r\n"); await tw.drain()
-            await asyncio.wait_for(tr.readuntil(b"250 STARTTLS\r\n"), 10)
-            tw.write(b"STARTTLS\r\n"); await tw.drain()
-            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
-            if not line.startswith(b"220 "): return
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
-            await tw.start_tls(ctx, server_hostname=PEER)
-            tw.write(b"AUTH PLAIN\r\n"); await tw.drain()
-            line = await asyncio.wait_for(tr.readuntil(b"\r\n"), 10)
-            if not line.startswith(b"235 "): return
-            port = int(w.get_extra_info("sockname")[1])
-            tw.write(port.to_bytes(2, 'big')); await tw.drain()
-            await asyncio.gather(pump(r, tw), pump(tr, w))
-    except: pass
-    finally:
-        try: w.close()
-        except: pass
-
-async def pump(r, w):
-    try:
-        while True:
-            d = await r.read(8192)
-            if not d: break
-            w.write(d); await w.drain()
-    except: pass
-    finally:
-        try:
-            if w.can_write_eof(): w.write_eof()
-            else: w.close()
-        except: pass
-
-async def main():
-    if ROLE == "server":
-        s = await asyncio.start_server(handle_client, host="0.0.0.0", port=PORT)
-        print(f"SMTP server listen on {PORT}", flush=True)
-        async with s: await s.serve_forever()
-    else:
-        pm = {}
-        servers = []
-        for p in PORTS:
-            pl = int(p.split("=")[0]) if "=" in p else int(p)
-            s = await asyncio.start_server(handle_client, host="0.0.0.0", port=pl)
-            servers.append(s)
-        print(f"SMTP client forwarding {[int(p.split('=')[0]) if '=' in p else int(p) for p in PORTS]}", flush=True)
-        await asyncio.gather(*[s.serve_forever() for s in servers])
-
-if __name__ == "__main__": asyncio.run(main())
-`

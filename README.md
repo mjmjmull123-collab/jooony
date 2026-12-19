@@ -45,7 +45,7 @@ If you're on an older `v1.x` / `v1.2.1-beta` install, the legacy updater has a k
 curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/jooony.sh -o /opt/sb-tunnel/jooony.sh || curl -fsSL http://sb.jooony.ir/jooony.sh -o /opt/sb-tunnel/jooony.sh; printf '#!/usr/bin/env bash\nexec bash /opt/sb-tunnel/jooony.sh "$@"\n' > /usr/local/bin/jooony && chmod +x /opt/sb-tunnel/jooony.sh /usr/local/bin/jooony && jooony
 ```
 
-From `v2.0.0` onward, switching between **Stable** and **Beta** inside the Update menu works automatically — no manual wrapper fixes needed.
+From `v2.0.0` onward the Update menu stays on **Stable**. The beta script is removed from this tree (history kept).
 
 برای ارتقا از نسخه‌های `v1.x` به `v2.0.0`، کافی است دستور بالا را یک‌بار اجرا کنید؛ تانل‌ها و تنظیمات فعلی دست‌نخورده می‌مانند و آپدیت‌ر صحیح می‌شود.
 
@@ -111,4 +111,4 @@ The terminal guide is 100% English (to keep SSH/RTL safe). This section mirrors 
 - **Status/Test:** Check active services, listening ports, and live connection logs.
 - **Edit / Switch:** Change ports, SNI, Auto-Heal, or fast-swap the direct mode without a reinstall.
 - **Stop/Remove:** Cleanly removes `/opt/sb-tunnel/` and its systemd services without touching other apps.
-- **Update:** Menu 7 option 1 always downloads `jooony.sh` (stable). Option 2 (Beta) is **currently paused** and routes to Stable — Beta is frozen; use Stable v2.0.0 only.
+- **Update:** Menu 7 downloads `jooony.sh` (stable only). The beta script is gone from this tree.

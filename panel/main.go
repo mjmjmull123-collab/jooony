@@ -990,8 +990,6 @@ var validModes = map[string]bool{
 	"hysteria2":  true,
 	"sni-spoof":  true,
 	"backpack":   true,
-	"smtp":       true,
-	"dns":        true,
 }
 
 var sniRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
@@ -1145,10 +1143,9 @@ func genRealityKeypair() (priv, pub string) {
 // buildConnectCode generates the real base64-encoded connect code matching jooony.sh format.
 // For SB2 (reality/hy2): SB2:base64("SB2|IP|PORT|UUID|SNI_FIRST|SNI_LIST|PUB|SID|HYPASS|OBFS")
 // For SB3R (backpack):  SB3R:base64("SB3R|PEER|PORT|BP_TRANSPORT|BP_TOKEN|BP_SNI|PORTS|BP_UDP")
-// For DNS:              DNS:base64("DNS|DNS_TYPE|IP|DNS_DOMAIN|DNS_PUBKEY|PORTS")
-// For SMTP:             SMTP:base64("SMTP|IP|SMTP_PORT|PORTS")
+// For WS:               WS:base64("WS|IP|PEER|PORT|UUID|PATH|HOST|PORTS")
 func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, hypass, obfs,
-	bpToken, bpTransport, bpSni, ports, bpUdp, dnsType, dnsDomain, dnsPubkey, smtpPort string) string {
+	bpToken, bpTransport, bpSni, ports, bpUdp, wsPath, wsHost string) string {
 
 	switch mode {
 	case "reality", "hysteria2", "sni-spoof", "hy2", "sgo":
@@ -1172,20 +1169,9 @@ func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, 
 		}
 		raw := "SB3R|" + peer + "|" + port + "|" + transport + "|" + bpToken + "|" + bpSni + "|" + ports + "|" + bpUdp
 		return "SB3R:" + base64.StdEncoding.EncodeToString([]byte(raw))
-	case "dns":
-		// jooony.sh line 2531:
-		// code="DNS:$(b64_code "DNS|$DNS_TYPE|$ip|$DNS_DOMAIN|$DNS_PUBKEY|$PORTS")"
-		dt := dnsType
-		if dt == "" {
-			dt = "dnstt"
-		}
-		raw := "DNS|" + dt + "|" + ip + "|" + dnsDomain + "|" + dnsPubkey + "|" + ports
-		return "DNS:" + base64.StdEncoding.EncodeToString([]byte(raw))
-	case "smtp":
-		// jooony.sh line 2668:
-		// code="SMTP:$(b64_code "SMTP|$ip|$SMTP_PORT|$PORTS")"
-		raw := "SMTP|" + ip + "|" + smtpPort + "|" + ports
-		return "SMTP:" + base64.StdEncoding.EncodeToString([]byte(raw))
+	case "ws", "httpupgrade":
+		raw := "WS|" + ip + "|" + peer + "|" + port + "|" + uuid + "|" + wsPath + "|" + wsHost + "|" + ports
+		return "WS:" + base64.StdEncoding.EncodeToString([]byte(raw))
 	}
 	return ""
 }
@@ -1437,17 +1423,15 @@ func apiTunnelViewHandler(w http.ResponseWriter, r *http.Request) {
 		sc["UUID"], sc["PRIV"], sc["PUB"], sc["SID"], sni, sc["SNI_LIST"],
 		sc["HYPASS"], sc["OBFS"],
 		sc["BP_TOKEN"], sc["BP_TRANSPORT"], sc["BP_SNI"], sc["PORTS"], sc["BP_UDP"],
-		sc["DNS_TYPE"], sc["DNS_DOMAIN"], sc["DNS_PUBKEY"], sc["SMTP_PORT"],
+		sc["WS_PATH"], sc["WS_HOST"],
 	)
 	// Prefer the stored code key for the active mode
 	codeKey := "SB2"
 	switch mode {
 	case "backpack":
 		codeKey = "SB3R"
-	case "smtp":
-		codeKey = "SMTP"
-	case "dns":
-		codeKey = "DNS"
+	case "ws", "httpupgrade":
+		codeKey = "WS"
 	}
 	if v := sc[codeKey]; v != "" {
 		connectCode = v

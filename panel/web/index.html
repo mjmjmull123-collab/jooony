@@ -495,8 +495,6 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
               <div class="setup-group-label" data-i18n="setupGroupSpoof">اسپوف / اضطراری (Spoof) — خارجی Side 1 / ایران Side 2</div>
               <div class="setup-cards">
                 <button type="button" class="setup-type" data-mode="sni-spoof" data-group="spoof">SNI-Spoofing-Go</button>
-                <button type="button" class="setup-type" data-mode="smtp" data-group="spoof">SMTP</button>
-                <button type="button" class="setup-type" data-mode="dns" data-group="spoof">DNS</button>
               </div>
             </div>
           </div>
@@ -610,7 +608,8 @@ var I18N = {
     side1BackpackNote:"سمت ایران لیسنر است و توکن/کد SB3R تولید می‌کند.",
     side1DnsNote:"رکورد A و NS و باز بودن UDP 53 روی خارجی لازم است.",
     tokenAuto:"خالی بگذار تا خودکار ساخته شود",
-    setupSide2Note:"این سمت کد SB2:... را پیست می‌کند و پورت‌های فوروارد را وارد می‌کند.",
+    setupSide1Note:"این سمت کد SB2:... را می‌سازد و پورت گوش‌دهی را باز می‌کند.",
+    setupSide2Note:"این سمت کد SB2:... را پیست می‌کند و پورت‌های فوروارد را وارد می‌شود.",
     setupCliNotWired:"برای این موتور فعلاً از CLI استیبل استفاده کن — مرحله بعدی به پنل وصل می‌شه",
     setupDone:"تانل ایجاد شد ✓",
     benchBtn:"اجرای تست", benchPh:"IP هدف (پیش‌فرض PEER در state.conf)",
@@ -667,6 +666,7 @@ var I18N = {
     side1BackpackNote:"Iran side is the listener and generates token + SB3R code.",
     side1DnsNote:"Foreign needs A + NS records and UDP 53 open.",
     tokenAuto:"leave blank to auto-generate",
+    setupSide1Note:"This side creates the SB2:... code and opens the listen port.",
     setupSide2Note:"This side pastes the SB2:... code and enters forwarded ports.",
     setupCliNotWired:"For this engine use the stable CLI for now — panel wiring comes next",
     setupDone:"Tunnel created ✓",
@@ -1058,13 +1058,13 @@ var _rollbackTimerId = null;
 var _rollbackEnd = 0;
 // Step 1/2/3 state for the 3-step setup form.
 // Exact side order — NEVER mix up:
-//   Direct  (reality, hysteria2, sni-spoof, smtp, dns): Foreign = Side 1 (creates code), Iran = Side 2 (pastes code)
+//   Direct  (reality, hysteria2, sni-spoof): Foreign = Side 1 (creates code), Iran = Side 2 (pastes code)
 //   Reverse (backpack):                                 Iran    = Side 1 (listener+token),    Foreign = Side 2 (pastes token)
 var _setupMode = "reality";
 var _setupRole = ""; // iran | foreign
 
 var REVERSE_MODES = {backpack: true};
-var DIRECT_MODES = {reality: true, hysteria2: true, "sni-spoof": true, smtp: true, dns: true};
+var DIRECT_MODES = {reality: true, hysteria2: true, "sni-spoof": true};
 
 function normMode(m){
   m = String(m || "").toLowerCase();
@@ -1072,8 +1072,6 @@ function normMode(m){
   if(m === "sni-spoof" || m === "snimode" || m === "sgo" || m.indexOf("sni") === 0) return "sni-spoof";
   if(m === "backpack") return "backpack";
   if(m === "reality") return "reality";
-  if(m === "smtp") return "smtp";
-  if(m === "dns") return "dns";
   return m;
 }
 
@@ -1194,26 +1192,6 @@ function renderProtoFields(){
       html += pfArea("pfCode", d.setupFieldCode, "SB3R:...");
       html += pfNote(s2Note);
     }
-  } else if(m === "smtp"){
-    if(isSide1){
-      html += pfInput("pfSmtpPort", d.setupFieldSMTPPort, "587", "587");
-      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
-      html += pfNote(s1Note);
-    }else{
-      html += pfArea("pfCode", d.setupFieldCode, "SMTP:...");
-      html += pfNote(s2Note);
-    }
-  } else if(m === "dns"){
-    if(isSide1){
-      html += pfSelect("pfDnsType", d.setupFieldDNSType, [["slipstream", d.optSlipstream], ["dnstt", d.optDnstt], ["noizdns", d.optNoizdns]]);
-      html += pfInput("pfDnsDomain", d.setupFieldDNSDomain, "t.example.com");
-      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
-      html += pfNote(s1Note + " " + d.side1DnsNote);
-    }else{
-      html += pfArea("pfCode", d.setupFieldCode, "DNS:...");
-      html += pfNote(s2Note);
-    }
-  }
   box.innerHTML = html;
 }
 
@@ -1239,9 +1217,6 @@ async function submitSetup(){
   body.transport = val("pfTransport");
   var udpEl = document.getElementById("pfBpUdp");
   body.bp_udp = !!(udpEl && udpEl.checked);
-  body.smtp_port = val("pfSmtpPort");
-  body.dns_type = val("pfDnsType");
-  body.dns_domain = val("pfDnsDomain");
   body.sgo_port = val("pfSgoPort");
   body.fake_sni = val("pfFakeSni");
   var fragEl = document.getElementById("pfFragment");
