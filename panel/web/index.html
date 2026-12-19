@@ -376,6 +376,9 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   .g4,.g3,.g2{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:700px){
+  #panel-overview .g2{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
@@ -508,6 +511,12 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 
     <!-- Tunnels -->
     <section class="panel" id="panel-tunnels">
+      <div class="card" id="tunActiveCard" style="margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div class="card-title" data-i18n="tunActiveTitle">تانل‌های فعال</div>
+        </div>
+        <div id="tunActiveList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div>
       <div class="card" style="margin-bottom:14px">
         <div class="card-title" data-i18n="tunCurrent">تانل فعلی</div>
         <div class="grid g3" style="margin-bottom:12px">
@@ -629,6 +638,31 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         </div>
       </div>
 
+      <div class="card" style="margin-top:14px">
+        <div class="card-title" data-i18n="stSetPassword">تغییر رمز عبور</div>
+        <form id="settingsPasswordForm" novalidate>
+          <div class="proto-field"><label data-i18n="stCurPassword">رمز عبور فعلی</label><input id="stCurPw" type="password" dir="ltr" required></div>
+          <div class="proto-field"><label data-i18n="stNewPassword">رمز عبور جدید</label><input id="stNewPw" type="password" dir="ltr" required></div>
+          <div class="proto-field"><label data-i18n="stConfirmPassword">تأیید رمز عبور جدید</label><input id="stConfirmPw" type="password" dir="ltr" required></div>
+          <div class="btn-row" style="margin-top:10px">
+            <button class="btn" style="width:auto;height:40px" type="submit" data-i18n="stChangePassword">تغییر رمز عبور</button>
+          </div>
+          <span id="stPwMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+        </form>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-title" data-i18n="stSetPort">تغییر پورت پنل</div>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:10px" data-i18n="stPortNote">پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.</p>
+        <form id="settingsPortForm" novalidate>
+          <div class="proto-field" style="max-width:240px"><label data-i18n="stNewPort">پورت جدید</label><input id="stNewPort" type="number" min="1024" max="65535" dir="ltr" required></div>
+          <div class="btn-row" style="margin-top:10px">
+            <button class="btn" style="width:auto;height:40px" type="submit" data-i18n="stUpdatePort">ذخیره پورت</button>
+          </div>
+          <span id="stPortMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+        </form>
+      </div>
+
       <div class="card">
         <div class="card-title" data-i18n="logsTitle">لاگ‌ها</div>
         <div class="log-unit-row">
@@ -699,7 +733,7 @@ var I18N = {
     setupFieldSGOPort:"پورت SGO",
     fragTrue:"مخلوط", fragFalse:"بدون بلند",
     side1BackpackNote:"توکن و پورت‌های فوروارد همسان باشند",
-    optTcpmux:"TCP Mux", optStealth:"خفیف", optWss:"WSS Mux",
+    optTcpmux:"TCP Mux", optStealth:"ستالت", optWss:"WSS Mux",
     srvHStatus:"وضعیت", srvHLast:"آخرین به‌روزرسانی",
     sniTitle:"اسکن هوشمند SNI", btnScanSni:"اسکن بهترین SNI", btnAutoOn:"تعویض خودکار ۱۰ دقیقه‌ای", btnAutoOff:"غیرفعال‌سازی تعویض خودکار",
     benchTitle:"مسیرسنج", benchBtn:"اجرای تست", benchPh:"IP هدف (پیش‌فرض PEER در state.conf)",
@@ -716,7 +750,11 @@ var I18N = {
     active:"فعال", inactive:"غیرفعال", noUnits:"واحد sb-tunnel یافت نشد",
     noSummary:"state.conf موجود نیست", used:"استفاده‌شده", total:"کل", load:"بار",
     start:"راه‌اندازی", stop:"توقف", restart:"ایستارت", svcBusy:"در حال اجرا…",
-    roleIran:"ایران", roleForeign:"خارج", roleUnknown:"نامشخص", roleSrc:"منبع", roleErr:"خطا در تغییر نقش"
+    roleIran:"ایران", roleForeign:"خارج", roleUnknown:"نامشخص", roleSrc:"منبع", roleErr:"خطا در تغییر نقش",
+    stSetPassword:"تغییر رمز عبور", stCurPassword:"رمز عبور فعلی", stNewPassword:"رمز عبور جدید", stConfirmPassword:"تأیید رمز عبور جدید", stChangePassword:"تغییر رمز عبور",
+    stSetPort:"تغییر پورت پنل", stPortNote:"پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.", stNewPort:"پورت جدید", stUpdatePort:"ذخیره پورت",
+    stPwSaved:"رمز عبور تغییر کرد ✓", stPwWrong:"رمز عبور فعلی اشتباه است", stPortSaved:"پورت ذخیره شد — ری‌استارت پنل لازم است",
+    tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست"
   },
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
@@ -769,7 +807,11 @@ var I18N = {
     active:"active", inactive:"inactive", noUnits:"No sb-tunnel units found",
     noSummary:"state.conf not found", used:"used", total:"total", load:"load",
     start:"Start", stop:"Stop", restart:"Restart", svcBusy:"Working…",
-    roleIran:"Iran", roleForeign:"Foreign", roleUnknown:"Unknown", roleSrc:"Source", roleErr:"Role change error"
+    roleIran:"Iran", roleForeign:"Foreign", roleUnknown:"Unknown", roleSrc:"Source", roleErr:"Role change error",
+    stSetPassword:"Change Password", stCurPassword:"Current Password", stNewPassword:"New Password", stConfirmPassword:"Confirm New Password", stChangePassword:"Change Password",
+    stSetPort:"Change Panel Port", stPortNote:"New port must be 1024-65535. Restart the panel after saving.", stNewPort:"New Port", stUpdatePort:"Save Port",
+    stPwSaved:"Password changed ✓", stPwWrong:"Current password is wrong", stPortSaved:"Port saved — panel restart required",
+    tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel"
   }
 };
 var lang = localStorage.getItem("jp_lang") || "fa";
@@ -866,12 +908,13 @@ document.querySelectorAll(".tab").forEach(function(t){
     var tab = t.getAttribute("data-tab");
     if(tab === "logs" || tab === "settings") loadLogs();
     if(tab === "servers") loadServers();
-    if(tab === "tunnels") loadSNI();
+    if(tab === "tunnels"){ loadSNI(); refreshTunnel(); }
   });
 });
 
 /* ---- render ---- */
 var lastData = null;
+var lastTunnel = null;
 var CIRC = 238.76;
 var _sniAuto = false;
 
@@ -988,6 +1031,72 @@ function restoreBackup(){
   })
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
+
+/* ---- Settings: password ---- */
+document.getElementById("settingsPasswordForm").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  var d = I18N[lang];
+  var msg = document.getElementById("stPwMsg");
+  var form = document.getElementById("settingsPasswordForm");
+  var body = {
+    current_password: document.getElementById("stCurPw").value,
+    new_password: document.getElementById("stNewPw").value
+  };
+  var confirmPw = document.getElementById("stConfirmPw").value;
+  msg.style.color = "var(--muted)";
+  if(body.new_password !== confirmPw){
+    msg.textContent = lang === "fa" ? "تکرار رمز عبور مطابقت ندارد" : "Passwords do not match";
+    msg.style.color = "var(--bad)";
+    return;
+  }
+  fetch("/api/settings/password", {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+    body: JSON.stringify(body)
+  })
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(j.ok){
+      msg.textContent = d.stPwSaved;
+      msg.style.color = "var(--ok)";
+      form.reset();
+    } else {
+      msg.textContent = j.error || d.stPwWrong;
+      msg.style.color = "var(--bad)";
+    }
+  })
+  .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+});
+
+/* ---- Settings: panel port ---- */
+document.getElementById("settingsPortForm").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  var d = I18N[lang];
+  var msg = document.getElementById("stPortMsg");
+  var form = document.getElementById("settingsPortForm");
+  var p = Number(document.getElementById("stNewPort").value);
+  msg.style.color = "var(--muted)";
+  if(!p || p < 1024 || p > 65535){
+    msg.textContent = lang === "fa" ? "پورت باید ۱۰۲۴ تا ۶۵۵۳۵ باشد" : "Port must be 1024-65535";
+    msg.style.color = "var(--bad)";
+    return;
+  }
+  fetch("/api/settings/port", {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+    body: JSON.stringify({port: p})
+  })
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(j.ok){
+      msg.textContent = d.stPortSaved;
+      msg.style.color = "var(--ok)";
+      form.reset();
+    } else {
+      msg.textContent = j.error || "خطا";
+      msg.style.color = "var(--bad)";
+    }
+  })
+  .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+});
 
 async function runBench(){
   var inp = document.getElementById("benchTarget");
@@ -1208,6 +1317,8 @@ var _rollbackEnd = 0;
 //   Reverse (backpack):                                 Iran    = Side 1 (listener+token),    Foreign = Side 2 (pastes token)
 var _setupMode = "reality";
 var _setupRole = ""; // iran | foreign
+var _prefill = {};
+function pv(k){ return (_prefill && _prefill[k] !== undefined) ? String(_prefill[k]) : ""; }
 
 var REVERSE_MODES = {backpack: true};
 var DIRECT_MODES = {reality: true, hysteria2: true, anytls: true, "sni-spoof": true};
@@ -1293,9 +1404,9 @@ function pfInput(id, label, ph, val){
 function pfArea(id, label, ph){
   return '<div class="proto-field"><label>' + esc(label) + '</label><textarea id="' + id + '" placeholder="' + esc(ph || "") + '" dir="ltr"></textarea></div>';
 }
-function pfSelect(id, label, opts){
+function pfSelect(id, label, opts, selected){
   return '<div class="proto-field"><label>' + esc(label) + '</label><select id="' + id + '" dir="ltr">' +
-    opts.map(function(o){ return '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>'; }).join("") + '</select></div>';
+    opts.map(function(o){ var s = (o[0] === selected) ? " selected" : ""; return '<option value="' + esc(o[0]) + '"' + s + '">' + esc(o[1]) + '</option>'; }).join("") + '</select></div>';
 }
 function pfNote(txt){
   return '<div class="setup-paste-note">' + esc(txt) + '</div>';
@@ -1313,9 +1424,9 @@ function renderProtoFields(){
 
   if(m === "reality" || m === "hysteria2" || m === "anytls"){
     if(isSide1){
-      html += pfInput("pfPort", d.setupFieldPort, "8443");
-      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com");
-      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net");
+      html += pfInput("pfPort", d.setupFieldPort, "8443", pv("port"));
+      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com", pv("sni"));
+      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net", pv("sni_list"));
       html += pfNote(s1Note);
     }else{
       html += pfArea("pfCode", d.setupFieldCode, "SB2:...");
@@ -1324,9 +1435,9 @@ function renderProtoFields(){
     }
   } else if(m === "sni-spoof"){
     if(isSide1){
-      html += pfInput("pfPort", d.setupFieldPort, "8443");
-      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com");
-      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net");
+      html += pfInput("pfPort", d.setupFieldPort, "8443", pv("port"));
+      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com", pv("sni"));
+      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net", pv("sni_list"));
       html += pfNote(s1Note + " " + d.side1SpoofNote);
     }else{
       html += pfArea("pfCode", d.setupFieldCode, "SB2:...");
@@ -1338,11 +1449,11 @@ function renderProtoFields(){
     }
   } else if(m === "backpack"){
     if(isSide1){
-      html += pfInput("pfPeer", d.setupFieldPublicIP, "", myIP);
-      html += pfInput("pfPort", d.setupFieldPort, "8443");
-      html += pfSelect("pfTransport", d.setupFieldTransport, [["tcpmux", d.optTcpmux], ["stealth", d.optStealth], ["wssmux", d.optWss]]);
-      html += pfInput("pfToken", d.setupFieldToken, d.tokenAuto);
-      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
+      html += pfInput("pfPeer", d.setupFieldPublicIP, "", pv("peer") || myIP);
+      html += pfInput("pfPort", d.setupFieldPort, "8443", pv("port"));
+      html += pfSelect("pfTransport", d.setupFieldTransport, [["tcpmux", d.optTcpmux], ["stealth", d.optStealth], ["wssmux", d.optWss]], pv("transport"));
+      html += pfInput("pfToken", d.setupFieldToken, d.tokenAuto, pv("token"));
+      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443", pv("ports"));
       html += '<div class="proto-field"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="pfBpUdp" style="width:auto" dir="ltr"> ' + esc(d.setupFieldBpUdp) + '</label></div>';
       html += pfNote(s1Note + " " + d.side1BackpackNote);
     }else{
@@ -1493,9 +1604,76 @@ function refreshTunnel(){
     } else {
       stopRollbackCountdown();
     }
+    lastTunnel = j;
     renderTunnelCards(j);
+    renderActiveTunnels(j);
   })
   .catch(function(){});
+}
+
+function renderActiveTunnels(j){
+  var d = I18N[lang];
+  var el = document.getElementById("tunActiveList");
+  var units = (lastData && lastData.tunnel && lastData.tunnel.units) || [];
+  var mode = normMode(j && j.mode);
+  var html = "";
+  if(mode && mode !== "—"){
+    var activeUnit = null;
+    for(var i = 0; i < units.length; i++){
+      if(units[i].active === "active"){ activeUnit = units[i]; break; }
+    }
+    if(!activeUnit && units.length) activeUnit = units[0];
+    var uname = (activeUnit ? activeUnit.name : "sb-tunnel.service");
+    var active = activeUnit ? activeUnit.active === "active" : false;
+    var sub = activeUnit ? (activeUnit.sub || "") : "";
+    var lbl = active ? d.active : d.inactive;
+    var cls = active ? "ok" : "bad";
+    html += '<div class="unit">'+
+      '<div><div class="name ltr-num">'+esc(mode)+'</div>'+
+      '<div class="desc">PORT '+esc(j.port || "—")+' · SNI '+esc(j.sni || "—")+'</div></div>'+
+      '<div class="acts">'+
+      svcBtn(uname,"start",d.start)+
+      svcBtn(uname,"stop",d.stop,"stop")+
+      svcBtn(uname,"restart",d.restart)+
+      '</div>'+
+      '<button class="svc-btn" onclick="editTunnel()" style="border-color:var(--accent2);color:var(--accent2)">'+d.tunEdit+'</button>'+
+      '<span class="badge '+cls+'"><span class="dot"></span>'+esc(lbl)+(sub ? " · "+esc(sub) : "")+'</span>'+
+      '</div>';
+  } else {
+    html = '<div class="empty">'+d.tunNoActive+'</div>';
+  }
+  el.innerHTML = html;
+}
+
+function editTunnel(){
+  var d = I18N[lang];
+  var j = lastTunnel;
+  if(!j || !j.mode || j.mode === "—"){
+    alert(d.tunNoActive);
+    return;
+  }
+  document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
+  document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
+  var tunnelTab = document.querySelector('.tab[data-tab="tunnels"]');
+  var panelT = document.getElementById("panel-tunnels");
+  if(tunnelTab) tunnelTab.classList.add("active");
+  if(panelT) panelT.classList.add("active");
+  _setupMode = normMode(j.mode);
+  var sm = (lastData && lastData.summary) || {};
+  var role = (lastData && lastData.role && lastData.role.role) || sm.ROLE || "foreign";
+  _setupRole = role;
+  _prefill = {
+    port: j.port || "",
+    sni: j.sni || "",
+    sni_list: sm.SNI_LIST || "",
+    peer: sm.PEER || "",
+    transport: sm.BP_TRANSPORT || "",
+    token: sm.BP_TOKEN || "",
+    ports: sm.PORTS || ""
+  };
+  renderSetupForm();
+  _prefill = {};
+  document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
 
 function renderTunnelCards(j){
@@ -1565,8 +1743,12 @@ function loadSNI(){
       btn.textContent = _sniAuto ? d.btnAutoOff : d.btnAutoOn;
     }
     if(msg){
-      msg.textContent = j.updated ? ("آخرین به‌روزرسانی: " + j.updated) : "—";
-      if(lang === "en") msg.textContent = j.updated ? ("updated: " + j.updated) : "—";
+      if(j.updated){
+        msg.innerHTML = 'آخرین به‌روزرسانی: <span dir="ltr">'+esc(j.updated)+'</span>';
+        if(lang === "en") msg.innerHTML = 'updated: <span dir="ltr">'+esc(j.updated)+'</span>';
+      } else {
+        msg.textContent = "—";
+      }
     }
     var lv = document.getElementById("sniListView");
     if(lv && Array.isArray(j.snis)){

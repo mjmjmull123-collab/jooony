@@ -101,6 +101,9 @@ func getPanelPort() string {
 	if p := os.Getenv("PANEL_PORT"); p != "" {
 		return p
 	}
+	if p := panelConfGet("PANEL_PORT"); p != "" {
+		return p
+	}
 	return "7788"
 }
 
@@ -134,6 +137,71 @@ type RoleInfo struct {
 }
 
 const panelConfF = "/opt/sb-tunnel/panel.conf"
+
+// panelConfLines returns non-empty trimmed lines of panel.conf.
+// panel.conf format: a raw password line (no "=") plus KEY=value lines
+// such as ROLE_OVERRIDE= and PANEL_PORT=.
+func panelConfLines() ([]string, error) {
+	b, err := os.ReadFile(panelConfF)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []string{}, nil
+		}
+		return nil, err
+	}
+	var lines []string
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines, nil
+}
+
+func writePanelConf(lines []string) error {
+	out := strings.Join(lines, "\n") + "\n"
+	return os.WriteFile(panelConfF, []byte(out), 0600)
+}
+
+// panelConfGet returns the value for KEY from panel.conf, "" if absent.
+func panelConfGet(key string) string {
+	lines, err := panelConfLines()
+	if err != nil {
+		return ""
+	}
+	prefix := key + "="
+	for _, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimPrefix(line, prefix)
+		}
+	}
+	return ""
+}
+
+// panelConfSet upserts a KEY=value line, keeping all other lines intact.
+func panelConfSet(lines []string, key, val string) []string {
+	prefix := key + "="
+	for i, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			lines[i] = prefix + val
+			return lines
+		}
+	}
+	return append(lines, prefix+val)
+}
+
+// panelConfSetPassword replaces the raw password line (lines without "=")
+// with the new password, preserving KEY=value lines (ROLE_OVERRIDE=, PANEL_PORT=, ...).
+func panelConfSetPassword(lines []string, pw string) []string {
+	var out []string
+	for _, line := range lines {
+		if strings.Contains(line, "=") {
+			out = append(out, line)
+		}
+	}
+	return append([]string{pw}, out...)
+}
 
 func readRoleOverride() string {
 	data, err := os.ReadFile(panelConfF)
@@ -688,6 +756,97 @@ func apiRoleHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "role": body.Role})
+}
+
+// POST /api/settings/password — verify current password, save new one to panel.conf
+// Body: {current_password, new_password}
+func apiSettingsPasswordHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Current string `json:"current_password"`
+		New     string `json:"new_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	if strings.TrimSpace(body.Current) == "" || strings.TrimSpace(body.New) == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "current and new password required"})
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(body.Current), []byte(config.Password)) != 1 {
+		w.WriteHeader(http.StatusUnauthorized)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "current password is wrong"})
+		return
+	}
+	if len([]rune(body.New)) < 6 {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "new password must be at least 6 characters"})
+		return
+	}
+	lines, err := panelConfLines()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	lines = panelConfSetPassword(lines, strings.TrimSpace(body.New))
+	if err := writePanelConf(lines); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	// Keep the running panel in sync so the new password works immediately.
+	config.Password = strings.TrimSpace(body.New)
+	writeJSON(w, map[string]interface{}{"ok": true})
+}
+
+// POST /api/settings/port — validate 1024-65535, persist PANEL_PORT to panel.conf.
+// Takes effect on panel restart; client should show a restart notice.
+// Body: {port}
+func apiSettingsPortHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Port string `json:"port"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	p, err := strconv.Atoi(strings.TrimSpace(body.Port))
+	if err != nil || p < 1024 || p > 65535 {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "port must be between 1024 and 65535"})
+		return
+	}
+	lines, err := panelConfLines()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	lines = panelConfSet(lines, "PANEL_PORT", strconv.Itoa(p))
+	if err := writePanelConf(lines); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "restart": true, "port": strconv.Itoa(p)})
 }
 
 // POST /api/service/action {unit, action} — start|stop|restart, allowlisted units only
@@ -1892,6 +2051,8 @@ func main() {
 	mux.HandleFunc("/api/sni/auto", apiSNIAutoHandler)
 	mux.HandleFunc("/api/servers", apiServersHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
+	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
+	mux.HandleFunc("/api/settings/port", apiSettingsPortHandler)
 	mux.HandleFunc("/logout", logoutHandler)
 
 	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
@@ -1948,6 +2109,10 @@ func main() {
 					apiServersHandler(w, r)
 				case "api/restore":
 					apiRestoreHandler(w, r)
+				case "api/settings/password":
+					apiSettingsPasswordHandler(w, r)
+				case "api/settings/port":
+					apiSettingsPortHandler(w, r)
 				case "api/tunnel":
 					apiTunnelViewHandler(w, r)
 				case "api/tunnel/switch":
