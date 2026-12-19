@@ -515,7 +515,7 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		err error
 	)
 	switch req.Mode {
-	case "reality", "hysteria2":
+	case "reality", "hysteria2", "anytls":
 		res, err = applyDirect(req)
 	case "sni-spoof":
 		res, err = applySGO(req)
@@ -1361,10 +1361,207 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 		return nil, err
 	}
 	return map[string]interface{}{
-		"ok": true, "mode": "backpack", "role": "foreign", "port": port,
+		"ok":           true, "mode": "backpack", "role": "foreign", "port": port,
 		"connect_code": code, "files": []string{sbPath("backpack.toml")},
-		"units": units, "rollback": true, "rollback_s": 45,
+		"units":        units, "rollback": true, "rollback_s": 45,
 	}, nil
+}
+
+// ---------- AnyTLS (sing-box) ----------
+
+// buildAnyTLSForeignConfig builds a sing-box anytls inbound (foreign/exit side).
+// listen_port is a JSON integer. TLS uses cert.pem/key.pem.
+func buildAnyTLSForeignConfig(port, uuid, password, obfs, sni string) ([]byte, error) {
+	portNum, perr := strconv.Atoi(port)
+	if perr != nil || portNum < 1 || portNum > 65535 {
+		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
+	}
+	inbounds := []map[string]interface{}{
+		{
+			"type":        "anytls",
+			"tag":         "anytls-in",
+			"listen":      "::",
+			"listen_port": portNum,
+			"users":       []map[string]interface{}{{"name": "sb", "password": password}},
+			"transport":   map[string]interface{}{"type": "tcp"},
+			"tls": map[string]interface{}{
+				"enabled":          true,
+				"server_name":      sni,
+				"certificate_path": sbDir() + "/cert.pem",
+				"key_path":         sbDir() + "/key.pem",
+			},
+		},
+	}
+	cfg := map[string]interface{}{
+		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds": inbounds,
+		"outbounds": []map[string]interface{}{{"type": "direct", "tag": "direct"}},
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	return b, err
+}
+
+// buildAnyTLSIranConfig builds a sing-box anytls outbound (Iran/entry side).
+// Forward inbounds from PORTS; anytls outbound dials the peer.
+func buildAnyTLSIranConfig(peer, port, uuid, sid, sni, password, obfs, ports string) ([]byte, error) {
+	portNum, perr := strconv.Atoi(port)
+	if perr != nil || portNum < 1 || portNum > 65535 {
+		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
+	}
+	inbounds, err := buildForwardInbounds(ports)
+	if err != nil {
+		return nil, err
+	}
+	outbounds := []map[string]interface{}{
+		{
+			"type":        "anytls",
+			"tag":         "tunnel",
+			"server":      peer,
+			"server_port": portNum,
+			"password":    password,
+			"transport":   map[string]interface{}{"type": "tcp"},
+			"tls": map[string]interface{}{
+				"enabled":      true,
+				"server_name":  sni,
+				"insecure":     true,
+			},
+		},
+	}
+	cfg := map[string]interface{}{
+		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds": inbounds,
+		"outbounds": outbounds,
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	return b, err
+}
+
+// applyAnyTLS is the create/switch entry point for the anytls engine.
+// Foreign side creates the listen port + SB2 code; Iran side pastes the SB2 code.
+func applyAnyTLS(req *tunnelReq) (map[string]interface{}, error) {
+	sc := getStateConf()
+	mode := req.Mode
+
+	if req.Role == "foreign" {
+		port := req.Port
+		if port == "" {
+			port = sc["PORT"]
+		}
+		if port == "" {
+			port = "8443"
+		}
+		if !validPortNum(port) {
+			return nil, bad("invalid port %q", port)
+		}
+		sniList := req.SNIList
+		if sniList == "" {
+			sniList = sc["SNI_LIST"]
+		}
+		if sniList == "" {
+			sniList = defaultSNIList
+		}
+		names := []string{}
+		for _, s := range strings.Split(sniList, ",") {
+			s = strings.TrimSpace(s)
+			if s == "" {
+				continue
+			}
+			if !validSNI(s) {
+				return nil, bad("invalid SNI in list: %s", s)
+			}
+			names = append(names, s)
+		}
+		if len(names) == 0 {
+			return nil, bad("SNI list is empty")
+		}
+		sniList = strings.Join(names, ",")
+		sni := req.SNI
+		if sni == "" {
+			sni = names[0]
+		}
+		if !validSNI(sni) {
+			return nil, bad("invalid SNI: %s", sni)
+		}
+		_, priv, pub, sid, hypass, obfs := credsFrom(sc)
+		if err := ensureCore("sing-box"); err != nil {
+			return nil, err
+		}
+		cfg, err := buildAnyTLSForeignConfig(port, "", hypass, obfs, sni)
+		if err != nil {
+			return nil, err
+		}
+		if err := ensureCert(sni); err != nil {
+			return nil, err
+		}
+		if err := validateConfigBytes(sbBinaryPath(), cfg); err != nil {
+			return nil, err
+		}
+		if err := writeConfigJSON(cfg); err != nil {
+			return nil, fmt.Errorf("failed to write config.json")
+		}
+		if err := setState(map[string]string{
+			"MODE": stateMode(mode), "ROLE": "foreign", "PORT": port, "SNI": sni,
+			"SNI_LIST": sniList, "UUID": "", "PRIV": priv, "PUB": pub, "SID": sid,
+			"HYPASS": hypass, "OBFS": obfs, "IP": sc["IP"],
+		}); err != nil {
+			return nil, err
+		}
+		ip := sc["IP"]
+		if ip == "" {
+			ip = localIP()
+			_ = setState(map[string]string{"IP": ip})
+		}
+		code := buildConnectCode(mode, ip, "", port, "", priv, pub, sid, sni, sniList, hypass, obfs,
+			"", "", "", "", "", "", "")
+		_ = writeStateConfEntry("SB2", code)
+		if err := restartUnits("sb-tunnel.service"); err != nil {
+			return nil, err
+		}
+		return directResult(mode, "foreign", port, sni, code, []string{sbPath("config.json")}), nil
+	}
+
+	// Iran side: decode the pasted SB2 code
+	cf, err := parseSB2Code(req.ConnectCode)
+	if err != nil {
+		return nil, bad("%s", err.Error())
+	}
+	ports := req.Ports
+	if ports == "" {
+		ports = sc["PORTS"]
+	}
+	if ports != "" {
+		ports, err = normPorts(ports)
+		if err != nil {
+			return nil, bad("%s", err.Error())
+		}
+	}
+	if err := ensureCore("sing-box"); err != nil {
+		return nil, err
+	}
+	cfg, err := buildAnyTLSIranConfig(cf["IP"], cf["PORT"], cf["UUID"], cf["SID"], cf["SNI_FIRST"],
+		cf["HYPASS"], cf["OBFS"], ports)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateConfigBytes(sbBinaryPath(), cfg); err != nil {
+		return nil, err
+	}
+	if err := writeConfigJSON(cfg); err != nil {
+		return nil, fmt.Errorf("failed to write config.json")
+	}
+	if err := setState(map[string]string{
+		"MODE": stateMode(mode), "ROLE": "iran", "PORT": cf["PORT"], "PEER": cf["IP"],
+		"UUID": cf["UUID"], "PUB": cf["PUB"], "SID": cf["SID"], "HYPASS": cf["HYPASS"],
+		"OBFS": cf["OBFS"], "SNI": cf["SNI_FIRST"], "SNI_LIST": cf["SNI_LIST"],
+		"PORTS": ports, "SB2": req.ConnectCode,
+	}); err != nil {
+		return nil, err
+	}
+	if err := restartUnits("sb-tunnel.service"); err != nil {
+		return nil, err
+	}
+	return directResult(mode, "iran", cf["PORT"], cf["SNI_FIRST"], req.ConnectCode,
+		[]string{sbPath("config.json")}), nil
 }
 
 

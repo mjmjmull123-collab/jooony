@@ -1,8 +1,12 @@
 package main
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/x509"
+	"encoding/pem"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -82,6 +87,39 @@ func getHostname() string {
 		return "unknown"
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func getBBR() string {
+	out, err := exec.Command("sysctl", "-n", "net.ipv4.tcp_congestion_control").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func getPanelPort() string {
+	if p := os.Getenv("PANEL_PORT"); p != "" {
+		return p
+	}
+	return "7788"
+}
+
+func sslInfo() map[string]interface{} {
+	out := map[string]interface{}{"cert": false}
+	b, err := os.ReadFile(sbDir() + "/cert.pem")
+	if err != nil {
+		return out
+	}
+	out["cert"] = true
+	block, _ := pem.Decode(b)
+	if block != nil {
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err == nil {
+			out["cn"] = cert.Subject.CommonName
+			out["expires"] = cert.NotAfter.Format("2006-01-02")
+		}
+	}
+	return out
 }
 
 // --- Role / IP detection ---
@@ -604,6 +642,7 @@ func apiStatusHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	combined := map[string]interface{}{
 		"stats": map[string]interface{}{
+			"bbl":           getBBR(),
 			"hostname":      getHostname(),
 			"uptime":        getUptime(),
 			"cpu_load":      cpuLoad,
@@ -616,6 +655,11 @@ func apiStatusHandler(w http.ResponseWriter, r *http.Request) {
 		"role":    getRoleInfo(),
 		"tunnel":  map[string]interface{}{"units": getUnits()},
 		"summary": summaryForAPI(),
+		"panel": map[string]interface{}{
+			"port":         getPanelPort(),
+			"password_set": config.Password != "",
+		},
+		"ssl": sslInfo(),
 	}
 	writeJSON(w, combined)
 }
@@ -988,6 +1032,7 @@ func apiBackupHandler(w http.ResponseWriter, r *http.Request) {
 var validModes = map[string]bool{
 	"reality":    true,
 	"hysteria2":  true,
+	"anytls":     true,
 	"sni-spoof":  true,
 	"backpack":   true,
 }
@@ -1541,6 +1586,235 @@ func apiTunnelRollbackHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "rolled_back": true})
 }
 
+// -------- Reality Smart SNI scanner + auto-failover API --------
+
+// GET /api/sni/status — active Reality SNI, RTT, auto-toggle for the UI badge
+func apiSNIStatusHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	mode, active, rttMs, ok, auto, count, updated := sniStatus()
+	writeJSON(w, map[string]interface{}{
+		"ok":           true,
+		"mode":         mode,
+		"active":       active,
+		"active_rtt_ms": rttMs,
+		"active_ok":    ok,
+		"auto":         auto,
+		"count":        count,
+		"updated":      updated.Format(time.RFC3339),
+	})
+}
+
+// POST /api/sni/scan — on-demand full curated SNI scan
+func apiSNIScanHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	res := scanAll()
+	out := make([]map[string]interface{}, 0, len(res))
+	for _, p := range res {
+		out = append(out, map[string]interface{}{
+			"sni":        p.SNI,
+			"tcp_ms":     p.TCPTms,
+			"tls_ms":     p.TLSTms,
+			"rtt_ms":     p.RTTMs,
+			"ok":         p.OK,
+			"alpn":       p.ALPN,
+			"fail_count": p.FailCount,
+		})
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "count": len(res), "results": out})
+}
+
+// POST /api/sni/auto {enabled: bool}
+func apiSNIAutoHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Enabled bool `json:"enabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	SetAutoSNI(body.Enabled)
+	writeJSON(w, map[string]interface{}{"ok": true, "auto": body.Enabled})
+}
+
+// -------- Multi-node server registry (JSON file) --------
+
+func readServers() map[string]interface{} {
+	res := map[string]interface{}{"nodes": []map[string]interface{}{}}
+	b, err := os.ReadFile(sbDir() + "/panel/servers.json")
+	if err != nil {
+		return res
+	}
+	_ = json.Unmarshal(b, &res)
+	if res["nodes"] == nil {
+		res["nodes"] = []map[string]interface{}{}
+	}
+	return res
+}
+
+func saveServers(nodes []map[string]interface{}) error {
+	b, err := json.MarshalIndent(map[string]interface{}{"nodes": nodes}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(sbDir()+"/panel", 0700); err != nil {
+		return err
+	}
+	tmp := sbDir() + "/panel/servers.json.part"
+	if err := os.WriteFile(tmp, b, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, sbDir()+"/panel/servers.json")
+}
+
+// GET /api/servers — list nodes; POST /api/servers — add node
+func apiServersHandler(w http.ResponseWriter, r *http.Request) {
+	if !requireAuth(w, r) {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, readServers())
+		return
+	case http.MethodPost:
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var node map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&node); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	if node["id"] == nil {
+		node["id"] = fmt.Sprintf("n%d", time.Now().UnixNano())
+	}
+	if _, err := addServerNode(node); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "node": node})
+}
+
+func addServerNode(node map[string]interface{}) (string, error) {
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	nodes = append(nodes, node)
+	if err := saveServers(nodes); err != nil {
+		return "", err
+	}
+	id, _ := node["id"].(string)
+	return id, nil
+}
+
+func deleteServerNode(id string) error {
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	filtered := make([]map[string]interface{}, 0, len(nodes))
+	for _, n := range nodes {
+		if n["id"] != id {
+			filtered = append(filtered, n)
+		}
+	}
+	return saveServers(filtered)
+}
+
+// DELETE /api/servers/{id} — remove node (also wired under PANEL_PATH prefix)
+func apiServersDeleteHandler(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	if err := deleteServerNode(id); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "id": id})
+}
+
+// -------- Backup restore --------
+
+// POST /api/restore — multipart tar.gz containing state.conf and/or config.json
+func apiRestoreHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "multipart parse failed"})
+		return
+	}
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "file field required"})
+		return
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "not gzip"})
+		return
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	dir := sbDir()
+	written := []string{}
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "tar read failed"})
+			return
+		}
+		if hdr.Name != "state.conf" && hdr.Name != "config.json" {
+			continue
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "read entry failed"})
+			return
+		}
+		if err := os.WriteFile(filepath.Join(dir, hdr.Name), data, 0644); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "write failed"})
+			return
+		}
+		written = append(written, hdr.Name)
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "files": written})
+}
+
 // filterPrivateIPv6: exclude ULA (fc00::/7) and link-local (fe80::/10)
 func filterPrivateIPv6(ip net.IP) bool {
 	if ip.To4() != nil {
@@ -1613,6 +1887,11 @@ func main() {
 	mux.HandleFunc("/api/logs", apiLogsHandler)
 	mux.HandleFunc("/api/benchmark", apiBenchmarkHandler)
 	mux.HandleFunc("/api/backup", apiBackupHandler)
+	mux.HandleFunc("/api/sni/status", apiSNIStatusHandler)
+	mux.HandleFunc("/api/sni/scan", apiSNIScanHandler)
+	mux.HandleFunc("/api/sni/auto", apiSNIAutoHandler)
+	mux.HandleFunc("/api/servers", apiServersHandler)
+	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/logout", logoutHandler)
 
 	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
@@ -1637,6 +1916,15 @@ func main() {
 			default:
 				// API routes under prefix
 				// Net/http won't re-route, so handle inline
+				if strings.HasPrefix(sub, "api/servers/") {
+					id := strings.TrimPrefix(sub, "api/servers/")
+					if id != "" && !strings.Contains(id, "/") && r.Method == http.MethodDelete {
+						apiServersDeleteHandler(w, r, id)
+						return
+					}
+					panelPage(w, r)
+					return
+				}
 				switch sub {
 				case "api/status":
 					apiStatusHandler(w, r)
@@ -1650,6 +1938,16 @@ func main() {
 					apiBenchmarkHandler(w, r)
 				case "api/backup":
 					apiBackupHandler(w, r)
+				case "api/sni/status":
+					apiSNIStatusHandler(w, r)
+				case "api/sni/scan":
+					apiSNIScanHandler(w, r)
+				case "api/sni/auto":
+					apiSNIAutoHandler(w, r)
+				case "api/servers":
+					apiServersHandler(w, r)
+				case "api/restore":
+					apiRestoreHandler(w, r)
 				case "api/tunnel":
 					apiTunnelViewHandler(w, r)
 				case "api/tunnel/switch":
@@ -1684,6 +1982,8 @@ func main() {
 	if p := os.Getenv("PANEL_PORT"); p != "" {
 		port = p
 	}
+	loadSNIStore()
+	StartSNIAutoLoop()
 	fmt.Printf("jooony-panel listening on 0.0.0.0:%s\n", port)
 	_ = http.ListenAndServe("0.0.0.0:"+port, mux)
 }
