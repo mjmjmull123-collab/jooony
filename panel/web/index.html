@@ -112,25 +112,81 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   border-bottom:1px solid var(--stroke);
 }
 .topbar .right{display:flex;align-items:center;gap:8px}
-.main{max-width:1180px;margin:0 auto;padding:22px 18px 64px}
-
-.tabs{
-  display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;
-  background:var(--glass);border:1px solid var(--stroke);
-  border-radius:14px;padding:5px;margin-bottom:22px;
-  scrollbar-width:none;
+.app-shell{
+  display:flex;
+  gap:14px;
+  padding:14px 18px;
 }
-.tabs::-webkit-scrollbar{display:none}
-.tab{
-  flex:1 0 auto;white-space:nowrap;
-  padding:9px 18px;border-radius:10px;border:none;background:transparent;
-  color:var(--muted);font-family:inherit;font-size:13.5px;font-weight:500;
+[dir="ltr"] .app-shell{flex-direction:row}
+[dir="rtl"] .app-shell{flex-direction:row-reverse}
+.sidebar{
+  width:256px;
+  flex:0 0 256px;
+  display:flex;flex-direction:column;
+  background:var(--glass);
+  border:1px solid var(--stroke);
+  border-radius:16px;
+  padding:14px 10px;
+}
+.sidebar-brand{
+  display:flex;align-items:center;gap:10px;
+  padding:0 6px 14px;margin-bottom:12px;
+  border-bottom:1px solid var(--stroke);
+  font-weight:700;font-size:16px;letter-spacing:-.01em;
+}
+.sidebar-brand .mark{
+  width:32px;height:32px;border-radius:9px;flex:0 0 auto;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  color:#04121a;display:flex;align-items:center;justify-content:center;
+  font-weight:800;font-size:15px;box-shadow:0 4px 16px rgba(45,212,191,.35);
+}
+.sidebar-tabs{display:flex;flex-direction:column;gap:6px;margin-bottom:auto}
+.sidebar-item{
+  width:100%;display:flex;align-items:center;justify-content:flex-start;
+  gap:8px;padding:10px 12px;border-radius:10px;border:none;background:transparent;
+  color:var(--muted);font-family:inherit;font-size:13.5px;font-weight:500;text-align:left;
   cursor:pointer;transition:all .15s;
 }
-.tab:hover{color:var(--fg)}
-.tab.active{
-  background:var(--glass2);color:var(--fg);
-  box-shadow:inset 0 0 0 1px var(--stroke2), 0 2px 10px rgba(0,0,0,.3);
+[dir="rtl"] .sidebar-item{justify-content:flex-end;text-align:right}
+.sidebar-item:hover{color:var(--fg);background:rgba(255,255,255,.04)}
+.sidebar-item.active{
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  color:#04121a;font-weight:600;
+  box-shadow:0 4px 14px rgba(45,212,191,.25);
+}
+.sidebar-spacer{flex:1}
+.sidebar-lang{
+  width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--stroke2);
+  background:var(--glass);color:var(--fg);font-family:inherit;font-size:12.5px;font-weight:600;
+  cursor:pointer;margin-top:6px;
+}
+.sidebar-lang:hover{border-color:var(--accent);color:var(--accent)}
+.bottom-nav{
+  position:fixed;bottom:0;left:0;right:0;height:64px;
+  display:none;align-items:center;justify-content:space-around;
+  background:rgba(7,7,12,.85);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  border-top:1px solid var(--stroke);z-index:60;padding:0 6px;
+}
+[dir="rtl"] .bottom-nav{flex-direction:row-reverse}
+.bottom-nav-item{
+  display:flex;flex-direction:column;align-items:center;gap:4px;
+  padding:6px 8px;border-radius:10px;border:none;background:transparent;
+  color:var(--muted);font-family:inherit;font-size:11px;font-weight:600;
+  cursor:pointer;transition:all .15s;min-width:64px;white-space:nowrap;
+}
+.bottom-nav-item .icon{font-size:20px;line-height:1}
+.bottom-nav-item.active{color:var(--accent)}
+.bottom-nav-item.active .icon{filter:drop-shadow(0 0 6px rgba(45,212,191,.4))}
+#langBtn{display:none}
+@media (max-width: 899px){
+  .sidebar{display:none}
+  .bottom-nav{display:flex}
+  #langBtn{display:inline-flex}
+  #sidebarLangBtn{display:none}
+  .main{padding-bottom:78px}
+  .app-shell{padding:10px 12px}
+  .topbar{padding:12px 14px}
 }
 
 .panel{display:none;animation:fade .22s ease}
@@ -298,7 +354,6 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   .card .big{font-size:19px}
   .card .big.mono{font-size:15px}
   .card-title{font-size:12px}
-  .tab{padding:8px 13px;font-size:13px}
   .brand span.t{display:none}
   .gauge-card{justify-content:center}
   .ring{width:84px;height:84px}
@@ -351,13 +406,19 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
     </div>
   </header>
 
-  <main class="main">
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="overview" data-i18n="tabOverview">داشبورد</button>
-      <button class="tab" data-tab="tunnels" data-i18n="tabTunnels">تونل‌ها</button>
-      <button class="tab" data-tab="servers" data-i18n="tabServers">سرورها</button>
-      <button class="tab" data-tab="settings" data-i18n="tabSettings">تنظیمات</button>
-    </nav>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand"><div class="mark">J</div><span>Jooony Panel</span></div>
+      <nav class="sidebar-tabs" role="tablist">
+        <button class="tab sidebar-item active" data-tab="overview" data-i18n="tabOverview">داشبورد</button>
+        <button class="tab sidebar-item" data-tab="tunnels" data-i18n="tabTunnels">تونل‌ها</button>
+        <button class="tab sidebar-item" data-tab="servers" data-i18n="tabServers">سرورها</button>
+        <button class="tab sidebar-item" data-tab="settings" data-i18n="tabSettings">تنظیمات</button>
+      </nav>
+      <div class="sidebar-spacer"></div>
+      <button class="sidebar-lang" id="sidebarLangBtn" onclick="toggleLang()">EN</button>
+    </aside>
+    <main class="main">
 
     <!-- Overview -->
     <section class="panel active" id="panel-overview">
@@ -587,7 +648,13 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       </div>
     </section>
   </main>
-</div>
+  </div>
+  <nav class="bottom-nav" role="tablist">
+    <button class="tab bottom-nav-item active" data-tab="overview"><span class="icon">🏠</span><span class="label" data-i18n="tabOverview"></span></button>
+    <button class="tab bottom-nav-item" data-tab="tunnels"><span class="icon">🔌</span><span class="label" data-i18n="tabTunnels"></span></button>
+    <button class="tab bottom-nav-item" data-tab="servers"><span class="icon">🖥️</span><span class="label" data-i18n="tabServers"></span></button>
+    <button class="tab bottom-nav-item" data-tab="settings"><span class="icon">⚙️</span><span class="label" data-i18n="tabSettings"></span></button>
+  </nav>
 
 <script>
 var I18N = {
