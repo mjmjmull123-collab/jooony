@@ -1716,9 +1716,15 @@ function deleteServer(id){
 }
 
 /* ---- boot ---- */
-applyLang();
-renderSetupForm();
-checkAuth();
+try{
+  applyLang();
+  renderSetupForm();
+  checkAuth();
+}catch(e){
+  // Never leave a blank screen: if boot JS throws for any reason,
+  // always fall back to the login view so something is visible.
+  showLogin();
+}
 refreshTunnel();
 setInterval(function(){
   if(appView.classList.contains("hidden")) return;
