@@ -16,7 +16,7 @@ set -uo pipefail
 
 LOG() { printf '[jooony-install] %s\n' "$*" >&2; }
 
-have() { command -v "$1" >/dev/null 2>&1; }
+have() { command -v "${1:-}" >/dev/null 2>&1; }
 
 # --- arch detection -----------------------------------------------------------
 ARCH="$(uname -m)"
@@ -50,7 +50,7 @@ download_file() { # url out
 
 # pick a free port: default 7788, skip busy ports (7777, 8443, etc.)
 pick_port() {
-  local p tried
+  local p tried=0
   for p in "$PANEL_PORT" 7789 7790 7791 7792 7793 8080 8081; do
     [ -n "$p" ] || continue
     tried=$((tried+1))
@@ -70,7 +70,7 @@ PANEL_PORT="$(pick_port)"
 # --- install jooony-panel binary ---------------------------------------------
 # Order: GitHub -> Iran mirror -> GitHub fallback (mirror used when GitHub is slow/unreachable)
 install_jooony() {
-  local tmp="$1" bin="$SB_DIR/bin/jooony-panel" url ok=0
+  local tmp="${1:-}" bin="$SB_DIR/bin/jooony-panel" url ok=0
   tmp="$(mktemp)"
   local urls=("$GITHUB_URL" "$MIRROR_URL")
   [ "$GITHUB_URL" != "$MIRROR_URL" ] && urls+=("$GITHUB_URL")  # GitHub fallback
