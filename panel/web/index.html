@@ -118,7 +118,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   padding:14px 18px;
 }
 [dir="ltr"] .app-shell{flex-direction:row}
-[dir="rtl"] .app-shell{flex-direction:row-reverse}
+[dir="rtl"] .app-shell{flex-direction:row}
 .sidebar{
   width:256px;
   flex:0 0 256px;
@@ -606,6 +606,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <div class="card" id="tunActiveCard" style="margin-bottom:14px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
           <div class="card-title" data-i18n="tunActiveTitle">تانل‌های فعال</div>
+          <button type="button" class="btn" onclick="openSetup()" data-i18n="tunAdd">+ افزودن تانل</button>
         </div>
         <div class="tun-wrap">
           <table class="tun-table">
@@ -650,8 +651,8 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
             <div id="rollbackFill" style="height:100%;background:linear-gradient(90deg,var(--warn),var(--bad));border-radius:99px;transition:width 1s linear;width:100%"></div>
           </div>
         </div>
-        <!-- 3-step tunnel setup form -->
-        <div id="setupForm" style="margin-top:14px;padding:16px;border-radius:11px;background:var(--glass2);border:1px solid var(--stroke)">
+        <!-- 3-step tunnel setup form — collapsed by default -->
+        <div id="setupForm" style="display:none;margin-top:14px;padding:16px;border-radius:11px;background:var(--glass2);border:1px solid var(--stroke)">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px">
             <div style="font-size:13px;font-weight:700" data-i18n="setupTitle">راه‌اندازی تانل — ۳ مرحله</div>
             <button type="button" class="svc-btn" id="setupCloseBtn" data-i18n="setupClose">بستن</button>
@@ -664,27 +665,27 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
               <button type="button" class="engine-card active" data-mode="reality">
                 <div class="label" data-i18n="engReality">VLESS + Reality</div>
                 <span class="rec" data-i18n="engRec">پیشنهادی</span>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:75%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:95%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:90%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
               </button>
               <button type="button" class="engine-card" data-mode="hysteria2">
                 <div class="label" data-i18n="engHy2">Hysteria2</div>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:95%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:70%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:60%"></div></div></div>
                 <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
               </button>
               <button type="button" class="engine-card" data-mode="anytls">
                 <div class="label" data-i18n="engAnyTLS">AnyTLS</div>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:65%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:85%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:75%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
               </button>
               <button type="button" class="engine-card" data-mode="sni-spoof">
                 <div class="label" data-i18n="engSniSpoof">SNI Spoof</div>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:70%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:90%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:70%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:60%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
               </button>
             </div>
             <p id="engineHint" style="font-size:12px;color:var(--muted);margin-top:8px"></p>
@@ -738,9 +739,6 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           </div>
         </div>
       </div>
-
-      <div class="card-title" style="margin-top:14px;margin-bottom:10px">انواع تانل</div>
-      <div class="grid g4" id="tunCards"></div>
     </section>
 
     <!-- Servers -->
@@ -894,7 +892,7 @@ var I18N = {
     stSetPassword:"تغییر رمز عبور", stCurPassword:"رمز عبور فعلی", stNewPassword:"رمز عبور جدید", stConfirmPassword:"تأیید رمز عبور جدید", stChangePassword:"تغییر رمز عبور",
     stSetPort:"تغییر پورت پنل", stPortNote:"پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.", stNewPort:"پورت جدید", stUpdatePort:"ذخیره پورت",
     stPwSaved:"رمز عبور تغییر کرد ✓", stPwWrong:"رمز عبور فعلی اشتباه است", stPortSaved:"پورت ذخیره شد — ری‌استارت پنل لازم است",
-    tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست",
+    tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ افزودن تانل",
     diagIran:"ایران", diagForeign:"خارج", diagPeer:"پیرو", diagLocal:"محلی",
     refTitle:"تازه‌سازی لحظه‌ای", refOff:"خاموش", ref5s:"۵ ثانیه", ref10s:"۱۰ ثانیه",
     tunColName:"نام / حالت", tunColRoute:"نقش / مسیر", tunColPort:"پورت", tunColStatus:"وضعیت", tunColAction:"عملیات",
@@ -962,7 +960,7 @@ var I18N = {
     stSetPassword:"Change Password", stCurPassword:"Current Password", stNewPassword:"New Password", stConfirmPassword:"Confirm New Password", stChangePassword:"Change Password",
     stSetPort:"Change Panel Port", stPortNote:"New port must be 1024-65535. Restart the panel after saving.", stNewPort:"New Port", stUpdatePort:"Save Port",
     stPwSaved:"Password changed ✓", stPwWrong:"Current password is wrong", stPortSaved:"Port saved — panel restart required",
-    tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel",
+    tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel", tunAdd:"+ Add Tunnel",
     diagIran:"Iran", diagForeign:"Foreign", diagPeer:"Peer", diagLocal:"Local",
     refTitle:"Live refresh", refOff:"Off", ref5s:"5s", ref10s:"10s",
     tunColName:"Name / Mode", tunColRoute:"Role / Route", tunColPort:"Port", tunColStatus:"Status", tunColAction:"Actions",
@@ -1639,8 +1637,13 @@ function renderProtoFields(){
 }
 
 document.getElementById("setupCloseBtn").addEventListener("click", function(){
-  document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
+  document.getElementById("setupForm").style.display = "none";
 });
+
+function openSetup(){
+  document.getElementById("setupForm").style.display = "block";
+  document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
 
 async function submitSetup(){
   var d = I18N[lang];
@@ -1876,7 +1879,7 @@ function editTunnel(){
   };
   renderSetupForm();
   _prefill = {};
-  document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
+  openSetup();
 }
 
 function renderTunnelCards(j){
@@ -1905,7 +1908,8 @@ function renderTunnelCards(j){
     }
     html += '</div>';
   });
-  document.getElementById("tunCards").innerHTML = html;
+  var tc = document.getElementById("tunCards");
+  if(tc) tc.innerHTML = html;
   loadSNI();
 }
 
