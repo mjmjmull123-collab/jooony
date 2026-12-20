@@ -810,6 +810,16 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         <div class="card-title" data-i18n="srvTitle">مدیریت نودها</div>
         <p style="color:var(--muted);font-size:13px;margin-bottom:10px" data-i18n="srvNote">ذخیره‌شده در panel/servers.json — برای نود‌های ایران/خارجی و نود مادر</p>
         <div id="serversList"></div>
+        <div class="card" style="margin-top:14px">
+          <div class="card-title" data-i18n="srvJoinTitle">افزودن نود با دستور تک‌خطی</div>
+          <p style="color:var(--muted);font-size:13px;margin:6px 0 10px" data-i18n="srvJoinCmd">دستور اتصال نود</p>
+          <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px">
+            <button class="btn" onclick="loadJoinCmd()" style="width:auto;height:40px" data-i18n="srvJoinFetch">دریافت دستور</button>
+            <button class="btn" onclick="copyJoinCmd()" style="width:auto;height:40px" data-i18n="srvJoinCopy">کپی دستور</button>
+          </div>
+          <div id="srvJoinBox" style="background:rgba(0,0,0,.35);border:1px solid var(--stroke2);border-radius:9px;padding:10px 12px;max-width:100%;overflow:auto;word-break:break-all"><div id="srvJoinCmdText" style="font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap">—</div></div>
+          <span id="srvJoinMsg" style="font-size:12px;color:var(--muted);margin-left:8px;display:block;margin-top:6px"></span>
+        </div>
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
           <div class="proto-field" style="flex:1;min-width:150px;margin-bottom:0"><label data-i18n="srvName">نام</label><input id="srvName" dir="ltr"></div>
           <div class="proto-field" style="flex:1;min-width:120px;margin-bottom:0"><label data-i18n="srvRole">نقش</label><select id="srvRole" dir="ltr"><option>iran</option><option>foreign</option><option>mother</option></select></div>
@@ -981,6 +991,7 @@ var I18N = {
     s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
     s5PortFree:"آزاد", s5PortBusy:"اشغال", s5PingMs:"ping",
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
+    srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
   },
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
@@ -1063,6 +1074,7 @@ var I18N = {
     s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
     s5PortFree:"Free", s5PortBusy:"Busy", s5PingMs:"ping",
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
+    srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
   }
 };
 var lang = localStorage.getItem("jp_lang") || "fa";
@@ -1157,7 +1169,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     if(p) p.classList.add("active");
     var tab = t.getAttribute("data-tab");
     if(tab === "logs" || tab === "settings") loadLogs();
-    if(tab === "servers") loadServers();
+    if(tab === "servers"){ loadServers(); loadJoinCmd(); }
     if(tab === "tunnels"){ loadSNI(); refreshTunnel(); }
   });
 });
@@ -1624,7 +1636,8 @@ var s5 = {
   entryIp: "", exitIp: "", entrySrv: "", exitSrv: "",
   engine: "", sni: "", port: "8443", fwdPorts: "", tunName: "",
   obfs: "", password: "", bw: "", tls: "", padding: "", fakeSni: "", spoofPort: "",
-  connectCode: ""
+  connectCode: "",
+  sniResults: [], hcaptchaReachable: null
 };
 var s5Servers = [];
 
@@ -1639,6 +1652,7 @@ function s5Reset(){
   s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = "";
   s5.engine = ""; s5.sni = ""; s5.port = "8443"; s5.fwdPorts = ""; s5.tunName = "";
   s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = "";
+  s5.sniResults = []; s5.hcaptchaReachable = null;
   s5.connectCode = "";
   document.getElementById("s5EntryIp").value = "";
   document.getElementById("s5ExitIp").value = "";
@@ -1735,6 +1749,7 @@ function runProbe(){
       return;
     }
     renderProbeResult(j.engines, j.best_match);
+    loadSniScan();
     var d = I18N[lang];
     var best = j.best_match || "";
     if(best){
@@ -1786,6 +1801,27 @@ function renderProbeResult(engines, bestMatch){
   if(note) note.textContent = d.s5ProbeHonestNote;
 }
 
+function loadSniScan(){
+  fetch("/api/sni/scan", {credentials:"same-origin"})
+  .then(function(r){ return r.json(); }).then(function(j){
+    s5.sniResults = (j && j.ok && j.results) || [];
+    s5.hcaptchaReachable = null;
+    var ac = new AbortController();
+    var t = setTimeout(function(){ ac.abort(); }, 5000);
+    fetch("https://hcaptcha.com/", {method:"HEAD", signal: ac.signal, credentials:"omit"})
+    .then(function(){ clearTimeout(t); s5.hcaptchaReachable = true; })
+    .catch(function(){ clearTimeout(t); s5.hcaptchaReachable = false; });
+  }).catch(function(){ s5.sniResults = []; s5.hcaptchaReachable = false; });
+}
+
+function s5BestSni(){
+  var list = s5.sniResults || [];
+  for(var i = 0; i < list.length; i++){
+    if(list[i] && list[i].ok) return list[i].sni;
+  }
+  return "";
+}
+
 function selectS5Engine(eng){
   s5.engine = eng;
   document.querySelectorAll(".engine-card5").forEach(function(c){
@@ -1815,7 +1851,7 @@ function renderProtoFields5(){
   var m = s5.engine;
   var html = "";
   if(m === "reality"){
-    html += pfInputS5("s5Sni", d.s5FieldSni, s5.sni || "www.bing.com");
+    html += pfInputS5("s5Sni", d.s5FieldSni, s5.sni || s5BestSni() || "www.bing.com");
     html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">'+
       '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
       '<input type="checkbox" id="s5AutoSni" style="width:auto" dir="ltr"> <span id="s5AutoLabel"></span>'+
@@ -1828,12 +1864,17 @@ function renderProtoFields5(){
     html += pfInputS5("s5Password", d.tunCode || "رمز", s5.password || "");
     html += pfInputS5("s5Bw", "Bandwidth hint (e.g. 50Mbps)", s5.bw || "");
   } else if(m === "anytls"){
-    html += pfInputS5("s5AnySni", d.s5FieldSni, s5.sni || "");
+    html += pfInputS5("s5AnySni", d.s5FieldSni, s5.sni || s5BestSni() || "");
     html += pfInputS5("s5Tls", "TLS target", s5.tls || "");
     html += '<div class="proto-field"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
       '<input type="checkbox" id="s5Padding" style="width:auto" dir="ltr">padding</label></div>';
   } else if(m === "sni-spoof"){
-    html += pfInputS5("s5FakeSni", "SNI جعلی / Fake SNI", s5.fakeSni || "hcaptcha.com");
+    var fakeDefault = "hcaptcha.com";
+    if(s5.hcaptchaReachable === false){
+      var b = s5BestSni();
+      if(b) fakeDefault = b;
+    }
+    html += pfInputS5("s5FakeSni", "SNI جعلی / Fake SNI", s5.fakeSni || fakeDefault);
     html += pfInputS5("s5SpoofPort", "Spoof port", s5.spoofPort || "443");
   }
   box.innerHTML = html;
@@ -2428,6 +2469,48 @@ function deleteServer(id){
   .then(function(j){
     if(j.ok) loadServers();
   }).catch(function(){});
+}
+
+function loadJoinCmd(){
+  var box = document.getElementById("srvJoinCmdText");
+  var msg = document.getElementById("srvJoinMsg");
+  var d = I18N[lang];
+  if(!box) return;
+  box.textContent = "";
+  msg.textContent = "";
+  fetch("/api/nodes/install-cmd", {credentials:"same-origin"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(j.ok && j.command){
+      box.textContent = j.command;
+      msg.textContent = "";
+    } else {
+      msg.textContent = (j && j.error) || d.srvJoinErr;
+      msg.style.color = "var(--bad)";
+    }
+  }).catch(function(e){
+    msg.textContent = "error: " + e;
+    msg.style.color = "var(--bad)";
+  });
+}
+
+function copyJoinCmd(){
+  var box = document.getElementById("srvJoinCmdText");
+  var msg = document.getElementById("srvJoinMsg");
+  var text = box ? box.textContent : "";
+  if(!text || text === "—"){
+    msg.textContent = lang === "fa" ? "دستوری نیست" : "No command";
+    msg.style.color = "var(--bad)";
+    return;
+  }
+  navigator.clipboard.writeText(text).then(function(){
+    msg.textContent = lang === "fa" ? "کپی شد" : "Copied";
+    msg.style.color = "var(--ok)";
+    setTimeout(function(){ msg.textContent = ""; }, 1500);
+  }).catch(function(){
+    msg.textContent = lang === "fa" ? "خطا در کپی" : "Copy failed";
+    msg.style.color = "var(--bad)";
+  });
 }
 
 /* ---- boot ---- */
