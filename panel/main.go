@@ -66,7 +66,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "3.0.5"
+const panelVersion = "3.0.6"
 
 func sbDir() string {
 	if sbDirOverride != "" {

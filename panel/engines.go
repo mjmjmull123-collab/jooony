@@ -397,7 +397,7 @@ func fetchAsset(asset, kind, url, dest, inner string) error {
 	for _, c := range cands {
 		part := filepath.Join(tmp, "part")
 		_ = os.Remove(part)
-		if out, err := exec.Command("curl", "-fsSL", "--max-time", "180", "-o", part, c).CombinedOutput(); err != nil {
+		if out, err := exec.Command("curl", "-fsSL", "--max-time", "30", "-o", part, c).CombinedOutput(); err != nil {
 			last = fmt.Errorf("%s: %s", c, strings.TrimSpace(string(out)))
 			continue
 		}
