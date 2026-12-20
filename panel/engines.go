@@ -194,6 +194,9 @@ func restartUnits(want ...string) error {
 	if !isLiveServer() {
 		return nil
 	}
+	if err := ensureTunnelUnit(); err != nil {
+		return err
+	}
 	if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
 	}
@@ -213,6 +216,44 @@ func restartUnits(want ...string) error {
 			return fmt.Errorf("systemctl restart %s failed: %s", u, strings.TrimSpace(string(out)))
 		}
 	}
+	return nil
+}
+
+// ensureTunnelUnit creates /etc/systemd/system/sb-tunnel.service if it is
+// missing, then daemon-reloads and enables it so tunnel restarts never fail
+// with "Unit sb-tunnel.service not found". Live servers only; dry-run no-op.
+// If a unit file already exists (possibly customized), it is left untouched.
+func ensureTunnelUnit() error {
+	if !isLiveServer() {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(unitDir(), "sb-tunnel.service")); err == nil {
+		_ = exec.Command("systemctl", "enable", "sb-tunnel.service").Run()
+		return nil
+	}
+	unit := fmt.Sprintf(`[Unit]
+Description=sb-tunnel (sing-box)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=%s
+ExecStart=%s run -c %s/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+`, sbDir(), binPath("sing-box"), sbDir())
+	if _, err := writeUnitFile("sb-tunnel.service", unit); err != nil {
+		return err
+	}
+	if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
+	}
+	_ = exec.Command("systemctl", "enable", "sb-tunnel.service").Run()
 	return nil
 }
 

@@ -109,6 +109,23 @@ if [ ! -s "$SB_DIR/bin/sing-box" ]; then
 fi
 
 # --- systemd unit ------------------------------------------------------------
+cat > /etc/systemd/system/sb-tunnel.service <<EOF
+[Unit]
+Description=sb-tunnel (sing-box)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=${SB_DIR}
+ExecStart=${SB_DIR}/bin/sing-box run -c ${SB_DIR}/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
 cat > /etc/systemd/system/jooony-panel.service <<EOF
 [Unit]
 Description=jooony-panel
@@ -127,6 +144,7 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload 2>/dev/null || true
+systemctl enable sb-tunnel.service 2>/dev/null || true
 systemctl enable --now jooony-panel.service 2>/dev/null || true
 
 # --- wait for healthy boot ---------------------------------------------------

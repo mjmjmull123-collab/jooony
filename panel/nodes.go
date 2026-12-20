@@ -386,6 +386,23 @@ fi
 } > "$SB_DIR/panel.conf"
 chmod 600 "$SB_DIR/panel.conf"
 # systemd unit
+cat > /etc/systemd/system/sb-tunnel.service <<UNIT
+[Unit]
+Description=sb-tunnel (sing-box)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=$SB_DIR
+ExecStart=$SB_DIR/bin/sing-box run -c $SB_DIR/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 cat > /etc/systemd/system/jooony-panel.service <<UNIT
 [Unit]
 Description=jooony-panel node
@@ -404,6 +421,7 @@ RestartSec=5
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload 2>/dev/null || true
+systemctl enable sb-tunnel.service 2>/dev/null || true
 systemctl enable --now jooony-panel.service 2>/dev/null || true
 # wait for healthy boot
 healthy=0
@@ -454,6 +472,13 @@ func addServerNodeWithHealth(node map[string]interface{}) (string, error) {
 		node["id"] = fmt.Sprintf("n%d", time.Now().UnixNano())
 	}
 	node["is_self"] = false
+
+	// A node registered without an explicit token defaults to the mother
+	// panel's NODE_TOKEN so remote calls (health, update-all, apply-code)
+	// authenticate against the shared node token.
+	if node["token"] == nil || node["token"] == "" {
+		node["token"] = nodeToken
+	}
 
 	// Dedupe by ip:port — never register the same remote twice.
 	for _, n := range nodes {
@@ -730,6 +755,11 @@ func postUpdateApply(node map[string]interface{}) (bool, string) {
 	ip := nodeStr(node, "ip")
 	port := nodeStr(node, "port")
 	token := nodeStr(node, "token")
+	if token == "" {
+		// Fall back to the mother panel's NODE_TOKEN when the remote node
+		// was registered without a token (shared node token setup).
+		token = nodeTokenValue()
+	}
 	if ip == "" || port == "" {
 		return false, "node has no ip/port"
 	}
