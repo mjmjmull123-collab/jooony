@@ -10,7 +10,7 @@ CHANGELOG="${2:-}"
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="$(mktemp -d -t jooony-panel-v3.XXXXXX)"
-BINARY="$BUILD_DIR/jooony-panel"
+BINARY="$BUILD_DIR/jooony-panel-linux-amd64"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 REMOTE="root@185.126.6.181"
 REMOTE_DIR="/var/www/jooony"
