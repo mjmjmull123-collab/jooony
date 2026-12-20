@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,6 +64,9 @@ var (
 )
 
 const sessionTTL = 24 * time.Hour
+
+// panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
+const panelVersion = "3.0.1"
 
 func sbDir() string {
 	if sbDirOverride != "" {
@@ -855,6 +859,184 @@ func apiSettingsPortHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "restart": true, "port": strconv.Itoa(p)})
+}
+
+// GET /api/update/check — auth-gated. Fetches the mirror version.json
+// (http://sb.jooony.ir/version.json, overridable via UPDATE_URL), compares
+// latest vs panelVersion, returns {ok, current_version, latest_version,
+// has_update, changelog, url}.
+func apiUpdateCheckHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	out := map[string]interface{}{
+		"ok":             false,
+		"current_version": panelVersion,
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(updateMirrorURL())
+	if err != nil {
+		out["error"] = "update mirror unreachable: " + err.Error()
+		writeJSON(w, out)
+		return
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		out["error"] = "failed to read version.json: " + err.Error()
+		writeJSON(w, out)
+		return
+	}
+	if resp.StatusCode != http.StatusOK {
+		out["error"] = fmt.Sprintf("version mirror returned %d", resp.StatusCode)
+		writeJSON(w, out)
+		return
+	}
+	var vi struct {
+		Version   string `json:"version"`
+		Changelog string `json:"changelog"`
+		URL       string `json:"url"`
+	}
+	if err := json.Unmarshal(body, &vi); err != nil {
+		out["error"] = "invalid version.json from mirror"
+		writeJSON(w, out)
+		return
+	}
+	latest := strings.TrimSpace(vi.Version)
+	hasUpdate := latest != "" && latest != panelVersion
+	url := strings.TrimSpace(vi.URL)
+	if url == "" {
+		url = defaultPanelBinaryURL()
+	}
+	writeJSON(w, map[string]interface{}{
+		"ok":              true,
+		"current_version": panelVersion,
+		"latest_version":  latest,
+		"has_update":      hasUpdate,
+		"changelog":       vi.Changelog,
+		"url":             url,
+	})
+}
+
+// POST /api/update/apply — auth-gated. Downloads the panel binary from the
+// given URL (or http://sb.jooony.ir/jooony-panel-linux-<arch>), verifies it is
+// a valid non-empty ELF, replaces the running binary atomically
+// (jooony-panel.new -> chmod +x -> mv), responds {ok:true, restarting:true},
+// then restarts via systemd jooony-panel.service.
+func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		URL string `json:"url"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	url := strings.TrimSpace(body.URL)
+	if url == "" {
+		url = defaultPanelBinaryURL()
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "download failed: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "download returned " + strconv.Itoa(resp.StatusCode)})
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "cannot locate running binary: " + err.Error()})
+		return
+	}
+	dir := filepath.Dir(exe)
+	newPath := filepath.Join(dir, "jooony-panel.new")
+	_ = os.Remove(newPath)
+	f, err := os.OpenFile(newPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "cannot stage update: " + err.Error()})
+		return
+	}
+	n, err := io.Copy(f, resp.Body)
+	f.Close()
+	if err != nil {
+		_ = os.Remove(newPath)
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "download failed: " + err.Error()})
+		return
+	}
+	if n == 0 {
+		_ = os.Remove(newPath)
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "empty binary"})
+		return
+	}
+	head := make([]byte, 4)
+	f2, err := os.Open(newPath)
+	if err != nil {
+		_ = os.Remove(newPath)
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "cannot reopen staged binary"})
+		return
+	}
+	if _, err := io.ReadFull(f2, head); err != nil {
+		f2.Close()
+		_ = os.Remove(newPath)
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "staged binary unreadable"})
+		return
+	}
+	f2.Close()
+	if string(head) != "\\x7fELF" {
+		_ = os.Remove(newPath)
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "staged file is not an ELF binary"})
+		return
+	}
+	if err := os.Chmod(newPath, 0755); err != nil {
+		_ = os.Remove(newPath)
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "chmod failed: " + err.Error()})
+		return
+	}
+	if err := os.Rename(newPath, exe); err != nil {
+		_ = os.Remove(newPath)
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "atomic replace failed: " + err.Error()})
+		return
+	}
+	// Respond first, then restart via systemd so the new binary takes over.
+	writeJSON(w, map[string]interface{}{"ok": true, "restarting": true})
+	go func() {
+		time.Sleep(250 * time.Millisecond)
+		exec.Command("systemctl", "restart", "jooony-panel.service").CombinedOutput()
+		os.Exit(0)
+	}()
+}
+
+func updateMirrorURL() string {
+	if u := os.Getenv("UPDATE_URL"); u != "" {
+		return u
+	}
+	return "http://sb.jooony.ir/version.json"
+}
+
+func defaultPanelBinaryURL() string {
+	return "http://sb.jooony.ir/jooony-panel-linux-" + runtime.GOARCH
 }
 
 // POST /api/service/action {unit, action} — start|stop|restart, allowlisted units only
@@ -2117,6 +2299,8 @@ func main() {
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
 	mux.HandleFunc("/api/settings/port", apiSettingsPortHandler)
+	mux.HandleFunc("/api/update/check", apiUpdateCheckHandler)
+	mux.HandleFunc("/api/update/apply", apiUpdateApplyHandler)
 	mux.HandleFunc("/logout", logoutHandler)
 
 	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
@@ -2191,6 +2375,10 @@ func main() {
 					apiSettingsPasswordHandler(w, r)
 				case "api/settings/port":
 					apiSettingsPortHandler(w, r)
+				case "api/update/check":
+					apiUpdateCheckHandler(w, r)
+				case "api/update/apply":
+					apiUpdateApplyHandler(w, r)
 				case "api/tunnel":
 					apiTunnelViewHandler(w, r)
 				case "api/tunnel/switch":

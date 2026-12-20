@@ -902,6 +902,20 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           <span id="rstrMsg" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
         </div>
       </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-title" data-i18n="stUpdateTitle">به‌روزرسانی پنل</div>
+        <div class="grid g2" style="margin-bottom:10px">
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateCurrent">نسخه فعلی</div><div class="big mono ltr-num" id="updCurrent">—</div></div>
+          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateLatest">نسخه موجود</div><div class="big mono ltr-num" id="updLatest">—</div></div>
+        </div>
+        <div id="updChangelog" style="font-size:12.5px;color:var(--muted);margin-bottom:8px">—</div>
+        <div class="btn-row" style="margin-top:8px">
+          <button class="btn" style="width:auto;height:40px" onclick="checkUpdate()" data-i18n="stUpdateCheck">بررسی به‌روزرسانی</button>
+          <button class="btn" id="updInstallBtn" style="width:auto;height:40px;opacity:.55;pointer-events:none" onclick="applyUpdate()" data-i18n="stUpdateInstall">نصب به‌روزرسانی</button>
+        </div>
+        <span id="updMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+      </div>
     </section>
   </main>
   </div>
@@ -971,7 +985,11 @@ var I18N = {
     roleIran:"ایران", roleForeign:"خارج", roleUnknown:"نامشخص", roleSrc:"منبع", roleErr:"خطا در تغییر نقش",
     stSetPassword:"تغییر رمز عبور", stCurPassword:"رمز عبور فعلی", stNewPassword:"رمز عبور جدید", stConfirmPassword:"تأیید رمز عبور جدید", stChangePassword:"تغییر رمز عبور",
     stSetPort:"تغییر پورت پنل", stPortNote:"پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.", stNewPort:"پورت جدید", stUpdatePort:"ذخیره پورت",
-    stPwSaved:"رمز عبور تغییر کرد ✓", stPwWrong:"رمز عبور فعلی اشتباه است", stPortSaved:"پورت ذخیره شد — ری‌استارت پنل لازم است",
+    stPwSaved:"رمز عبور تغییر کرد ✓", stPwWrong:"رمز عبور فعلی اشتباه است",    stPortSaved:"پورت ذخیره شد — ری‌استارت پنل لازم است",
+    stUpdateTitle:"به‌روزرسانی پنل", stUpdateCurrent:"نسخه فعلی", stUpdateLatest:"نسخه موجود",
+    stUpdateCheck:"بررسی به‌روزرسانی", stUpdateInstall:"نصب به‌روزرسانی", stUpdateChecking:"در حال بررسی…",
+    stUpdateInstalling:"در حال نصب…", stUpdateNone:"بدون یادداشت", stUpdateUpToDate:"به‌روز هستید",
+    stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
     tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ افزودن تانل",
     diagIran:"ایران", diagForeign:"خارج", diagPeer:"پیرو", diagLocal:"محلی",
     refTitle:"تازه‌سازی لحظه‌ای", refOff:"خاموش", ref5s:"۵ ثانیه", ref10s:"۱۰ ثانیه",
@@ -1055,7 +1073,11 @@ var I18N = {
     roleIran:"Iran", roleForeign:"Foreign", roleUnknown:"Unknown", roleSrc:"Source", roleErr:"Role change error",
     stSetPassword:"Change Password", stCurPassword:"Current Password", stNewPassword:"New Password", stConfirmPassword:"Confirm New Password", stChangePassword:"Change Password",
     stSetPort:"Change Panel Port", stPortNote:"New port must be 1024-65535. Restart the panel after saving.", stNewPort:"New Port", stUpdatePort:"Save Port",
-    stPwSaved:"Password changed ✓", stPwWrong:"Current password is wrong", stPortSaved:"Port saved — panel restart required",
+    stPwSaved:"Password changed ✓", stPwWrong:"Current password is wrong",    stPortSaved:"Port saved — panel restart required",
+    stUpdateTitle:"Panel Update", stUpdateCurrent:"Current version", stUpdateLatest:"Latest version",
+    stUpdateCheck:"Check for updates", stUpdateInstall:"Install update", stUpdateChecking:"Checking…",
+    stUpdateInstalling:"Installing…", stUpdateNone:"No changelog", stUpdateUpToDate:"Up to date",
+    stUpdateAvail:"Update available", stUpdateSuccess:"Panel restarting…",
     tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel", tunAdd:"+ Add Tunnel",
     diagIran:"Iran", diagForeign:"Foreign", diagPeer:"Peer", diagLocal:"Local",
     refTitle:"Live refresh", refOff:"Off", ref5s:"5s", ref10s:"10s",
@@ -1176,7 +1198,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     var p = document.getElementById("panel-" + t.getAttribute("data-tab"));
     if(p) p.classList.add("active");
     var tab = t.getAttribute("data-tab");
-    if(tab === "logs" || tab === "settings") loadLogs();
+    if(tab === "logs" || tab === "settings"){ loadLogs(); checkUpdate(); }
     if(tab === "servers"){ loadServers(); loadJoinCmd(); }
     if(tab === "tunnels"){ loadSNI(); refreshTunnel(); }
   });
@@ -1365,8 +1387,68 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
       msg.style.color = "var(--bad)";
     }
   })
-  .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+  .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
+
+var panelVersion = "3.0.1";
+var updState = { hasUpdate: false, url: "" };
+
+function updMsg(txt, bad){
+  var el = document.getElementById("updMsg");
+  if(el){ el.textContent = txt; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
+}
+
+async function checkUpdate(){
+  var d = I18N[lang];
+  updMsg(d.stUpdateChecking || "Checking…", false);
+  var btn = document.getElementById("updInstallBtn");
+  if(btn){ btn.disabled = true; btn.style.opacity = ".55"; btn.style.pointerEvents = "none"; }
+  try{
+    var r = await fetch("/api/update/check", {credentials:"same-origin"});
+    var j = await r.json();
+    if(!j.ok){ updMsg(j.error || "error", true); return; }
+    document.getElementById("updCurrent").textContent = j.current_version || panelVersion;
+    var latestEl = document.getElementById("updLatest");
+    if(latestEl) latestEl.textContent = j.latest_version || "—";
+    var cl = document.getElementById("updChangelog");
+    if(cl) cl.textContent = j.changelog || (d.stUpdateNone || "—");
+    updState.hasUpdate = j.has_update === true;
+    updState.url = j.url || "";
+    btn = document.getElementById("updInstallBtn");
+    if(btn){
+      btn.disabled = !updState.hasUpdate;
+      btn.style.opacity = updState.hasUpdate ? "1" : ".55";
+      btn.style.pointerEvents = updState.hasUpdate ? "auto" : "none";
+    }
+    updMsg(updState.hasUpdate ? (d.stUpdateAvail || "Update available") : (d.stUpdateUpToDate || "Up to date"), false);
+  }catch(e){
+    updMsg("error: " + e, true);
+  }
+}
+
+async function applyUpdate(){
+  var d = I18N[lang];
+  var btn = document.getElementById("updInstallBtn");
+  if(!btn || !updState.hasUpdate){ updMsg("No update available", true); return; }
+  btn.disabled = true;
+  btn.textContent = d.stUpdateInstalling || "Installing…";
+  try{
+    var r = await fetch("/api/update/apply", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:"{}"});
+    var j = await r.json();
+    if(j.ok){
+      updMsg(d.stUpdateSuccess || "Panel restarting…", false);
+      setTimeout(function(){ location.reload(); }, 1500);
+    } else {
+      btn.disabled = false;
+      btn.textContent = d.stUpdateInstall;
+      updMsg(j.error || "error", true);
+    }
+  }catch(e){
+    btn.disabled = false;
+    btn.textContent = d.stUpdateInstall;
+    updMsg("error: " + e, true);
+  }
+}
 
 async function runBench(){
   var inp = document.getElementById("benchTarget");
