@@ -172,6 +172,12 @@ func pingNode(node map[string]interface{}) (online bool, rttMs int) {
 	if err != nil {
 		return false, 0
 	}
+	token = nodeStr(node, "token")
+	if token == "" {
+		// Fall back to the mother panel's NODE_TOKEN so a node registered
+		// without an explicit token still authenticates (shared node token).
+		token = nodeTokenValue()
+	}
 	if token != "" {
 		req.Header.Set("X-Node-Token", token)
 	}

@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -189,7 +190,11 @@ var allUnits = []string{
 }
 
 // restartUnits enables+restarts the given units and disables the rest.
-// Dry-run (SB_DIR override) never touches systemd.
+// Every systemctl call runs under a hard 20s timeout so a unit that never
+// reaches "active" (e.g. sing-box failing to start) can never block the
+// panel HTTP handler / Step 5 UI forever. Dry-run (SB_DIR override) never
+// touches systemd. On restart failure the exact stderr plus a journalctl
+// tail is returned so the caller can report an honest per-side error.
 func restartUnits(want ...string) error {
 	if !isLiveServer() {
 		return nil
@@ -197,7 +202,7 @@ func restartUnits(want ...string) error {
 	if err := ensureTunnelUnit(); err != nil {
 		return err
 	}
-	if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
+	if out, err := systemctlWithTimeout(20*time.Second, "daemon-reload"); err != nil {
 		return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
 	}
 	keep := map[string]bool{}
@@ -208,27 +213,45 @@ func restartUnits(want ...string) error {
 		if keep[u] {
 			continue
 		}
-		_ = exec.Command("systemctl", "disable", "--now", u).Run()
+		systemctlWithTimeout(20*time.Second, "disable", "--now", u)
 	}
 	for _, u := range want {
-		_ = exec.Command("systemctl", "enable", u).Run()
-		if out, err := exec.Command("systemctl", "restart", u).CombinedOutput(); err != nil {
-			return fmt.Errorf("systemctl restart %s failed: %s", u, strings.TrimSpace(string(out)))
+		systemctlWithTimeout(20*time.Second, "enable", u)
+		if out, err := systemctlWithTimeout(20*time.Second, "restart", u); err != nil {
+			return fmt.Errorf("systemctl restart %s failed: %s%s", u, strings.TrimSpace(string(out)), journalTail(u))
 		}
 	}
 	return nil
+}
+
+// systemctlWithTimeout runs a systemctl subcommand under a hard timeout.
+func systemctlWithTimeout(timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return exec.CommandContext(ctx, "systemctl", args...).CombinedOutput()
+}
+
+// journalTail returns the last few journal lines for a unit, or "" if none.
+func journalTail(unit string) string {
+	out, _ := systemctlWithTimeout(5*time.Second, "journalctl", "-u", unit, "-n", "10", "--no-pager")
+	if len(out) == 0 {
+		return ""
+	}
+	return "\n--- journal " + unit + " ---\n" + strings.TrimSpace(string(out))
 }
 
 // ensureTunnelUnit creates /etc/systemd/system/sb-tunnel.service if it is
 // missing, then daemon-reloads and enables it so tunnel restarts never fail
 // with "Unit sb-tunnel.service not found". Live servers only; dry-run no-op.
 // If a unit file already exists (possibly customized), it is left untouched.
+// TimeoutStartSec=15 keeps systemd from blocking ~90s when sing-box cannot
+// reach active state (bad config / missing binary / firewall).
 func ensureTunnelUnit() error {
 	if !isLiveServer() {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(unitDir(), "sb-tunnel.service")); err == nil {
-		_ = exec.Command("systemctl", "enable", "sb-tunnel.service").Run()
+		systemctlWithTimeout(20*time.Second, "enable", "sb-tunnel.service")
 		return nil
 	}
 	unit := fmt.Sprintf(`[Unit]
@@ -241,8 +264,9 @@ Type=simple
 User=root
 WorkingDirectory=%s
 ExecStart=%s run -c %s/config.json
-Restart=always
-RestartSec=5
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=15
 
 [Install]
 WantedBy=multi-user.target
@@ -250,10 +274,10 @@ WantedBy=multi-user.target
 	if _, err := writeUnitFile("sb-tunnel.service", unit); err != nil {
 		return err
 	}
-	if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
+	if out, err := systemctlWithTimeout(20*time.Second, "daemon-reload"); err != nil {
 		return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
 	}
-	_ = exec.Command("systemctl", "enable", "sb-tunnel.service").Run()
+	systemctlWithTimeout(20*time.Second, "enable", "sb-tunnel.service")
 	return nil
 }
 
