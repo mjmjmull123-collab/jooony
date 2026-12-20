@@ -1743,7 +1743,10 @@ function runProbe(){
     s5Msg("s5Msg1", "IP نامعتبر است", true); return;
   }
   s5.entryIp = entry; s5.exitIp = exit;
-  s5Msg("s5ProbeMsg", "در حال پینگ و بررسی پورت‌های TCP…", false);
+
+  // Loading state visible where the user tapped (Step 1) and in Step 2.
+  s5Msg("s5Msg1", "در حال سنجش…", false);
+  s5Msg("s5ProbeMsg", "در حال سنجش…", false);
   document.getElementById("s5ProbeResult").innerHTML = "";
   document.getElementById("s5ManualPick").style.display = "none";
   document.getElementById("s5Next2").disabled = true;
@@ -1753,23 +1756,29 @@ function runProbe(){
     body: JSON.stringify({entry_ip: entry, exit_ip: exit})
   }).then(function(r){ return r.json(); }).then(function(j){
     if(!j || !j.ok){
-      s5Msg("s5ProbeMsg", (j && j.error) || "خطا در مسیرسنج", true);
+      var err = (j && j.error) || "خطا در مسیرسنج";
+      s5Msg("s5Msg1", err, true);        // visible in Step 1 — never silent
+      s5Msg("s5ProbeMsg", err, true);
       return;
     }
+    var best = j.best_match || "";
+    if(best) s5.engine = best;           // highlight best card as selected
     renderProbeResult(j.engines, j.best_match);
     loadSniScan();
     var d = I18N[lang];
-    var best = j.best_match || "";
     if(best){
-      s5.engine = best;
       document.getElementById("s5Next2").disabled = false;
       s5Msg("s5ProbeMsg", d.s5BestMatch + " " + esc(best) + " — " + d.s5ProbeHonestNote, false);
     } else {
       s5Msg("s5ProbeMsg", d.s5ProbeHonestNote, false);
       document.getElementById("s5ManualPick").style.display = "block";
     }
+    // Advance cleanly to Step 2 so the ranked real results are visible.
+    s5Go(2);
   }).catch(function(e){
-    s5Msg("s5ProbeMsg", "error: " + e, true);
+    var err = "error: " + String(e);
+    s5Msg("s5Msg1", err, true);          // visible in Step 1 — never silent
+    s5Msg("s5ProbeMsg", err, true);
   });
 }
 
