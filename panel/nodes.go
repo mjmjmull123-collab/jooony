@@ -563,6 +563,7 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		Ports:    req.Ports,
 		Peer:     nodeStr(side1, "ip"),
 		TunName:  req.TunName,
+		FwdUdp:   req.FwdUdp,
 	}
 	var code interface{}
 	code, out["side1_ok"], out["side1_error"] = applySide(side1, s1Req, "entry/foreign (creates code)")
@@ -581,6 +582,7 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 			Peer:         nodeStr(side2, "ip"),
 			ConnectCode:  c,
 			TunName:      req.TunName,
+			FwdUdp:       req.FwdUdp,
 		}
 		out["side2_ok"], out["side2_error"] = applySideBool(side2, s2Req, "exit/iran (applies code)")
 		if !nodeBool(out, "side2_ok") {

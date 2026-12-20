@@ -275,7 +275,7 @@ func switchRealitySNI(newSNI string) error {
 		}
 	} else {
 		cfg, err = buildIranConfig(mode, sc["PEER"], sc["PORT"], sc["UUID"], sc["PUB"],
-			sc["SID"], newSNI, sc["HYPASS"], sc["OBFS"], sc["PORTS"], "")
+			sc["SID"], newSNI, sc["HYPASS"], sc["OBFS"], sc["PORTS"], "", false)
 		if err != nil {
 			return err
 		}

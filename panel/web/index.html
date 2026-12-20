@@ -763,7 +763,8 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <div class="step-pane" data-step="3">
         <div class="step-head"><span class="step-num">۳</span><span data-i18n="s5Step3">تنظیمات پروتکل</span></div>
         <div id="s5ProtoFields"></div>
-        <div class="advance-toggle" id="s5AdvBtn3" onclick="s5ToggleAdv3()"><span data-i18n="advLabel">تنظیمات پیشرفته</span><span id="s5AdvArrow3">▼</span></div>
+        <div id="s5Msg3" style="font-size:12px;margin:6px 0;color:var(--muted)"></div>
+        <button type="button" class="btn-ghost" id="s5AdvBtn3" onclick="s5ToggleAdv3()"><span data-i18n="advLabel">تنظیمات پیشرفته</span><span id="s5AdvArrow3">▼</span></button>
         <div id="s5AdvFields3" class="advance-hidden" style="margin-top:8px"></div>
         <div class="btn-row5" style="margin-top:14px">
           <button type="button" class="btn-ghost" id="s5Back3" data-i18n="s5Back">بازگشت</button>
@@ -777,6 +778,11 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunName">نام تانل</label><input id="s5TunName" dir="ltr"></div>
         <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label><input id="s5TunPort" value="8443" dir="ltr"></div>
         <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت‌های فورواردشده (مثلاً 7788 80 443)</label><input id="s5FwdPorts" placeholder="7788 80 443" dir="ltr"></div>
+        <div style="display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0">
+            <input type="checkbox" id="s5FwdUdp" style="width:auto" dir="ltr"> <span id="s5FwdUdpLabel"></span>
+          </label>
+        </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
           <button type="button" class="btn" id="s5CheckPorts" data-i18n="s5BtnCheckPorts">بررسی پورت‌ها</button>
           <span id="s5PortMsg" style="font-size:12px;color:var(--muted)"></span>
@@ -800,6 +806,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           <button type="button" class="btn" id="s5CreateBtn" data-i18n="s5BtnCreate">تایید و ساخت تانل</button>
         </div>
         <div id="s5CreateMsg" style="font-size:12px;margin-top:8px"></div>
+        <div id="s5SideStatus" style="font-size:12px;margin-top:6px"></div>
         <div id="s5CreatedBox" style="display:none;margin-top:12px;padding:14px;border-radius:11px;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.25)">
           <div style="font-size:13px;font-weight:600;color:var(--ok);margin-bottom:8px" data-i18n="s5Created">تانل ساخته شد ✓</div>
           <div class="proto-field" style="margin-bottom:8px"><label data-i18n="tunCode">کد اتصال</label><div id="s5ConnectCodeBox" style="background:rgba(45,212,191,.07);border:1px solid rgba(45,212,191,.2);border-radius:9px;padding:9px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;direction:ltr;text-align:left;color:var(--accent);word-break:break-all;min-height:36px;display:flex;align-items:center">—</div></div>
@@ -1021,6 +1028,7 @@ var I18N = {
     s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
     s5PortFree:"در دسترس", s5PortBusy:"بدون پاسخ", s5PingMs:"ping",
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
+    s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
   },
   en: {
@@ -1109,6 +1117,7 @@ var I18N = {
     s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
     s5PortFree:"Available", s5PortBusy:"No response", s5PingMs:"ping",
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
+    s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
   }
 };
@@ -1747,7 +1756,7 @@ function s5Reset(){
   s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = "";
   s5.engine = ""; s5.sni = ""; s5.port = "8443"; s5.fwdPorts = ""; s5.tunName = "";
   s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = "";
-  s5.sniResults = []; s5.hcaptchaReachable = null;
+  s5.fwdUdp = false; s5.sniResults = []; s5.hcaptchaReachable = null; s5.sniScanTime = "";
   s5.connectCode = "";
   document.getElementById("s5EntryIp").value = "";
   document.getElementById("s5ExitIp").value = "";
@@ -1756,6 +1765,7 @@ function s5Reset(){
   document.getElementById("s5TunPort").value = "8443";
   document.getElementById("s5FwdPorts").value = "";
   document.getElementById("s5TunName").value = "";
+  var fu = document.getElementById("s5FwdUdp"); if(fu) fu.checked = false;
   document.getElementById("s5Msg1").textContent = "";
   document.getElementById("s5Msg2").textContent = "";
   document.getElementById("s5ProbeMsg").textContent = "";
@@ -1883,7 +1893,7 @@ function renderProbeResult(engines, bestMatch){
     var loss = e.reachable ? e.loss_pct.toFixed(1) : "—";
     var jit = e.reachable ? e.jitter_ms.toFixed(1) : "—";
     var protoTag = e.proto === "udp" ? "UDP" : "TCP:" + e.port;
-    var score = '<span style="font-weight:800;color:var(--accent2)">sk:' + e.score + '/100</span>';
+    var score = '<span style="font-weight:800;color:var(--accent2)">'+ (d.s5Score||"امتیاز: %s/۱۰۰").replace("%s", e.score) +'</span>';
     card.innerHTML =
       '<div class="engine-info">'+
       '<div class="engine-name">' + esc(e.engine) + ' <span style="font-weight:400;font-size:11.5px;opacity:.7">(' + protoTag + ')</span></div>'+
@@ -1909,6 +1919,7 @@ function loadSniScan(){
   fetch("/api/sni/scan", {credentials:"same-origin"})
   .then(function(r){ return r.json(); }).then(function(j){
     s5.sniResults = (j && j.ok && j.results) || [];
+    s5.sniScanTime = new Date().toLocaleString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
     s5.hcaptchaReachable = null;
     var ac = new AbortController();
     var t = setTimeout(function(){ ac.abort(); }, 5000);
@@ -1924,6 +1935,21 @@ function s5BestSni(){
     if(list[i] && list[i].ok) return list[i].sni;
   }
   return "";
+}
+
+function s5ApplyBestSni(btn){
+  var best = s5BestSni();
+  var d = I18N[lang];
+  if(!best){
+    var el = document.getElementById("s5Msg3");
+    if(el){ el.textContent = (d.benchBad||"سندی سالم یافت نشد"); el.style.color = "var(--bad)"; }
+    return;
+  }
+  s5.sni = best;
+  var inp = document.getElementById("s5Sni"); if(inp) inp.value = best;
+  var el = document.getElementById("s5Msg3");
+  if(el){ el.textContent = (d.s5BestMatch||"بهترین")+": "+best; el.style.color = "var(--ok)"; }
+  renderProtoFields5();
 }
 
 function selectS5Engine(eng){
@@ -1955,13 +1981,18 @@ function renderProtoFields5(){
   var m = s5.engine;
   var html = "";
   if(m === "reality"){
-    html += pfInputS5("s5Sni", d.s5FieldSni, s5.sni || s5BestSni() || "www.bing.com");
+    var best = s5BestSni();
+    var sniVal = s5.sni || best || "www.bing.com";
+    var r = (s5.sniResults||[]).find(function(x){ return x && x.sni === sniVal; });
+    var rttMs = (r && r.rtt_ms != null) ? r.rtt_ms.toFixed(1) : null;
+    html += pfInputS5("s5Sni", d.s5FieldSni, sniVal);
+    html += '<button type="button" class="btn" style="width:auto;height:36px" onclick="s5ApplyBestSni(this)" data-i18n="btnFindSni">'+esc(d.btnFindSni)+'</button>';
     html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">'+
       '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
       '<input type="checkbox" id="s5AutoSni" style="width:auto" dir="ltr"> <span id="s5AutoLabel"></span>'+
       '</label>'+
-      '<span id="s5Rtt" class="badge warn ltr-num" style="font-size:12px">RTT: — ms</span>'+
-      '<span style="font-size:11.5px;color:var(--muted);margin-left:8px">'+ esc(d.stpUpdated) +': <span dir="ltr" id="s5UpdatedAt">—</span></span>'+
+      '<span id="s5Rtt" class="badge ltr-num" style="font-size:12px">'+(rttMs?d.benchRtt+": "+rttMs+" ms":"RTT: — ms")+'</span>'+
+      '<span style="font-size:11.5px;color:var(--muted);margin-left:8px">'+esc(d.stpUpdated)+': <span dir="ltr" id="s5UpdatedAt">'+(s5.sniScanTime||"—")+'</span></span>'+
       '</div>';
   } else if(m === "hysteria2"){
     html += pfInputS5("s5Obfs", "obfs", s5.obfs || "");
@@ -1983,7 +2014,7 @@ function renderProtoFields5(){
   }
   box.innerHTML = html;
   document.getElementById("s5AutoLabel").textContent = d.afOn;
-  document.getElementById("s5UpdatedAt").textContent = "";
+  var fud = document.getElementById("s5FwdUdpLabel"); if(fud) fud.textContent = d.s5FwdUdp;
 }
 
 function pfInputS5(id, label, val){
@@ -2066,6 +2097,7 @@ document.getElementById("s5Next4").addEventListener("click", function(){
   s5.port = valS5("s5TunPort");
   s5.fwdPorts = valS5("s5FwdPorts");
   s5.tunName = valS5("s5TunName");
+  var fu = document.getElementById("s5FwdUdp"); s5.fwdUdp = !!(fu && fu.checked);
   if(!s5.tunName){ s5Msg("s5PortMsg", "نام تانل الزامی است", true); return; }
   renderS5Summary();
   document.getElementById("s5CodeRow").style.display = "none";
@@ -2075,7 +2107,9 @@ document.getElementById("s5Next4").addEventListener("click", function(){
 async function s5Create(){
   var d = I18N[lang];
   var msg = document.getElementById("s5CreateMsg");
+  var sideBox = document.getElementById("s5SideStatus");
   msg.textContent = "…"; msg.style.color = "var(--muted)";
+  if(sideBox) sideBox.innerHTML = "";
   var body = {
     mode: s5.engine, role: "foreign",
     entry_ip: s5.entryIp, exit_ip: s5.exitIp,
@@ -2083,7 +2117,8 @@ async function s5Create(){
     tun_name: s5.tunName,
     obfs: s5.obfs, password: s5.password, bw: s5.bw,
     tls: s5.tls, padding: s5.padding,
-    fake_sni: s5.fakeSni, spoof_port: s5.spoofPort
+    fake_sni: s5.fakeSni, spoof_port: s5.spoofPort,
+    fwd_udp: !!s5.fwdUdp
   };
   try{
     var r = await fetch("/api/tunnel/create", {
@@ -2098,12 +2133,21 @@ async function s5Create(){
       document.getElementById("s5CodeRow").style.display = s5.connectCode ? "block" : "none";
       document.getElementById("s5CreatedBox").style.display = "block";
       msg.textContent = d.s5Created; msg.style.color = "var(--ok)";
+      // Honest per-side status (side1_ok / side2_ok + real error detail if any).
+      if(sideBox){
+        var s1 = j.side1_ok === true, s2 = j.side2_ok === true;
+        sideBox.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+esc(d.s5SideStatus||"وضعیت طرفین")+'</div>'+
+          '<div style="display:flex;gap:10px;flex-wrap:wrap">'+
+          '<span style="padding:2px 8px;border-radius:8px;background:'+(s1?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s1?'var(--ok)':'var(--bad)')+';font-size:12px">Side 1: '+(s1?'✓ ok':'✗ '+esc(j.side1_error||''))+'</span>'+
+          '<span style="padding:2px 8px;border-radius:8px;background:'+(s2?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s2?'var(--ok)':'var(--bad)')+';font-size:12px">Side 2: '+(s2?'✓ ok':'✗ '+esc(j.side2_error||''))+'</span>'+
+          '</div>';
+      }
       startRollbackCountdown(j.rollback_s || 45);
       refreshTunnel();
     } else if(j.cli){
       msg.textContent = j.error || d.setupCliNotWired; msg.style.color = "var(--warn)";
     } else {
-      msg.textContent = (j.error || r.status); msg.style.color = "var(--bad)";
+      msg.textContent = (j.error || j.side1_error || j.side2_error || r.statusText || String(r.status)); msg.style.color = "var(--bad)";
     }
   }catch(e){
     msg.textContent = "error: " + e; msg.style.color = "var(--bad)";
@@ -2531,14 +2575,17 @@ function renderServers(nodes){
     var safeName = String(n.name || n.id).replace(/'/g, "\\'");
     var updBtn = !n.is_self ? '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="updateNode(\'' + safeId + '\',\'' + safeName + '\')">' + d.srvUpdateNode + '</button>' : '';
     var roleCls = (n.role === "iran") ? "iran" : (n.role === "foreign") ? "foreign" : "";
-    var statusCls = (n.status === "active" || n.status === "running") ? "up" : "down";
-    var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : (n.role || "—"));
+    var isOnline = n.online === true;
+    var statusCls = isOnline ? "up" : "down";
+    var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : d.roleUnknown);
+    var statusTxt = isOnline ? (d.active||"فعال") : (d.inactive||"غیرفعال");
+    var rttTxt = (isOnline && n.rtt_ms != null) ? " · " + n.rtt_ms + " ms" : "";
     html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div><button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button>' + updBtn + '</div>';
     html += '<div class="kv">';
     html += '<div class="row"><span class="k">' + d.srvRole + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
     html += '<div class="row"><span class="k">' + d.srvIp + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
     html += '<div class="row"><span class="k">' + d.srvPort + '</span><span class="v ltr-num">' + esc(n.port) + '</span></div>';
-    html += '<div class="row"><span class="k">' + d.srvHStatus + '</span><span class="v ltr-num"><span class="srv-status ' + statusCls + '">' + esc(n.status || "—") + '</span></span></div>';
+    html += '<div class="row"><span class="k">' + d.srvHStatus + '</span><span class="v ltr-num"><span class="srv-status ' + statusCls + '">' + esc(statusTxt) + '</span>' + esc(rttTxt) + '</span></div>';
     html += '<div class="row"><span class="k">' + d.srvHLast + '</span><span class="v ltr-num">' + esc(n.last_seen || "—") + '</span></div>';
     html += '</div></div>';
   });

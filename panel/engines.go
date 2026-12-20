@@ -469,6 +469,9 @@ type tunnelReq struct {
 	Padding bool   `json:"padding"`
 	SpoofPort string `json:"spoof_port"`
 
+	// Forward UDP alongside TCP (port +1 for each forwarded port)
+	FwdUdp bool `json:"fwd_udp"`
+
 	// sing-box ws / httpupgrade (Direct: Foreign=Side1, Iran=Side2)
 	WSPath string `json:"ws_path"`
 	WSHost string `json:"ws_host"`
@@ -571,10 +574,28 @@ func b64decode(s string) ([]byte, error) { return base64.StdEncoding.DecodeStrin
 
 // buildForwardInbounds builds the Iran-side direct forward inbounds from PORTS.
 // Bare token = listen p → 127.0.0.1:p; mapping p=host:port overrides target.
-func buildForwardInbounds(ports string) ([]map[string]interface{}, error) {
+// When fwdUdp is true, an additional UDP direct inbound is added on port+1
+// for each forwarded port (matching the "Forward UDP too (port +1)" toggle).
+func buildForwardInbounds(ports string, fwdUdp bool) ([]map[string]interface{}, error) {
 	var inbounds []map[string]interface{}
 	if ports == "" {
 		return inbounds, nil
+	}
+	add := func(ln, tp int, addr string, udp bool) error {
+		tag := "fwd-" + strconv.Itoa(ln)
+		if udp {
+			tag += "-udp"
+		}
+		inb := map[string]interface{}{
+			"type":             "direct",
+			"tag":              tag,
+			"listen":           "::",
+			"listen_port":      ln,
+			"override_address": addr,
+			"override_port":    tp,
+		}
+		inbounds = append(inbounds, inb)
+		return nil
 	}
 	for _, p := range strings.Fields(ports) {
 		if eq := strings.IndexByte(p, '='); eq >= 0 {
@@ -590,27 +611,35 @@ func buildForwardInbounds(ports string) ([]map[string]interface{}, error) {
 			if errL != nil || errT != nil || ln < 1 || ln > 65535 || tp < 1 || tp > 65535 {
 				return nil, fmt.Errorf("invalid port mapping %q: must be 1-65535", p)
 			}
-			inbounds = append(inbounds, map[string]interface{}{
-				"type":             "direct",
-				"tag":              "fwd-" + listen,
-				"listen":           "::",
-				"listen_port":      ln,
-				"override_address": addr,
-				"override_port":    tp,
-			})
+			if err := add(ln, tp, addr, false); err != nil {
+				return nil, err
+			}
+			if fwdUdp {
+				u := tp + 1
+				if u > 65535 {
+					return nil, fmt.Errorf("udp forward port %d exceeds 65535", u)
+				}
+				if err := add(ln+1, u, addr, true); err != nil {
+					return nil, err
+				}
+			}
 		} else {
 			ln, errL := strconv.Atoi(p)
 			if errL != nil || ln < 1 || ln > 65535 {
 				return nil, fmt.Errorf("invalid forwarded port %q: must be 1-65535", p)
 			}
-			inbounds = append(inbounds, map[string]interface{}{
-				"type":             "direct",
-				"tag":              "fwd-" + p,
-				"listen":           "::",
-				"listen_port":      ln,
-				"override_address": "127.0.0.1",
-				"override_port":    ln,
-			})
+			if err := add(ln, ln, "127.0.0.1", false); err != nil {
+				return nil, err
+			}
+			if fwdUdp {
+				u := ln + 1
+				if u > 65535 {
+					return nil, fmt.Errorf("udp forward port %d exceeds 65535", u)
+				}
+				if err := add(ln+1, ln, "127.0.0.1", true); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	return inbounds, nil
@@ -726,7 +755,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		return nil, err
 	}
 	cfg, err := buildIranConfig(mode, cf["IP"], cf["PORT"], cf["UUID"], cf["PUB"], cf["SID"],
-		cf["SNI_FIRST"], cf["HYPASS"], cf["OBFS"], ports, "")
+		cf["SNI_FIRST"], cf["HYPASS"], cf["OBFS"], ports, "", req.FwdUdp)
 	if err != nil {
 		return nil, err
 	}
@@ -857,7 +886,7 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 		return nil, err
 	}
 	cfg, err := buildIranConfig("sni-spoof", cf["IP"], cf["PORT"], cf["UUID"], cf["PUB"],
-		cf["SID"], cf["SNI_FIRST"], cf["HYPASS"], cf["OBFS"], ports, sgoPort)
+		cf["SID"], cf["SNI_FIRST"], cf["HYPASS"], cf["OBFS"], ports, sgoPort, req.FwdUdp)
 	if err != nil {
 		return nil, err
 	}
@@ -945,7 +974,7 @@ func buildWSConfig(isForeign bool, peer, port, uuid, path, host, forwardPorts st
 			"transport":   wsTransport(path, host),
 		}}
 	} else {
-		inbounds, err := buildForwardInbounds(forwardPorts)
+		inbounds, err := buildForwardInbounds(forwardPorts, false)
 		if err != nil {
 			return nil, err
 		}
@@ -1398,7 +1427,6 @@ func buildAnyTLSForeignConfig(port, uuid, password, obfs, sni string) ([]byte, e
 			"listen":      "::",
 			"listen_port": portNum,
 			"users":       []map[string]interface{}{{"name": "sb", "password": password}},
-			"transport":   map[string]interface{}{"type": "tcp"},
 			"tls": map[string]interface{}{
 				"enabled":          true,
 				"server_name":      sni,
@@ -1423,7 +1451,7 @@ func buildAnyTLSIranConfig(peer, port, uuid, sid, sni, password, obfs, ports str
 	if perr != nil || portNum < 1 || portNum > 65535 {
 		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
 	}
-	inbounds, err := buildForwardInbounds(ports)
+	inbounds, err := buildForwardInbounds(ports, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1434,7 +1462,6 @@ func buildAnyTLSIranConfig(peer, port, uuid, sid, sni, password, obfs, ports str
 			"server":      peer,
 			"server_port": portNum,
 			"password":    password,
-			"transport":   map[string]interface{}{"type": "tcp"},
 			"tls": map[string]interface{}{
 				"enabled":      true,
 				"server_name":  sni,

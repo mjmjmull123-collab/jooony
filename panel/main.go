@@ -66,7 +66,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "3.0.2"
+const panelVersion = "3.0.3"
 
 func sbDir() string {
 	if sbDirOverride != "" {
@@ -1648,13 +1648,14 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 // buildIranConfig generates the real sing-box config.json for an Iran (entry) server
 // in reality or hysteria2 mode, matching jooony.sh gen_iran_config().
 // Port fields are JSON integers (uint16), NOT strings.
-func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports, helperPort string) ([]byte, error) {
+// fwdUdp adds a UDP direct inbound on port+1 for each forwarded port.
+func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports, helperPort string, fwdUdp bool) ([]byte, error) {
 	// Validate main port as int
 	portNum, perr := strconv.Atoi(port)
 	if perr != nil || portNum < 1 || portNum > 65535 {
 		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
 	}
-	inbounds, err := buildForwardInbounds(ports)
+	inbounds, err := buildForwardInbounds(ports, fwdUdp)
 	if err != nil {
 		return nil, err
 	}
