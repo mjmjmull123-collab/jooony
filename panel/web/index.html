@@ -118,7 +118,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   padding:14px 18px;
 }
 [dir="ltr"] .app-shell{flex-direction:row}
-[dir="rtl"] .app-shell{flex-direction:row}
+[dir="rtl"] .app-shell{flex-direction:row-reverse}
 .sidebar{
   width:256px;
   flex:0 0 256px;
@@ -376,8 +376,76 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   .g4,.g3,.g2{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
 @media (max-width:700px){
   #panel-overview .g2{grid-template-columns:1fr}
+}
+
+/* ---------- Link card: Iran <-> Foreign ---------- */
+.link-diagram{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:16px 18px;border-radius:14px;
+  background:var(--glass2);border:1px solid var(--stroke2);
+}
+.link-side{display:flex;flex-direction:column;align-items:center;gap:10px;flex:1;min-width:140px}
+.link-side .role{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.link-side .role.iran{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
+.link-side .role.foreign{color:var(--accent2);background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.25)}
+.link-arrow{font-weight:800;font-size:18px;color:var(--muted);flex:0 0 auto;white-space:nowrap}
+[dir="rtl"] .link-arrow{transform:scaleX(-1)}
+.link-peer{font-size:12.5px;color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr}
+.link-peer .lbl{font-size:11px;color:var(--muted)}
+.link-engine{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid var(--stroke2);background:var(--glass);white-space:nowrap}
+.link-status{font-size:12.5px;font-weight:600;padding:4px 12px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.link-status.salam{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
+.link-status.zaeif{color:var(--warn);background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.25)}
+.link-status.qate{color:var(--bad);background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
+
+/* ---------- Auto refresh ---------- */
+.refresh-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:var(--glass);border:1px solid var(--stroke)}
+.refresh-sel{border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);border-radius:10px;padding:0 10px;font-family:inherit;font-size:12.5px;height:36px;outline:none;direction:ltr;cursor:pointer}
+.refresh-sel:focus{border-color:var(--accent)}
+
+/* ---------- Engine cards (step 1) ---------- */
+.engine-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.engine-card{border:1px solid var(--stroke2);background:var(--glass);border-radius:12px;padding:14px;cursor:pointer;transition:all .15s;text-align:left;display:flex;flex-direction:column;gap:10px}
+.engine-card:hover{border-color:var(--accent);background:rgba(255,255,255,.05)}
+.engine-card.active{border-color:var(--accent);background:linear-gradient(135deg,rgba(45,212,191,.15),rgba(56,189,248,.15));box-shadow:0 0 0 1px var(--accent)}
+.engine-card .label{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.engine-card .name{font-size:16px;font-weight:700;color:var(--fg)}
+.engine-card .rec{font-size:11px;font-weight:700;color:var(--accent);background:rgba(45,212,191,.1);border:1px solid rgba(45,212,191,.25);padding:2px 8px;border-radius:999px;width:fit-content}
+.engine-bar{display:flex;align-items:center;gap:8px;font-size:12px}
+.engine-bar .bname{color:var(--muted);min-width:72px;font-weight:600;font-size:11px}
+.engine-bar .bwrap{flex:1;height:6px;background:rgba(255,255,255,.06);border-radius:999px;overflow:hidden}
+.engine-bar .bfill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:999px;width:0%;transition:width .5s}
+
+/* ---------- Advanced toggle ---------- */
+.advance-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;padding:8px 12px;border-radius:10px;border:1px solid var(--stroke);background:var(--glass);cursor:pointer}
+.advance-toggle:hover{border-color:var(--accent)}
+.advance-hidden{display:none!important}
+
+/* ---------- Active tunnels table ---------- */
+.tun-wrap{overflow:auto}
+.tun-table{width:100%;border-collapse:separate;border-spacing:0}
+.tun-table th{text-align:start;font-size:11.5px;font-weight:600;color:var(--muted);padding:8px 12px;letter-spacing:.04em;text-transform:uppercase}
+[dir="rtl"] .tun-table th{text-align:end}
+.tun-table td{padding:10px 12px;font-size:13px;border-bottom:1px solid var(--stroke);vertical-align:middle}
+.tun-table tr:last-child td{border-bottom:none}
+.tun-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tun-act{display:flex;gap:6px;flex-wrap:wrap}
+
+/* ---------- Server nodes ---------- */
+.srv-card .node-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.srv-role{font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.srv-role.iran{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
+.srv-role.foreign{color:var(--accent2);background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.25)}
+.srv-status{font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.srv-status.up{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
+.srv-status.down{color:var(--bad);background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
+
+/* Mobile: stack dashboard bottom cards full-width */
+@media (max-width: 899px){
+  .g2.dashboard-bottom{ grid-template-columns: 1fr }
 }
 </style>
 </head>
@@ -430,24 +498,48 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 
     <!-- Overview -->
     <section class="panel active" id="panel-overview">
-      <div class="grid g4" style="margin-bottom:14px">
+      <!-- Iran <-> Foreign visual link card (Hashem-style diagram) -->
+      <div class="card link-card" style="margin-bottom:12px">
+        <div class="link-diagram">
+          <div class="link-side">
+            <span class="role iran" id="diagRoleLocal" data-i18n="diagIran">ایران</span>
+            <div class="link-peer"><span class="lbl" data-i18n="diagPeer">پیرو</span>: <span id="diagPeerIp" class="ltr-num">—</span></div>
+          </div>
+          <span class="link-arrow" aria-hidden="true">⇄</span>
+          <div class="link-side">
+            <span class="role foreign" id="diagRolePeer" data-i18n="diagForeign">خارج</span>
+            <div class="link-peer"><span class="lbl" data-i18n="diagLocal">محلی</span>: <span id="diagLocalIp" class="ltr-num">—</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;min-width:170px">
+            <span id="diagEngine" class="link-engine">—</span>
+            <span id="diagStatus" class="link-status">—</span>
+            <span id="diagRtt" class="ltr-num" style="font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace">RTT: — ms</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live auto-refresh: Off / 5s / 10s — drives the existing /api/status refresher -->
+      <div class="refresh-bar" style="margin-bottom:12px">
+        <span style="font-size:12.5px;color:var(--muted)" data-i18n="refTitle">تازه‌سازی لحظه‌ای</span>
+        <select class="refresh-sel" id="refSel">
+          <option value="0" data-i18n="refOff">خاموش</option>
+          <option value="5000" data-i18n="ref5s">۵ ثانیه</option>
+          <option value="10000" data-i18n="ref10s">۱۰ ثانیه</option>
+        </select>
+      </div>
+
+      <div class="grid g4" style="margin-bottom:12px">
         <div class="card">
           <div class="label" data-i18n="hostname">هاست</div>
           <div class="big mono ltr-num" id="statHost">—</div>
-          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-            <span id="roleBadge" class="badge warn" style="display:none"></span>
-            <span id="ip4Badge" class="badge warn ltr-num" style="display:none"></span>
-            <span id="ip6Badge" class="badge warn ltr-num" style="display:none"></span>
-          </div>
-          <div style="margin-top:8px;font-size:12.5px;color:var(--muted)"><span data-i18n="bbl">BBR</span>: <span id="statBbr" class="ltr-num">—</span></div>
         </div>
         <div class="card">
           <div class="label" data-i18n="uptime">آپ‌تایم</div>
           <div class="big ltr-num" id="statUptime">—</div>
         </div>
         <div class="card">
-          <div class="label" data-i18n="cpuLoad">بار CPU</div>
-          <div class="big ltr-num" id="statCpu">—</div>
+          <div class="label" data-i18n="bbl">BBR</div>
+          <div class="big ltr-num" id="statBbr">—</div>
         </div>
         <div class="card">
           <div class="label" data-i18n="activeTunnels">تانل‌های فعال</div>
@@ -497,7 +589,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         </div>
       </div>
 
-      <div class="grid g2">
+      <div class="grid g2 dashboard-bottom">
         <div class="card">
           <div class="card-title" data-i18n="services">وضعیت سرویس‌ها</div>
           <div id="unitList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
@@ -515,7 +607,21 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
           <div class="card-title" data-i18n="tunActiveTitle">تانل‌های فعال</div>
         </div>
-        <div id="tunActiveList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        <div class="tun-wrap">
+          <table class="tun-table">
+            <thead>
+              <tr>
+                <th data-i18n="tunColName">نام / حالت</th>
+                <th data-i18n="tunColRoute">نقش / مسیر</th>
+                <th data-i18n="tunColPort">پورت</th>
+                <th data-i18n="tunColStatus">وضعیت</th>
+                <th style="width:26%;text-align:center" data-i18n="tunColAction">عملیات</th>
+              </tr>
+            </thead>
+            <tbody id="tunActiveList"></tbody>
+          </table>
+          <div id="tunEmpty" class="empty" style="display:none;margin-top:10px" data-i18n="tunNoActive">تانل فعال نیست</div>
+        </div>
       </div>
       <div class="card" style="margin-bottom:14px">
         <div class="card-title" data-i18n="tunCurrent">تانل فعلی</div>
@@ -551,47 +657,81 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
             <button type="button" class="svc-btn" id="setupCloseBtn" data-i18n="setupClose">بستن</button>
           </div>
 
-          <!-- STEP 1: Tunnel type -->
+          <!-- STEP 1: Engine — 4 focused engines only (BackPack removed from picker) -->
           <div class="setup-step" data-step="1">
-            <div class="step-head"><span class="step-num">۱</span><span data-i18n="setupStep1">نوع تانل</span></div>
-            <div class="setup-group" style="margin-bottom:8px">
-              <div class="setup-group-label" data-i18n="setupGroupDirect">مستقیم (Direct) — خارجی Side 1 / ایران Side 2</div>
-              <div class="setup-cards">
-                <button type="button" class="setup-type" data-mode="reality" data-group="direct">Reality</button>
-                <button type="button" class="setup-type" data-mode="hysteria2" data-group="direct">Hysteria2</button>
-                <button type="button" class="setup-type" data-mode="anytls" data-group="direct">AnyTLS</button>
-              </div>
+            <div class="step-head"><span class="step-num">۱</span><span data-i18n="setupStep1">موتور تانل</span></div>
+            <div class="engine-grid" id="engineGrid">
+              <button type="button" class="engine-card active" data-mode="reality">
+                <div class="label" data-i18n="engReality">VLESS + Reality</div>
+                <span class="rec" data-i18n="engRec">پیشنهادی</span>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:75%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:95%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:90%"></div></div></div>
+              </button>
+              <button type="button" class="engine-card" data-mode="hysteria2">
+                <div class="label" data-i18n="engHy2">Hysteria2</div>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:95%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:70%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
+              </button>
+              <button type="button" class="engine-card" data-mode="anytls">
+                <div class="label" data-i18n="engAnyTLS">AnyTLS</div>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:65%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:85%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:75%"></div></div></div>
+              </button>
+              <button type="button" class="engine-card" data-mode="sni-spoof">
+                <div class="label" data-i18n="engSniSpoof">SNI Spoof</div>
+                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:70%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:90%"></div></div></div>
+                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:70%"></div></div></div>
+              </button>
             </div>
-            <div class="setup-group" style="margin-bottom:8px">
-              <div class="setup-group-label" data-i18n="setupGroupReverse">معکوس (Reverse) — ایران Side 1 / خارجی Side 2</div>
-              <div class="setup-cards">
-                <button type="button" class="setup-type" data-mode="backpack" data-group="reverse">BackPack</button>
-              </div>
-            </div>
-            <div class="setup-group">
-              <div class="setup-group-label" data-i18n="setupGroupSpoof">اسپوف / اضطراری (Spoof) — خارجی Side 1 / ایران Side 2</div>
-              <div class="setup-cards">
-                <button type="button" class="setup-type" data-mode="sni-spoof" data-group="spoof">SNI-Spoofing-Go</button>
-              </div>
-            </div>
+            <p id="engineHint" style="font-size:12px;color:var(--muted);margin-top:8px"></p>
           </div>
 
-          <!-- STEP 2: Server side / role -->
+          <!-- STEP 2: Settings — required fields only; secondary fields tucked under "تنظیمات پیشرفته" -->
           <div class="setup-step" data-step="2">
-            <div class="step-head"><span class="step-num">۲</span><span data-i18n="setupStep2">سمت سرور (نقش)</span></div>
-            <div style="font-size:12px;color:var(--muted);margin-bottom:8px" data-i18n="setupSideHint">نقش به‌صورت خودکار شناسایی می‌شود؛ قابل تغییر:</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-              <button type="button" class="setup-side" data-role="foreign">Side 1</button>
-              <button type="button" class="setup-side" data-role="iran">Side 2</button>
+            <div class="step-head"><span class="step-num">۲</span><span data-i18n="setupStep2">تنظیمات</span></div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:8px" data-i18n="setupSideHint">نقش به‌صورت خودکار شناسایی می‌شود؛ قابل تغییر است:</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+              <button type="button" class="setup-side" data-role="foreign">خارج · Side 1</button>
+              <button type="button" class="setup-side" data-role="iran">ایران · Side 2</button>
             </div>
-            <div id="sideBadge" style="font-size:12.5px;font-weight:600;color:var(--violet)"></div>
+            <div id="sideBadge" style="font-size:12.5px;font-weight:600;color:var(--violet);margin-bottom:10px"></div>
+
+            <div class="proto-field"><label data-i18n="setupFieldPort">پورت گوش</label><input id="pfPort" placeholder="8443" dir="ltr"></div>
+
+            <div id="sniRow" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0">
+              <div class="proto-field" style="flex:1;min-width:240px;margin-bottom:0">
+                <label data-i18n="setupFieldSni">SNI</label><input id="pfSni" placeholder="www.bing.com" dir="ltr">
+              </div>
+              <button type="button" class="btn" style="width:auto;height:40px;margin-top:0" onclick="scanSNI()" data-i18n="btnFindSni">پیدا کردن سایت سالم</button>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">
+                <input type="checkbox" id="pfAutoSni" dir="ltr" style="width:auto">
+                <span id="afLabel"></span>
+              </label>
+              <span id="step2Rtt" class="badge warn ltr-num">RTT: — ms</span>
+              <span id="step2Updated" style="font-size:11.5px;color:var(--muted)">
+                <span data-i18n="stpUpdated">آخرین به‌روزرسانی</span>: <span dir="ltr" id="stpUpdatedAt">—</span>
+              </span>
+            </div>
+
+            <div class="advance-toggle" onclick="toggleAdvance()"><span data-i18n="advLabel">تنظیمات پیشرفته</span><span id="advArrow">▼</span></div>
+            <div id="advanceFields" class="advance-hidden"></div>
           </div>
 
-          <!-- STEP 3: Protocol fields + create -->
+          <!-- STEP 3: Connect — SB2: code box + one-tap copy -->
           <div class="setup-step" data-step="3">
-            <div class="step-head"><span class="step-num">۳</span><span data-i18n="setupStep3">فیلدهای پروتکل</span></div>
-            <div id="protoFields"></div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px">
+            <div class="step-head"><span class="step-num">۳</span><span data-i18n="setupStep3">اتصال</span></div>
+            <div id="step3Box" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+              <div id="connectCodeBox" style="background:rgba(45,212,191,.07);border:1px solid rgba(45,212,191,.2);border-radius:9px;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;direction:ltr;text-align:left;color:var(--accent);word-break:break-all;overflow-x:auto;min-height:44px;flex:1;min-width:220px">—</div>
+              <button type="button" class="btn btn-ghost" style="width:auto;height:40px;margin-top:0" onclick="copyConnectCode(this)" data-i18n="tunCopy">کپی کد</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <button type="button" class="btn" style="width:auto;margin-top:0;height:40px" onclick="submitSetup()" data-i18n="setupCreate">ایجاد تانل</button>
               <span id="setupMsg" style="font-size:12px"></span>
             </div>
@@ -754,7 +894,18 @@ var I18N = {
     stSetPassword:"تغییر رمز عبور", stCurPassword:"رمز عبور فعلی", stNewPassword:"رمز عبور جدید", stConfirmPassword:"تأیید رمز عبور جدید", stChangePassword:"تغییر رمز عبور",
     stSetPort:"تغییر پورت پنل", stPortNote:"پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.", stNewPort:"پورت جدید", stUpdatePort:"ذخیره پورت",
     stPwSaved:"رمز عبور تغییر کرد ✓", stPwWrong:"رمز عبور فعلی اشتباه است", stPortSaved:"پورت ذخیره شد — ری‌استارت پنل لازم است",
-    tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست"
+    tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست",
+    diagIran:"ایران", diagForeign:"خارج", diagPeer:"پیرو", diagLocal:"محلی",
+    refTitle:"تازه‌سازی لحظه‌ای", refOff:"خاموش", ref5s:"۵ ثانیه", ref10s:"۱۰ ثانیه",
+    tunColName:"نام / حالت", tunColRoute:"نقش / مسیر", tunColPort:"پورت", tunColStatus:"وضعیت", tunColAction:"عملیات",
+    tunRouteIran:"ایران ⇄ خارج", tunRouteForeign:"خارج ⇄ ایران",
+    stSalam:"سالم", stZaeif:"ضعیف", stQate:"قطع",
+    engReality:"VLESS + Reality", engRec:"پیشنهادی", engHy2:"Hysteria2", engAnyTLS:"AnyTLS", engSniSpoof:"SNI Spoof",
+    engSpeed:"سرعت", engStealth:"پنهان‌کاری", engStability:"پایداری",
+    engHintReality:"پنهان‌سازی TLS روی TCP 443 — پیشنهادی", engHintHy2:"تنل QUIC سریع", engHintAnyTLS:"بسته‌بندی AnyTLS", engHintSniSpoof:"اسپوف SNI مقابله با DPI",
+    btnFindSni:"پیدا کردن سایت سالم", afOn:"تعویض خودکار: روشن", afOff:"تعویض خودکار: خاموش",
+    stpUpdated:"آخرین به‌روزرسانی", advLabel:"تنظیمات پیشرفته",
+    setupStep1:"موتور تانل", setupStep2:"تنظیمات", setupStep3:"اتصال",
   },
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
@@ -811,7 +962,18 @@ var I18N = {
     stSetPassword:"Change Password", stCurPassword:"Current Password", stNewPassword:"New Password", stConfirmPassword:"Confirm New Password", stChangePassword:"Change Password",
     stSetPort:"Change Panel Port", stPortNote:"New port must be 1024-65535. Restart the panel after saving.", stNewPort:"New Port", stUpdatePort:"Save Port",
     stPwSaved:"Password changed ✓", stPwWrong:"Current password is wrong", stPortSaved:"Port saved — panel restart required",
-    tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel"
+    tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel",
+    diagIran:"Iran", diagForeign:"Foreign", diagPeer:"Peer", diagLocal:"Local",
+    refTitle:"Live refresh", refOff:"Off", ref5s:"5s", ref10s:"10s",
+    tunColName:"Name / Mode", tunColRoute:"Role / Route", tunColPort:"Port", tunColStatus:"Status", tunColAction:"Actions",
+    tunRouteIran:"Iran ⇄ Foreign", tunRouteForeign:"Foreign ⇄ Iran",
+    stSalam:"Healthy", stZaeif:"Weak", stQate:"Cut",
+    engReality:"VLESS + Reality", engRec:"Recommended", engHy2:"Hysteria2", engAnyTLS:"AnyTLS", engSniSpoof:"SNI Spoof",
+    engSpeed:"Speed", engStealth:"Stealth", engStability:"Stability",
+    engHintReality:"TLS camouflage on TCP 443 — recommended", engHintHy2:"Fast QUIC tunnel", engHintAnyTLS:"AnyTLS wrapper", engHintSniSpoof:"Anti-DPI SNI spoof",
+    btnFindSni:"Find healthy SNI", afOn:"Auto-failover: on", afOff:"Auto-failover: off",
+    stpUpdated:"Last updated", advLabel:"Advanced settings",
+    setupStep1:"Tunnel engine", setupStep2:"Settings", setupStep3:"Connect",
   }
 };
 var lang = localStorage.getItem("jp_lang") || "fa";
@@ -1168,47 +1330,50 @@ function render(data){
 
   document.getElementById("statHost").textContent = st.hostname || "—";
   document.getElementById("statUptime").textContent = st.uptime || "—";
-  document.getElementById("statCpu").textContent = Number(st.cpu_load || 0).toFixed(2);
   document.getElementById("statBbr").textContent = st.bbl || "—";
   var units = (data && data.tunnel && data.tunnel.units) || [];
   var activeCount = units.filter(function(u){ return u.active === "active"; }).length;
   document.getElementById("statUnits").textContent = activeCount + " / " + units.length;
 
-  /* role + IP badges */
+  /* Iran <-> Foreign visual link card */
   var role = data && data.role ? data.role : {};
-  var roleBadge = document.getElementById("roleBadge");
-  var ip4Badge = document.getElementById("ip4Badge");
-  var ip6Badge = document.getElementById("ip6Badge");
-  if(roleBadge){
-    var roleTxt = role.role === "iran" ? d.roleIran : (role.role === "foreign" ? d.roleForeign : d.roleUnknown);
-    if(role.country) roleTxt += " · " + role.country;
-    roleBadge.textContent = roleTxt;
-    roleBadge.className = "badge " + (role.role === "iran" ? "ok" : (role.role === "foreign" ? "warn" : "bad")) + " ltr-num";
-    roleBadge.style.display = "inline-flex";
-    roleBadge.title = d.roleSrc + ": " + (role.source || "unknown");
-    if(role.role === "iran") roleBadge.onclick = function(){ switchRole("foreign"); };
-    else if(role.role === "foreign") roleBadge.onclick = function(){ switchRole("iran"); };
-    else roleBadge.onclick = null;
+  var sm = data && data.summary ? data.summary : {};
+  var localRole = role.role || "unknown";
+  var peerRole = localRole === "iran" ? "foreign" : (localRole === "foreign" ? "iran" : "unknown");
+  var diagLocal = document.getElementById("diagRoleLocal");
+  var diagPeer = document.getElementById("diagRolePeer");
+  if(diagLocal){
+    var localTxt = localRole === "iran" ? d.diagIran : (localRole === "foreign" ? d.diagForeign : d.roleUnknown);
+    diagLocal.textContent = localTxt;
+    diagLocal.className = "role " + (localRole === "iran" ? "iran" : (localRole === "foreign" ? "foreign" : ""));
+    diagLocal.onclick = localRole === "iran" ? function(){ switchRole("foreign"); } : (localRole === "foreign" ? function(){ switchRole("iran"); } : null);
+    diagLocal.title = d.roleSrc + ": " + (role.source || "unknown");
   }
-  if(ip4Badge){
-    if(role.ipv4){
-      ip4Badge.textContent = "IPv4 " + role.ipv4;
-      ip4Badge.style.display = "inline-flex";
-      ip4Badge.className = "badge ok ltr-num";
-    } else {
-      ip4Badge.style.display = "none";
-    }
+  if(diagPeer){
+    var peerTxt = peerRole === "iran" ? d.diagIran : (peerRole === "foreign" ? d.diagForeign : d.roleUnknown);
+    diagPeer.textContent = peerTxt;
+    diagPeer.className = "role " + (peerRole === "iran" ? "iran" : (peerRole === "foreign" ? "foreign" : ""));
   }
-  if(ip6Badge){
-    if(role.ipv6){
-      ip6Badge.textContent = "IPv6 " + role.ipv6;
-      ip6Badge.style.display = "inline-flex";
-      ip6Badge.className = "badge warn ltr-num";
-    } else {
-      ip6Badge.textContent = "IPv6 —";
-      ip6Badge.style.display = "inline-flex";
-      ip6Badge.className = "badge bad ltr-num";
-    }
+  var diagPeerIp = document.getElementById("diagPeerIp");
+  if(diagPeerIp) diagPeerIp.textContent = sm.PEER || "—";
+  var diagLocalIp = document.getElementById("diagLocalIp");
+  if(diagLocalIp) diagLocalIp.textContent = role.ipv4 || "—";
+  var diagEngine = document.getElementById("diagEngine");
+  if(diagEngine){
+    var m = (lastTunnel && lastTunnel.mode) || sm.MODE || "—";
+    var names = {reality:"VLESS + Reality", hysteria2:"Hysteria2", anytls:"AnyTLS", "sni-spoof":"SNI-Spoofing-Go", backpack:"BackPack"};
+    diagEngine.textContent = m === "—" ? "—" : (names[m] || m);
+  }
+  var diagStatus = document.getElementById("diagStatus");
+  if(diagStatus){
+    var units = (data && data.tunnel && data.tunnel.units) || [];
+    var healthy = units.some(function(u){ return u.active === "active" && u.sub === "running"; });
+    var cls, txt;
+    if(healthy){ cls = "salam"; txt = d.stSalam; }
+    else if(units.length){ cls = "zaeif"; txt = d.stZaeif; }
+    else { cls = "qate"; txt = d.stQate; }
+    diagStatus.textContent = txt;
+    diagStatus.className = "link-status " + cls;
   }
 
   var cpuPct = Math.min(100, Number(st.cpu_load || 0) * 10);
@@ -1357,20 +1522,29 @@ function switchToMode(m){
 }
 
 function renderSetupForm(){
-  // highlight the chosen type card
-  document.querySelectorAll(".setup-type").forEach(function(b){
+  var d = I18N[lang];
+  // highlight the chosen engine card
+  document.querySelectorAll(".engine-card").forEach(function(b){
     b.classList.toggle("active", b.getAttribute("data-mode") === _setupMode);
   });
+  // engine one-liner hint
+  var hints = {reality: d.engHintReality, hysteria2: d.engHintHy2, anytls: d.engHintAnyTLS, "sni-spoof": d.engHintSniSpoof};
+  var hintEl = document.getElementById("engineHint");
+  if(hintEl) hintEl.textContent = hints[_setupMode] || "";
+  // SNI row only matters for Reality
+  var sniRow = document.getElementById("sniRow");
+  if(sniRow) sniRow.style.display = _setupMode === "reality" ? "flex" : "none";
   // pre-select role once from auto-detected server role (user can change it afterwards)
   if(!_setupRole){
-    if(lastData && lastData.role && (lastData.role.role === "iran" || lastData.role.role === "foreign")){
-      _setupRole = lastData.role.role;
-    } else {
-      _setupRole = "foreign";
-    }
+    if(lastData && lastData.role && (lastData.role.role === "iran" || lastData.role.role === "foreign")) _setupRole = lastData.role.role;
+    else _setupRole = "foreign";
   }
-  // set step-2 button labels according to Direct/Reverse order
-  var d = I18N[lang];
+  // defaults from prefill (edit) with sensible fallbacks
+  var pfPort = document.getElementById("pfPort");
+  if(pfPort) pfPort.value = pv("port") || "8443";
+  var pfSni = document.getElementById("pfSni");
+  if(pfSni) pfSni.value = pv("sni") || "";
+  // step-2 role chips
   var s1 = side1Role(_setupMode), s2 = side2Role(_setupMode);
   document.querySelectorAll(".setup-side").forEach(function(b){
     var r = b.getAttribute("data-role");
@@ -1382,7 +1556,11 @@ function renderSetupForm(){
   if(badge){
     badge.textContent = (_setupRole === s1) ? d.setupSide1Note : d.setupSide2Note;
   }
+  // secondary fields live under "تنظیمات پیشرفته"
   renderProtoFields();
+  // connect code box: prefilled on edit, empty otherwise
+  var codeBox = document.getElementById("connectCodeBox");
+  if(codeBox) codeBox.textContent = (lastTunnel && lastTunnel.connect_code) || "—";
 }
 
 document.querySelectorAll(".setup-side").forEach(function(b){
@@ -1391,7 +1569,7 @@ document.querySelectorAll(".setup-side").forEach(function(b){
     renderSetupForm();
   });
 });
-document.querySelectorAll(".setup-type").forEach(function(b){
+document.querySelectorAll(".engine-card").forEach(function(b){
   b.addEventListener("click", function(){
     _setupMode = normMode(b.getAttribute("data-mode"));
     renderSetupForm();
@@ -1414,7 +1592,7 @@ function pfNote(txt){
 
 function renderProtoFields(){
   var d = I18N[lang];
-  var box = document.getElementById("protoFields");
+  var box = document.getElementById("advanceFields");
   if(!box) return;
   var m = _setupMode;
   var isSide1 = (_setupRole === side1Role(m));
@@ -1424,8 +1602,6 @@ function renderProtoFields(){
 
   if(m === "reality" || m === "hysteria2" || m === "anytls"){
     if(isSide1){
-      html += pfInput("pfPort", d.setupFieldPort, "8443", pv("port"));
-      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com", pv("sni"));
       html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net", pv("sni_list"));
       html += pfNote(s1Note);
     }else{
@@ -1435,8 +1611,6 @@ function renderProtoFields(){
     }
   } else if(m === "sni-spoof"){
     if(isSide1){
-      html += pfInput("pfPort", d.setupFieldPort, "8443", pv("port"));
-      html += pfInput("pfSni", d.setupFieldSni, "www.bing.com", pv("sni"));
       html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net", pv("sni_list"));
       html += pfNote(s1Note + " " + d.side1SpoofNote);
     }else{
@@ -1502,6 +1676,8 @@ async function submitSetup(){
     if(j.ok){
       msg.textContent = d.setupDone;
       msg.style.color = "var(--ok)";
+      var cb = document.getElementById("connectCodeBox");
+      if(cb && j.connect_code) cb.textContent = j.connect_code;
       startRollbackCountdown(j.rollback_s || 45);
       refreshTunnel();
     } else if(j.cli){
@@ -1517,6 +1693,15 @@ async function submitSetup(){
   }
 }
 
+function toggleAdvance(){
+  var box = document.getElementById("advanceFields");
+  var arrow = document.getElementById("advArrow");
+  if(!box) return;
+  var hidden = box.classList.contains("advance-hidden");
+  if(hidden){ box.classList.remove("advance-hidden"); if(arrow) arrow.textContent = "▲"; }
+  else { box.classList.add("advance-hidden"); if(arrow) arrow.textContent = "▼"; }
+}
+
 function copyTunCode(btn){
   var box = document.getElementById("tunCodeBox");
   var txt = box.textContent.trim();
@@ -1526,6 +1711,20 @@ function copyTunCode(btn){
       var d = I18N[lang];
       btn.textContent = d.tunCopied;
       setTimeout(function(){ btn.textContent = d.tunCopy; }, 1800);
+    });
+  }
+}
+
+function copyConnectCode(btn){
+  var box = document.getElementById("connectCodeBox");
+  var txt = box.textContent.trim();
+  if(!txt || txt === "—") return;
+  if(navigator.clipboard){
+    navigator.clipboard.writeText(txt).then(function(){
+      var d = I18N[lang];
+      var old = btn.textContent;
+      btn.textContent = d.tunCopied;
+      setTimeout(function(){ btn.textContent = old; }, 1800);
     });
   }
 }
@@ -1614,8 +1813,11 @@ function refreshTunnel(){
 function renderActiveTunnels(j){
   var d = I18N[lang];
   var el = document.getElementById("tunActiveList");
+  var empty = document.getElementById("tunEmpty");
   var units = (lastData && lastData.tunnel && lastData.tunnel.units) || [];
   var mode = normMode(j && j.mode);
+  var role = (lastData && lastData.role && lastData.role.role) || "unknown";
+  var route = role === "iran" ? d.tunRouteIran : (role === "foreign" ? d.tunRouteForeign : "—");
   var html = "";
   if(mode && mode !== "—"){
     var activeUnit = null;
@@ -1628,21 +1830,22 @@ function renderActiveTunnels(j){
     var sub = activeUnit ? (activeUnit.sub || "") : "";
     var lbl = active ? d.active : d.inactive;
     var cls = active ? "ok" : "bad";
-    html += '<div class="unit">'+
-      '<div><div class="name ltr-num">'+esc(mode)+'</div>'+
-      '<div class="desc">PORT '+esc(j.port || "—")+' · SNI '+esc(j.sni || "—")+'</div></div>'+
-      '<div class="acts">'+
-      svcBtn(uname,"start",d.start)+
-      svcBtn(uname,"stop",d.stop,"stop")+
-      svcBtn(uname,"restart",d.restart)+
-      '</div>'+
-      '<button class="svc-btn" onclick="editTunnel()" style="border-color:var(--accent2);color:var(--accent2)">'+d.tunEdit+'</button>'+
-      '<span class="badge '+cls+'"><span class="dot"></span>'+esc(lbl)+(sub ? " · "+esc(sub) : "")+'</span>'+
-      '</div>';
-  } else {
-    html = '<div class="empty">'+d.tunNoActive+'</div>';
+    html += '<tr>' +
+      '<td><div class="tun-row"><div class="name ltr-num">' + esc(mode) + '</div>' +
+      '<div class="desc" style="font-size:12px;color:var(--muted)">' + esc(uname) + '</div></div></td>' +
+      '<td class="ltr-num" style="font-size:12.5px">' + esc(route) + '</td>' +
+      '<td class="ltr-num" style="font-size:12.5px">' + esc(j.port || "—") + '</td>' +
+      '<td><span class="badge ' + cls + '"><span class="dot"></span>' + esc(lbl) + (sub ? " · " + esc(sub) : "") + '</span></td>' +
+      '<td style="text-align:center"><div class="tun-act">' +
+      svcBtn(uname, "start", d.start) +
+      svcBtn(uname, "stop", d.stop, "stop") +
+      svcBtn(uname, "restart", d.restart) +
+      '<button class="svc-btn" onclick="editTunnel()" style="border-color:var(--accent2);color:var(--accent2)">' + d.tunEdit + '</button>' +
+      '</div></td>' +
+      '</tr>';
   }
   el.innerHTML = html;
+  if(empty) empty.style.display = (mode && mode !== "—") ? "none" : "block";
 }
 
 function editTunnel(){
@@ -1742,6 +1945,19 @@ function loadSNI(){
     if(btn){
       btn.textContent = _sniAuto ? d.btnAutoOff : d.btnAutoOn;
     }
+    var diagRtt = document.getElementById("diagRtt");
+    if(diagRtt) diagRtt.textContent = "RTT: " + (j.active_rtt_ms != null ? j.active_rtt_ms.toFixed(1) : "—") + " ms";
+    var step2Rtt = document.getElementById("step2Rtt");
+    if(step2Rtt){
+      step2Rtt.textContent = "RTT: " + (j.active_rtt_ms != null ? j.active_rtt_ms.toFixed(1) : "—") + " ms";
+      step2Rtt.className = "badge " + (j.active_ok ? "ok" : "bad") + " ltr-num";
+    }
+    var stpUpdatedAt = document.getElementById("stpUpdatedAt");
+    if(stpUpdatedAt) stpUpdatedAt.textContent = j.updated || "—";
+    var afLabel = document.getElementById("afLabel");
+    if(afLabel) afLabel.textContent = _sniAuto ? d.afOn : d.afOff;
+    var pfAutoSni = document.getElementById("pfAutoSni");
+    if(pfAutoSni) pfAutoSni.checked = _sniAuto === true;
     if(msg){
       if(j.updated){
         msg.innerHTML = 'آخرین به‌روزرسانی: <span dir="ltr">'+esc(j.updated)+'</span>';
@@ -1848,14 +2064,17 @@ function renderServers(nodes){
   var html = '<div class="grid g4">';
   nodes.forEach(function(n){
     var safeId = String(n.id || "").replace(/'/g, "\\'");
-    html += '<div class="card"><div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:8px"><div class="big">' + esc(n.name || n.id) + '</div><button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button></div>';
+    var roleCls = (n.role === "iran") ? "iran" : (n.role === "foreign") ? "foreign" : "";
+    var statusCls = (n.status === "active" || n.status === "running") ? "up" : "down";
+    var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : (n.role || "—"));
+    html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div><button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button></div>';
     html += '<div class="kv">';
-    html += '<div class="row"><span class="k">' + d.srvRole + '</span><span class="v ltr-num">' + esc(n.role) + '</span></div>';
+    html += '<div class="row"><span class="k">' + d.srvRole + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
     html += '<div class="row"><span class="k">' + d.srvIp + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
     html += '<div class="row"><span class="k">' + d.srvPort + '</span><span class="v ltr-num">' + esc(n.port) + '</span></div>';
     html += '<div class="row"><span class="k">' + d.srvSni + '</span><span class="v ltr-num">' + esc(n.sni) + '</span></div>';
     html += '<div class="row"><span class="k">' + d.srvMode + '</span><span class="v ltr-num">' + esc(n.mode) + '</span></div>';
-    html += '<div class="row"><span class="k">' + d.srvHStatus + '</span><span class="v ltr-num">' + esc(n.status || "—") + '</span></div>';
+    html += '<div class="row"><span class="k">' + d.srvHStatus + '</span><span class="v ltr-num"><span class="srv-status ' + statusCls + '">' + esc(n.status || "—") + '</span></span></div>';
     html += '<div class="row"><span class="k">' + d.srvHLast + '</span><span class="v ltr-num">' + esc(n.last_seen || "—") + '</span></div>';
     html += '</div></div>';
   });
@@ -1903,23 +2122,40 @@ function deleteServer(id){
 }
 
 /* ---- boot ---- */
+var _refreshTimer = null;
+function setRefresh(ms){
+  if(_refreshTimer){ clearInterval(_refreshTimer); _refreshTimer = null; }
+  try{ localStorage.setItem("jp_refresh", String(ms)); }catch(e){}
+  var sel = document.getElementById("refSel");
+  if(sel) sel.value = String(ms);
+  if(ms > 0){
+    _refreshTimer = setInterval(function(){
+      if(appView && !appView.classList.contains("hidden")) loadStatus();
+    }, ms);
+  }
+}
 try{
   applyLang();
   renderSetupForm();
   checkAuth();
+  var savedRefresh = Number(localStorage.getItem("jp_refresh") || "0");
+  setRefresh(savedRefresh);
+  var refSel = document.getElementById("refSel");
+  if(refSel) refSel.addEventListener("change", function(){ setRefresh(Number(this.value || "0")); });
+  var pfAutoSni = document.getElementById("pfAutoSni");
+  if(pfAutoSni) pfAutoSni.addEventListener("change", function(){ toggleAutoSni(); });
+  document.querySelectorAll(".engine-card").forEach(function(b){
+    b.addEventListener("click", function(){
+      _setupMode = normMode(b.getAttribute("data-mode"));
+      renderSetupForm();
+    });
+  });
 }catch(e){
   // Never leave a blank screen: if boot JS throws for any reason,
   // always fall back to the login view so something is visible.
   showLogin();
 }
 refreshTunnel();
-setInterval(function(){
-  if(appView.classList.contains("hidden")) return;
-  fetch("/api/status", {credentials:"same-origin"})
-    .then(function(r){ if(r.status === 401){ showLogin(); throw new Error("unauth"); } return r.json(); })
-    .then(function(data){ render(data); populateLogUnits(data); })
-    .catch(function(){});
-}, 5000);
 </script>
 </body>
 </html>
