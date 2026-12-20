@@ -2050,6 +2050,8 @@ func main() {
 	mux.HandleFunc("/api/sni/scan", apiSNIScanHandler)
 	mux.HandleFunc("/api/sni/auto", apiSNIAutoHandler)
 	mux.HandleFunc("/api/servers", apiServersHandler)
+	mux.HandleFunc("/api/probe/pair", apiProbePairHandler)
+	mux.HandleFunc("/api/probe/ports", apiProbePortsHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
 	mux.HandleFunc("/api/settings/port", apiSettingsPortHandler)
@@ -2107,6 +2109,10 @@ func main() {
 					apiSNIAutoHandler(w, r)
 				case "api/servers":
 					apiServersHandler(w, r)
+				case "api/probe/pair":
+					apiProbePairHandler(w, r)
+				case "api/probe/ports":
+					apiProbePortsHandler(w, r)
 				case "api/restore":
 					apiRestoreHandler(w, r)
 				case "api/settings/password":

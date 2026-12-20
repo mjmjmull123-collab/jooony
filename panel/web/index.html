@@ -198,7 +198,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .g4{grid-template-columns:repeat(4,1fr)}
 .g3{grid-template-columns:repeat(3,1fr)}
 .g2{grid-template-columns:repeat(2,1fr)}
-#tunCards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+
 .card{
   background:var(--glass);
   border:1px solid var(--stroke);
@@ -343,6 +343,45 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   .setup-type,.setup-side{width:100%}
 }
 
+/* ---------- 5-step tunnel creation form (فرم مرحله‌به‌مرحله) ---------- */
+.setup5{display:none;margin-top:14px;padding:18px;border-radius:14px;background:var(--glass2);border:1px solid var(--stroke)}
+.setup5-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.s5-title{font-size:14px;font-weight:700;color:var(--fg)}
+.s5-sub{font-size:12.5px;color:var(--muted)}
+.step-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.step-b{width:32px;height:32px;border-radius:10px;border:2px solid var(--stroke2);color:var(--muted);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.step-b.done{background:var(--accent);color:#04121a;border-color:var(--accent)}
+.step-b.active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121a;border-color:var(--accent2)}
+.step-pane{display:none;animation:fade .22s ease}
+.step-pane.active{display:block}
+.step-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13.5px;font-weight:700}
+.step-num{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121a;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.step-note{font-size:12.5px;color:var(--muted);margin-bottom:10px}
+.pair-grid{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.side-card{flex:1;min-width:230px;display:flex;flex-direction:column;gap:6px}
+.side-label{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.pair-note{font-size:12px;color:var(--muted);margin-top:6px}
+.engine-grid5{display:flex;flex-direction:column;gap:8px}
+.engine-card5{border:1px solid var(--stroke2);background:var(--glass);border-radius:12px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;transition:all .15s}
+.engine-card5:hover{border-color:var(--accent)}
+.engine-card5.selected{border-color:var(--accent);background:linear-gradient(135deg,rgba(45,212,191,.15),rgba(56,189,248,.15))}
+.engine-card5.best{background:linear-gradient(135deg,rgba(52,211,153,.15),rgba(45,212,191,.15));border-color:var(--ok)}
+.engine-info{flex:1;min-width:0}
+.engine-name{font-size:13.5px;font-weight:700;color:var(--fg)}
+.engine-meta{font-size:11.5px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.engine-act{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
+.role-chip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.probe-ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.manual-pick{border:1px dashed var(--stroke2);background:var(--glass);border-radius:10px;padding:10px 12px;margin-top:8px}
+.engine-chip-grid{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.engine-chip{border:1px solid var(--stroke2);background:var(--glass);color:var(--fg);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:600;cursor:pointer;transition:all .15s}
+.engine-chip:hover{border-color:var(--accent);color:var(--accent)}
+.engine-chip.selected{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121a;border-color:var(--accent2)}
+.port-grid{display:flex;flex-direction:column;gap:6px}
+.port-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:10px;background:var(--glass);border:1px solid var(--stroke)}
+.port-row .port-label{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:12.5px}
+.setup5 .btn-row5 .btn{width:auto}
+.btn-row5{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 /* ---------- Responsive ---------- */
 @media (max-width:900px){
   .g4{grid-template-columns:repeat(2,1fr)}
@@ -606,7 +645,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <div class="card" id="tunActiveCard" style="margin-bottom:14px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
           <div class="card-title" data-i18n="tunActiveTitle">تانل‌های فعال</div>
-          <button type="button" class="btn" onclick="openSetup()" data-i18n="tunAdd">+ افزودن تانل</button>
+          <button type="button" class="btn" onclick="openSetup5()" data-i18n="tunAdd">+ افزودن تانل</button>
         </div>
         <div class="tun-wrap">
           <table class="tun-table">
@@ -651,93 +690,117 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
             <div id="rollbackFill" style="height:100%;background:linear-gradient(90deg,var(--warn),var(--bad));border-radius:99px;transition:width 1s linear;width:100%"></div>
           </div>
         </div>
-        <!-- 3-step tunnel setup form — collapsed by default -->
-        <div id="setupForm" style="display:none;margin-top:14px;padding:16px;border-radius:11px;background:var(--glass2);border:1px solid var(--stroke)">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px">
-            <div style="font-size:13px;font-weight:700" data-i18n="setupTitle">راه‌اندازی تانل — ۳ مرحله</div>
-            <button type="button" class="svc-btn" id="setupCloseBtn" data-i18n="setupClose">بستن</button>
+
+    <!-- 5-step tunnel creation form — collapsed by default (فرم مرحله‌به‌مرحله، بدون تب جدید) -->
+    <div id="tunSetupForm" class="setup5" style="display:none">
+      <div class="setup5-head">
+        <button type="button" class="btn-ghost" id="s5CloseBtn" data-i18n="setup5Close">بستن</button>
+        <div class="s5-title" id="s5Title"></div>
+        <div class="s5-sub" id="s5Sub"></div>
+      </div>
+      <div class="step-bar">
+        <div class="step-b" data-step="1">۱</div>
+        <div class="step-b" data-step="2">۲</div>
+        <div class="step-b" data-step="3">۳</div>
+        <div class="step-b" data-step="4">۴</div>
+        <div class="step-b" data-step="5">۵</div>
+      </div>
+
+      <!-- STEP 1: Entry + Exit servers (ورودی / خروجی) — dropdown from /api/servers or manual IP -->
+      <div class="step-pane" data-step="1">
+        <div class="step-head"><span class="step-num">۱</span><span data-i18n="s5Step1">انتخاب دو سرور</span></div>
+        <p class="step-note" data-i18n="s5Step1Note">سرور ورودی و سرور خروجی را از نودهای ثبت‌شده انتخاب کنید، یا IP وارد کنید.</p>
+        <div class="pair-grid">
+          <div class="side-card">
+            <label class="side-label" data-i18n="s5Entry">سرور ورودی (Entry)</label>
+            <select id="s5EntrySrv" dir="ltr"><option value="" data-i18n-ph="s5PickSrv">انتخاب نود ثبت‌شده…</option></select>
+            <input id="s5EntryIp" type="text" placeholder="۱.۲.۳.۴" dir="ltr" data-i18n-ph="s5IpManual">
+            <div class="role-chip" id="s5EntryChip"></div>
           </div>
-
-          <!-- STEP 1: Engine — 4 focused engines only (BackPack removed from picker) -->
-          <div class="setup-step" data-step="1">
-            <div class="step-head"><span class="step-num">۱</span><span data-i18n="setupStep1">موتور تانل</span></div>
-            <div class="engine-grid" id="engineGrid">
-              <button type="button" class="engine-card active" data-mode="reality">
-                <div class="label" data-i18n="engReality">VLESS + Reality</div>
-                <span class="rec" data-i18n="engRec">پیشنهادی</span>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
-              </button>
-              <button type="button" class="engine-card" data-mode="hysteria2">
-                <div class="label" data-i18n="engHy2">Hysteria2</div>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:60%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
-              </button>
-              <button type="button" class="engine-card" data-mode="anytls">
-                <div class="label" data-i18n="engAnyTLS">AnyTLS</div>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:100%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
-              </button>
-              <button type="button" class="engine-card" data-mode="sni-spoof">
-                <div class="label" data-i18n="engSniSpoof">SNI Spoof</div>
-                <div class="engine-bar"><span class="bname" data-i18n="engSpeed">سرعت</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStealth">پنهان‌کاری</span><div class="bwrap"><div class="bfill" style="width:60%"></div></div></div>
-                <div class="engine-bar"><span class="bname" data-i18n="engStability">پایداری</span><div class="bwrap"><div class="bfill" style="width:80%"></div></div></div>
-              </button>
-            </div>
-            <p id="engineHint" style="font-size:12px;color:var(--muted);margin-top:8px"></p>
-          </div>
-
-          <!-- STEP 2: Settings — required fields only; secondary fields tucked under "تنظیمات پیشرفته" -->
-          <div class="setup-step" data-step="2">
-            <div class="step-head"><span class="step-num">۲</span><span data-i18n="setupStep2">تنظیمات</span></div>
-            <div style="font-size:12px;color:var(--muted);margin-bottom:8px" data-i18n="setupSideHint">نقش به‌صورت خودکار شناسایی می‌شود؛ قابل تغییر است:</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-              <button type="button" class="setup-side" data-role="foreign">خارج · Side 1</button>
-              <button type="button" class="setup-side" data-role="iran">ایران · Side 2</button>
-            </div>
-            <div id="sideBadge" style="font-size:12.5px;font-weight:600;color:var(--violet);margin-bottom:10px"></div>
-
-            <div class="proto-field"><label data-i18n="setupFieldPort">پورت گوش</label><input id="pfPort" placeholder="8443" dir="ltr"></div>
-
-            <div id="sniRow" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0">
-              <div class="proto-field" style="flex:1;min-width:240px;margin-bottom:0">
-                <label data-i18n="setupFieldSni">SNI</label><input id="pfSni" placeholder="www.bing.com" dir="ltr">
-              </div>
-              <button type="button" class="btn" style="width:auto;height:40px;margin-top:0" onclick="scanSNI()" data-i18n="btnFindSni">پیدا کردن سایت سالم</button>
-            </div>
-
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0">
-              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">
-                <input type="checkbox" id="pfAutoSni" dir="ltr" style="width:auto">
-                <span id="afLabel"></span>
-              </label>
-              <span id="step2Rtt" class="badge warn ltr-num">RTT: — ms</span>
-              <span id="step2Updated" style="font-size:11.5px;color:var(--muted)">
-                <span data-i18n="stpUpdated">آخرین به‌روزرسانی</span>: <span dir="ltr" id="stpUpdatedAt">—</span>
-              </span>
-            </div>
-
-            <div class="advance-toggle" onclick="toggleAdvance()"><span data-i18n="advLabel">تنظیمات پیشرفته</span><span id="advArrow">▼</span></div>
-            <div id="advanceFields" class="advance-hidden"></div>
-          </div>
-
-          <!-- STEP 3: Connect — SB2: code box + one-tap copy -->
-          <div class="setup-step" data-step="3">
-            <div class="step-head"><span class="step-num">۳</span><span data-i18n="setupStep3">اتصال</span></div>
-            <div id="step3Box" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-              <div id="connectCodeBox" style="background:rgba(45,212,191,.07);border:1px solid rgba(45,212,191,.2);border-radius:9px;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;direction:ltr;text-align:left;color:var(--accent);word-break:break-all;overflow-x:auto;min-height:44px;flex:1;min-width:220px">—</div>
-              <button type="button" class="btn btn-ghost" style="width:auto;height:40px;margin-top:0" onclick="copyConnectCode(this)" data-i18n="tunCopy">کپی کد</button>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <button type="button" class="btn" style="width:auto;margin-top:0;height:40px" onclick="submitSetup()" data-i18n="setupCreate">ایجاد تانل</button>
-              <span id="setupMsg" style="font-size:12px"></span>
-            </div>
+          <div class="side-card">
+            <label class="side-label" data-i18n="s5Exit">سرور خروجی (Exit)</label>
+            <select id="s5ExitSrv" dir="ltr"><option value=""></option></select>
+            <input id="s5ExitIp" type="text" placeholder="۱.۲.۳.۴" dir="ltr" data-i18n-ph="s5IpManual">
+            <div class="role-chip" id="s5ExitChip"></div>
           </div>
         </div>
+        <p class="pair-note" data-i18n="s5PairNote">هر جفت معتبر است — ایران⇄خارج، خارج⇄ایران، خارج⇄خارج.</p>
+        <div class="btn-row5" style="margin-top:4px">
+          <button type="button" class="btn" id="s5Next1" data-i18n="s5ProbeBtn">اجرای مسیرسنج و ادامه</button>
+          <span id="s5Msg1" style="font-size:12px;color:var(--muted);margin-left:10px"></span>
+        </div>
+      </div>
+
+      <!-- STEP 2: مسیرسنج — real pair probe + engine selection -->
+      <div class="step-pane" data-step="2">
+        <div class="step-head"><span class="step-num">۲</span><span data-i18n="s5Step2">مسیرسنج و انتخاب پروتکل</span></div>
+        <div class="probe-ctrl">
+          <button type="button" class="btn" id="s5ProbeBtn2" data-i18n="s5ProbeBtn">اجرای مسیرسنج</button>
+          <span id="s5ProbeMsg" style="font-size:12px;color:var(--muted)"></span>
+        </div>
+        <div id="s5ProbeResult" class="engine-grid5"></div>
+        <p id="s5ProbeNote" style="font-size:12px;color:var(--muted);margin-top:8px"></p>
+        <div class="manual-pick" id="s5ManualPick" style="display:none">
+          <p style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="s5PickEngineManually">انتخاب دستی موتور</p>
+          <div class="engine-chip-grid" id="s5EngineChips"></div>
+        </div>
+        <div class="btn-row5" style="margin-top:10px">
+          <button type="button" class="btn-ghost" id="s5Back2" data-i18n="s5Back">بازگشت</button>
+          <button type="button" class="btn" id="s5Next2" disabled data-i18n="s5Next">بعدی</button>
+          <a href="#" id="s5ManualLink" style="margin-left:auto;align-self:center;color:var(--accent2);text-decoration:underline;font-size:12.5px" data-i18n="s5ManualPick">انتخاب دستی / رد کردن</a>
+          <span id="s5Msg2" style="font-size:12px;color:var(--muted);margin-left:10px"></span>
+        </div>
+      </div>
+
+      <!-- STEP 3: protocol-specific fields only -->
+      <div class="step-pane" data-step="3">
+        <div class="step-head"><span class="step-num">۳</span><span data-i18n="s5Step3">تنظیمات پروتکل</span></div>
+        <div id="s5ProtoFields"></div>
+        <div class="advance-toggle" id="s5AdvBtn3" onclick="s5ToggleAdv3()"><span data-i18n="advLabel">تنظیمات پیشرفته</span><span id="s5AdvArrow3">▼</span></div>
+        <div id="s5AdvFields3" class="advance-hidden" style="margin-top:8px"></div>
+        <div class="btn-row5" style="margin-top:14px">
+          <button type="button" class="btn-ghost" id="s5Back3" data-i18n="s5Back">بازگشت</button>
+          <button type="button" class="btn" id="s5Next3" data-i18n="s5Next">بعدی</button>
+        </div>
+      </div>
+
+      <!-- STEP 4: name + ports + real port availability check -->
+      <div class="step-pane" data-step="4">
+        <div class="step-head"><span class="step-num">۴</span><span data-i18n="s5Step4">نام و پورت‌ها</span></div>
+        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunName">نام تانل</label><input id="s5TunName" dir="ltr"></div>
+        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label><input id="s5TunPort" value="8443" dir="ltr"></div>
+        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت‌های فورواردشده (مثلاً 7788 80 443)</label><input id="s5FwdPorts" placeholder="7788 80 443" dir="ltr"></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+          <button type="button" class="btn" id="s5CheckPorts" data-i18n="s5BtnCheckPorts">بررسی پورت‌ها</button>
+          <span id="s5PortMsg" style="font-size:12px;color:var(--muted)"></span>
+        </div>
+        <div id="s5PortResult" class="port-grid"></div>
+        <div class="btn-row5" style="margin-top:10px">
+          <button type="button" class="btn-ghost" id="s5Back4" data-i18n="s5Back">بازگشت</button>
+          <button type="button" class="btn" id="s5Next4" disabled data-i18n="s5Next">بعدی</button>
+        </div>
+      </div>
+
+      <!-- STEP 5: review + create (SB2 code box + copy after creation) -->
+      <div class="step-pane" data-step="5">
+        <div class="step-head"><span class="step-num">۵</span><span data-i18n="s5Step5">مرور و تایید</span></div>
+        <div class="card" id="s5Summary" style="margin-bottom:12px"></div>
+        <div id="s5CodeRow" style="display:none;margin-bottom:12px">
+          <div class="proto-field"><label data-i18n="s5CodeNote">کد اتصال SB2 (فقط از سمت ایران)</label><input id="s5ConnectCode" placeholder="SB2:..." dir="ltr"></div>
+        </div>
+        <div class="btn-row5" style="margin-top:10px">
+          <button type="button" class="btn-ghost" id="s5Back5" data-i18n="s5Back">بازگشت</button>
+          <button type="button" class="btn" id="s5CreateBtn" data-i18n="s5BtnCreate">تایید و ساخت تانل</button>
+        </div>
+        <div id="s5CreateMsg" style="font-size:12px;margin-top:8px"></div>
+        <div id="s5CreatedBox" style="display:none;margin-top:12px;padding:14px;border-radius:11px;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.25)">
+          <div style="font-size:13px;font-weight:600;color:var(--ok);margin-bottom:8px" data-i18n="s5Created">تانل ساخته شد ✓</div>
+          <div class="proto-field" style="margin-bottom:8px"><label data-i18n="tunCode">کد اتصال</label><div id="s5ConnectCodeBox" style="background:rgba(45,212,191,.07);border:1px solid rgba(45,212,191,.2);border-radius:9px;padding:9px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;direction:ltr;text-align:left;color:var(--accent);word-break:break-all;min-height:36px;display:flex;align-items:center">—</div></div>
+          <button type="button" class="btn btn-ghost" style="width:auto" onclick="s5CopyCreatedCode(this)" data-i18n="tunCopy">کپی</button>
+        </div>
+      </div>
+    </div>
+
       </div>
     </section>
 
@@ -846,7 +909,7 @@ var I18N = {
     tunRollbackBar:"تا رول‌بک خودکار", tunConfirmBtn:"تأیید و حفظ", tunRollbackBtn:"رول‌بک فوری",
     tunConfirmDone:"تانل حفظ شد ✓", tunRolledBack:"بازگشت به حالت قبل", tunErr:"خطا در سوییچ تانل",
     tunBenchUse:"استفاده از این تانل",
-    setupTitle:"راه‌اندازی تانل — ۳ مرحله", setupClose:"بستن",
+    setupTitle:"راه‌اندازی تانل — ۳ مرحله", setupClose:"بستن", setup5Close:"بستن",
     setupStep1:"نوع تانل", setupStep2:"سمت سرور (نقش)", setupStep3:"فیلدهای پروتکل",
     setupGroupDirect:"مستقیم (Direct) — خارجی Side 1 / ایران Side 2", setupGroupReverse:"معکوس (Reverse) — ایران Side 1 / خارجی Side 2",
     setupGroupSpoof:"اسپوف / اضطراری (Spoof) — خارجی Side 1 / ایران Side 2",
@@ -904,6 +967,20 @@ var I18N = {
     btnFindSni:"پیدا کردن سایت سالم", afOn:"تعویض خودکار: روشن", afOff:"تعویض خودکار: خاموش",
     stpUpdated:"آخرین به‌روزرسانی", advLabel:"تنظیمات پیشرفته",
     setupStep1:"موتور تانل", setupStep2:"تنظیمات", setupStep3:"اتصال",
+    s5Title:"افزودن تانل جدید", s5Sub:"فرم مرحله‌به‌مرحله — مسیرسنج → انتخاب پروتکل → تنظیمات → پورت‌ها → تایید و ساخت",
+    s5Step1:"انتخاب دو سرور", s5Step1Note:"سرور ورودی و سرور خروجی را از نودهای ثبت‌شده انتخاب کنید، یا IP وارد کنید.",
+    s5Entry:"سرور ورودی (Entry)", s5Exit:"سرور خروجی (Exit)", s5PickSrv:"انتخاب نود ثبت‌شده…", s5IpManual:"۱.۲.۳.۴",
+    s5PairNote:"هر جفت معتبر است — ایران⇄خارج، خارج⇄ایران، خارج⇄خارج.",
+    s5ProbeBtn:"اجرای مسیرسنج", s5Step2:"مسیرسنج و انتخاب پروتکل",
+    s5PickEngineManually:"انتخاب دستی موتور", s5ManualPick:"انتخاب دستی / رد کردن",
+    s5Back:"بازگشت", s5Next:"بعدی",
+    s5Step3:"تنظیمات پروتکل", s5FieldSni:"SNI", s5FieldPort:"پورت گوش",
+    s5Step4:"نام و پورت‌ها", s5FieldTunName:"نام تانل", s5FieldTunPort:"پورت تانل", s5FieldFwdPorts:"پورت‌های فورواردشده",
+    s5BtnCheckPorts:"بررسی پورت‌ها", s5Step5:"مرور و تایید", s5BtnCreate:"تایید و ساخت تانل",
+    s5Created:"تانل ساخته شد ✓", s5CodeNote:"کد اتصال SB2 (فقط از سمت ایران)",
+    s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
+    s5PortFree:"آزاد", s5PortBusy:"اشغال", s5PingMs:"ping",
+    s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
   },
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
@@ -916,7 +993,7 @@ var I18N = {
     tunRollbackBar:"auto-rollback in", tunConfirmBtn:"Confirm & Keep", tunRollbackBtn:"Rollback Now",
     tunConfirmDone:"Tunnel saved ✓", tunRolledBack:"Restored previous state", tunErr:"Tunnel switch error",
     tunBenchUse:"Use this tunnel",
-    setupTitle:"Tunnel Setup — 3 Steps", setupClose:"Close",
+    setupTitle:"Tunnel Setup — 3 Steps", setupClose:"Close", setup5Close:"Close",
     setupStep1:"Tunnel Type", setupStep2:"Server Side (Role)", setupStep3:"Protocol Fields",
     setupGroupDirect:"Direct — Foreign Side 1 / Iran Side 2", setupGroupReverse:"Reverse — Iran Side 1 / Foreign Side 2",
     setupGroupSpoof:"Spoof / Emergency — Foreign Side 1 / Iran Side 2",
@@ -972,6 +1049,20 @@ var I18N = {
     btnFindSni:"Find healthy SNI", afOn:"Auto-failover: on", afOff:"Auto-failover: off",
     stpUpdated:"Last updated", advLabel:"Advanced settings",
     setupStep1:"Tunnel engine", setupStep2:"Settings", setupStep3:"Connect",
+    s5Title:"Add New Tunnel", s5Sub:"Step-by-step form — pair probe → engine pick → settings → ports → confirm & create",
+    s5Step1:"Pick Entry & Exit servers", s5Step1Note:"Pick Entry and Exit servers from registered nodes, or enter IPs manually.",
+    s5Entry:"Entry server", s5Exit:"Exit server", s5PickSrv:"Pick a registered node…", s5IpManual:"1.2.3.4",
+    s5PairNote:"Any pair is valid — Iran⇄Foreign, Foreign⇄Iran, Foreign⇄Foreign.",
+    s5ProbeBtn:"Run pair probe", s5Step2:"Pair probe & engine selection",
+    s5PickEngineManually:"Pick engine manually", s5ManualPick:"Pick manually / skip",
+    s5Back:"Back", s5Next:"Next",
+    s5Step3:"Protocol settings", s5FieldSni:"SNI", s5FieldPort:"Listen port",
+    s5Step4:"Name & ports", s5FieldTunName:"Tunnel name", s5FieldTunPort:"Tunnel port", s5FieldFwdPorts:"Forwarded ports",
+    s5BtnCheckPorts:"Check ports", s5Step5:"Review & confirm", s5BtnCreate:"Confirm & create tunnel",
+    s5Created:"Tunnel created ✓", s5CodeNote:"SB2 connect code (Iran side only)",
+    s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
+    s5PortFree:"Free", s5PortBusy:"Busy", s5PingMs:"ping",
+    s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
   }
 };
 var lang = localStorage.getItem("jp_lang") || "fa";
@@ -993,7 +1084,6 @@ function applyLang(){
     b.textContent = lang === "fa" ? "EN" : "فا";
   });
   if(lastData) render(lastData);
-  if(typeof renderSetupForm === "function") renderSetupForm();
 }
 function toggleLang(){
   lang = lang === "fa" ? "en" : "fa";
@@ -1505,8 +1595,7 @@ function side2Role(m){ return modeIsReverse(m) ? "foreign" : "iran"; }
 function openSwitch(mode) {
   _setupMode = normMode(mode);
   if(!DIRECT_MODES[_setupMode] && !REVERSE_MODES[_setupMode]) _setupMode = "reality";
-  renderSetupForm();
-  document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
+  openSetup5();
 }
 
 function switchToMode(m){
@@ -1519,191 +1608,409 @@ function switchToMode(m){
   setTimeout(function(){ openSwitch(m); }, 50);
 }
 
-function renderSetupForm(){
-  var d = I18N[lang];
-  // highlight the chosen engine card
-  document.querySelectorAll(".engine-card").forEach(function(b){
-    b.classList.toggle("active", b.getAttribute("data-mode") === _setupMode);
-  });
-  // engine one-liner hint
-  var hints = {reality: d.engHintReality, hysteria2: d.engHintHy2, anytls: d.engHintAnyTLS, "sni-spoof": d.engHintSniSpoof};
-  var hintEl = document.getElementById("engineHint");
-  if(hintEl) hintEl.textContent = hints[_setupMode] || "";
-  // SNI row only matters for Reality
-  var sniRow = document.getElementById("sniRow");
-  if(sniRow) sniRow.style.display = _setupMode === "reality" ? "flex" : "none";
-  // pre-select role once from auto-detected server role (user can change it afterwards)
-  if(!_setupRole){
-    if(lastData && lastData.role && (lastData.role.role === "iran" || lastData.role.role === "foreign")) _setupRole = lastData.role.role;
-    else _setupRole = "foreign";
+
+
+
+
+
+
+
+
+
+
+/* ---- 5-step tunnel creation (فرم مرحله‌به‌مرحله) ---- */
+var s5 = {
+  step: 1,
+  entryIp: "", exitIp: "", entrySrv: "", exitSrv: "",
+  engine: "", sni: "", port: "8443", fwdPorts: "", tunName: "",
+  obfs: "", password: "", bw: "", tls: "", padding: "", fakeSni: "", spoofPort: "",
+  connectCode: ""
+};
+var s5Servers = [];
+
+function openSetup5(){
+  document.getElementById("tunSetupForm").style.display = "block";
+  document.getElementById("tunSetupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
+  s5Reset();
+  loadServersSelects();
+}
+
+function s5Reset(){
+  s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = "";
+  s5.engine = ""; s5.sni = ""; s5.port = "8443"; s5.fwdPorts = ""; s5.tunName = "";
+  s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = "";
+  s5.connectCode = "";
+  document.getElementById("s5EntryIp").value = "";
+  document.getElementById("s5ExitIp").value = "";
+  document.getElementById("s5EntrySrv").selectedIndex = 0;
+  document.getElementById("s5ExitSrv").selectedIndex = 0;
+  document.getElementById("s5TunPort").value = "8443";
+  document.getElementById("s5FwdPorts").value = "";
+  document.getElementById("s5TunName").value = "";
+  document.getElementById("s5Msg1").textContent = "";
+  document.getElementById("s5Msg2").textContent = "";
+  document.getElementById("s5ProbeMsg").textContent = "";
+  document.getElementById("s5PortMsg").textContent = "";
+  document.getElementById("s5ProbeResult").innerHTML = "";
+  document.getElementById("s5PortResult").innerHTML = "";
+  document.getElementById("s5ProtoFields").innerHTML = "";
+  document.getElementById("s5ManualPick").style.display = "none";
+  document.getElementById("s5Next2").disabled = true;
+  document.getElementById("s5Next4").disabled = true;
+  document.getElementById("s5CreatedBox").style.display = "none";
+  s5Go(1);
+}
+
+function s5Go(step){
+  s5.step = step;
+  document.querySelectorAll(".step-pane").forEach(function(p){ p.classList.remove("active"); });
+  document.querySelectorAll(".step-b").forEach(function(b){ b.classList.remove("done","active"); });
+  var pane = document.querySelector('.step-pane[data-step="'+step+'"]');
+  if(pane) pane.classList.add("active");
+  for(var i = 1; i <= 5; i++){
+    var b = document.querySelector('.step-b[data-step="'+i+'"]');
+    if(!b) continue;
+    if(i < step) b.classList.add("done");
+    if(i === step) b.classList.add("active");
   }
-  // defaults from prefill (edit) with sensible fallbacks
-  var pfPort = document.getElementById("pfPort");
-  if(pfPort) pfPort.value = pv("port") || "8443";
-  var pfSni = document.getElementById("pfSni");
-  if(pfSni) pfSni.value = pv("sni") || "";
-  // step-2 role chips
-  var s1 = side1Role(_setupMode), s2 = side2Role(_setupMode);
-  document.querySelectorAll(".setup-side").forEach(function(b){
-    var r = b.getAttribute("data-role");
-    var roleName = (r === "iran") ? d.roleIran : d.roleForeign;
-    b.textContent = roleName + " · " + (r === s1 ? d.side1Tag : d.side2Tag);
-    b.classList.toggle("active", r === _setupRole);
-  });
-  var badge = document.getElementById("sideBadge");
-  if(badge){
-    badge.textContent = (_setupRole === s1) ? d.setupSide1Note : d.setupSide2Note;
+  var t = document.getElementById("s5Title");
+  var names = {"1": I18N[lang].s5Step1, "2": I18N[lang].s5Step2, "3": I18N[lang].s5Step3, "4": I18N[lang].s5Step4, "5": I18N[lang].s5Step5};
+  if(t) t.textContent = names[String(step)] || "";
+}
+
+function s5Msg(id, txt, bad){
+  var el = document.getElementById(id);
+  if(el){ el.textContent = txt; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
+}
+
+function loadServersSelects(){
+  fetch("/api/servers", {credentials:"same-origin"}).then(function(r){ return r.json(); }).then(function(j){
+    s5Servers = (j && j.ok && Array.isArray(j.servers)) ? j.servers : [];
+    var e1 = document.getElementById("s5EntrySrv");
+    var e2 = document.getElementById("s5ExitSrv");
+    var opt1 = '<option value="">' + esc(I18N[lang].s5PickSrv) + '</option>';
+    var opt2 = '<option value="">' + esc(I18N[lang].s5PickSrv) + '</option>';
+    s5Servers.forEach(function(s){
+      var ip = s.ip || s.addr || "";
+      var name = s.name || ip;
+      var o = '<option value="' + esc(ip) + '">' + esc(name) + " (" + esc(ip) + ")</option>";
+      opt1 += o; opt2 += o;
+    });
+    if(e1) e1.innerHTML = opt1;
+    if(e2) e2.innerHTML = opt2;
+  }).catch(function(){});
+}
+
+function valS5(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
+
+document.getElementById("s5EntrySrv").addEventListener("change", function(){
+  document.getElementById("s5EntryIp").value = this.value || "";
+});
+document.getElementById("s5ExitSrv").addEventListener("change", function(){
+  document.getElementById("s5ExitIp").value = this.value || "";
+});
+document.getElementById("s5CloseBtn").addEventListener("click", function(){
+  document.getElementById("tunSetupForm").style.display = "none";
+});
+
+function runProbe(){
+  var entry = valS5("s5EntryIp");
+  var exit = valS5("s5ExitIp");
+  if(!entry || !exit){ s5Msg("s5Msg1", "ورودی و خروجی را وارد کنید", true); return; }
+  if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(entry) || !/^\d{1,3}(\.\d{1,3}){3}$/.test(exit)){
+    s5Msg("s5Msg1", "IP نامعتبر است", true); return;
   }
-  // secondary fields live under "تنظیمات پیشرفته"
-  renderProtoFields();
-  // connect code box: prefilled on edit, empty otherwise
-  var codeBox = document.getElementById("connectCodeBox");
-  if(codeBox) codeBox.textContent = (lastTunnel && lastTunnel.connect_code) || "—";
-}
+  s5.entryIp = entry; s5.exitIp = exit;
+  s5Msg("s5ProbeMsg", "در حال پینگ و بررسی پورت‌های TCP…", false);
+  document.getElementById("s5ProbeResult").innerHTML = "";
+  document.getElementById("s5ManualPick").style.display = "none";
+  document.getElementById("s5Next2").disabled = true;
 
-document.querySelectorAll(".setup-side").forEach(function(b){
-  b.addEventListener("click", function(){
-    _setupRole = b.getAttribute("data-role");
-    renderSetupForm();
+  fetch("/api/probe/pair", {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+    body: JSON.stringify({entry_ip: entry, exit_ip: exit})
+  }).then(function(r){ return r.json(); }).then(function(j){
+    if(!j || !j.ok){
+      s5Msg("s5ProbeMsg", (j && j.error) || "خطا در مسیرسنج", true);
+      return;
+    }
+    renderProbeResult(j.engines, j.best_match);
+    var d = I18N[lang];
+    var best = j.best_match || "";
+    if(best){
+      s5.engine = best;
+      document.getElementById("s5Next2").disabled = false;
+      s5Msg("s5ProbeMsg", d.s5BestMatch + " " + esc(best) + " — " + d.s5ProbeHonestNote, false);
+    } else {
+      s5Msg("s5ProbeMsg", d.s5ProbeHonestNote, false);
+      document.getElementById("s5ManualPick").style.display = "block";
+    }
+  }).catch(function(e){
+    s5Msg("s5ProbeMsg", "error: " + e, true);
   });
-});
-document.querySelectorAll(".engine-card").forEach(function(b){
-  b.addEventListener("click", function(){
-    _setupMode = normMode(b.getAttribute("data-mode"));
-    renderSetupForm();
-  });
-});
-
-function pfInput(id, label, ph, val){
-  return '<div class="proto-field"><label>' + esc(label) + '</label><input id="' + id + '" placeholder="' + esc(ph || "") + '" value="' + esc(val || "") + '" dir="ltr"></div>';
-}
-function pfArea(id, label, ph){
-  return '<div class="proto-field"><label>' + esc(label) + '</label><textarea id="' + id + '" placeholder="' + esc(ph || "") + '" dir="ltr"></textarea></div>';
-}
-function pfSelect(id, label, opts, selected){
-  return '<div class="proto-field"><label>' + esc(label) + '</label><select id="' + id + '" dir="ltr">' +
-    opts.map(function(o){ var s = (o[0] === selected) ? " selected" : ""; return '<option value="' + esc(o[0]) + '"' + s + '">' + esc(o[1]) + '</option>'; }).join("") + '</select></div>';
-}
-function pfNote(txt){
-  return '<div class="setup-paste-note">' + esc(txt) + '</div>';
 }
 
-function renderProtoFields(){
+function renderProbeResult(engines, bestMatch){
   var d = I18N[lang];
-  var box = document.getElementById("advanceFields");
-  if(!box) return;
-  var m = _setupMode;
-  var isSide1 = (_setupRole === side1Role(m));
-  var s1Note = d.setupSide1Note, s2Note = d.setupSide2Note;
+  var box = document.getElementById("s5ProbeResult");
+  box.innerHTML = "";
+  (engines || []).forEach(function(e){
+    var isBest = (e.Engine === bestMatch);
+    var card = document.createElement("div");
+    card.setAttribute("data-engine", e.Engine);
+    card.className = "engine-card5" + (isBest ? " best" : "") + (s5.engine === e.Engine ? " selected" : "");
+    card.onclick = function(){ selectS5Engine(e.Engine); };
+    var rtt = e.Reachable ? (e.RttMs ? e.RttMs.toFixed(1) : "—") : "—";
+    var loss = e.Reachable ? e.LossPct.toFixed(1) : "—";
+    var jit = e.Reachable ? e.JitterMs.toFixed(1) : "—";
+    var protoTag = e.Proto === "udp" ? "UDP" : "TCP:" + e.Port;
+    var score = '<span style="font-weight:800;color:var(--accent2)">sk:' + e.Score + '/100</span>';
+    card.innerHTML =
+      '<div class="engine-info">'+
+      '<div class="engine-name">' + esc(e.Engine) + ' <span style="font-weight:400;font-size:11.5px;opacity:.7">(' + protoTag + ')</span></div>'+
+      '<div class="engine-meta">' + esc(e.Note) + '</div>'+
+      '<div style="margin-top:6px;display:flex;gap:10px;font-size:12px;color:var(--muted)">'+
+      '<span>RTT <b>' + esc(rtt) + '</b> ms</span>'+
+      '<span>Loss <b>' + esc(loss) + '</b>%</span>'+
+      '<span>Jitter <b>' + esc(jit) + '</b> ms</span>'+
+      '</div>'+
+      '</div>'+
+      '<div class="engine-act">'+
+      (e.Reachable ? '<span class="badge" style="background:rgba(52,211,153,.15);color:var(--ok)">'+ esc(d.s5PortFree) +'</span>' : '<span class="badge warn">'+ esc(d.s5PortBusy) +'</span>')+
+      ' '+ score +
+      (isBest ? '<span style="font-size:11px;color:var(--ok);font-weight:700">✓ ' + d.s5BestMatch + '</span>' : "")+
+      '</div>';
+    box.appendChild(card);
+  });
+  var note = document.getElementById("s5ProbeNote");
+  if(note) note.textContent = d.s5ProbeHonestNote;
+}
+
+function selectS5Engine(eng){
+  s5.engine = eng;
+  document.querySelectorAll(".engine-card5").forEach(function(c){
+    c.classList.toggle("selected", c.getAttribute("data-engine") === eng);
+  });
+  document.getElementById("s5Next2").disabled = false;
+  document.getElementById("s5ManualPick").style.display = "none";
+  s5Msg("s5Msg2", "", false);
+}
+
+document.getElementById("s5Next1").addEventListener("click", function(){ runProbe(); });
+document.getElementById("s5ProbeBtn2").addEventListener("click", function(){ runProbe(); });
+document.getElementById("s5ManualLink").addEventListener("click", function(e){
+  e.preventDefault();
+  document.getElementById("s5ManualPick").style.display = "block";
+});
+
+document.getElementById("s5Back2").addEventListener("click", function(){ s5Go(1); });
+document.getElementById("s5Back3").addEventListener("click", function(){ s5Go(2); });
+document.getElementById("s5Back4").addEventListener("click", function(){ s5Go(3); });
+document.getElementById("s5Back5").addEventListener("click", function(){ s5Go(4); });
+
+function renderProtoFields5(){
+  var d = I18N[lang];
+  var box = document.getElementById("s5ProtoFields");
+  box.innerHTML = "";
+  var m = s5.engine;
   var html = "";
-  var myIP = (lastData && lastData.role && lastData.role.ipv4) ? lastData.role.ipv4 : "";
-
-  if(m === "reality" || m === "hysteria2" || m === "anytls"){
-    if(isSide1){
-      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net", pv("sni_list"));
-      html += pfNote(s1Note);
-    }else{
-      html += pfArea("pfCode", d.setupFieldCode, "SB2:...");
-      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
-      html += pfNote(s2Note);
-    }
+  if(m === "reality"){
+    html += pfInputS5("s5Sni", d.s5FieldSni, s5.sni || "www.bing.com");
+    html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">'+
+      '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
+      '<input type="checkbox" id="s5AutoSni" style="width:auto" dir="ltr"> <span id="s5AutoLabel"></span>'+
+      '</label>'+
+      '<span id="s5Rtt" class="badge warn ltr-num" style="font-size:12px">RTT: — ms</span>'+
+      '<span style="font-size:11.5px;color:var(--muted);margin-left:8px">'+ esc(d.stpUpdated) +': <span dir="ltr" id="s5UpdatedAt">—</span></span>'+
+      '</div>';
+  } else if(m === "hysteria2"){
+    html += pfInputS5("s5Obfs", "obfs", s5.obfs || "");
+    html += pfInputS5("s5Password", d.tunCode || "رمز", s5.password || "");
+    html += pfInputS5("s5Bw", "Bandwidth hint (e.g. 50Mbps)", s5.bw || "");
+  } else if(m === "anytls"){
+    html += pfInputS5("s5AnySni", d.s5FieldSni, s5.sni || "");
+    html += pfInputS5("s5Tls", "TLS target", s5.tls || "");
+    html += '<div class="proto-field"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
+      '<input type="checkbox" id="s5Padding" style="width:auto" dir="ltr">padding</label></div>';
   } else if(m === "sni-spoof"){
-    if(isSide1){
-      html += pfInput("pfSniList", d.setupFieldSniList, "www.bing.com,www.cloudflare.com,cdn.jsdelivr.net", pv("sni_list"));
-      html += pfNote(s1Note + " " + d.side1SpoofNote);
-    }else{
-      html += pfArea("pfCode", d.setupFieldCode, "SB2:...");
-      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443");
-      html += pfInput("pfFakeSni", d.setupFieldFakeSNI, "www.bing.com", "www.bing.com");
-      html += pfSelect("pfFragment", d.setupFieldFragment, [["true", d.fragTrue], ["false", d.fragFalse]]);
-      html += pfInput("pfSgoPort", d.setupFieldSGOPort, "40443", "40443");
-      html += pfNote(s2Note);
-    }
-  } else if(m === "backpack"){
-    if(isSide1){
-      html += pfInput("pfPeer", d.setupFieldPublicIP, "", pv("peer") || myIP);
-      html += pfInput("pfPort", d.setupFieldPort, "8443", pv("port"));
-      html += pfSelect("pfTransport", d.setupFieldTransport, [["tcpmux", d.optTcpmux], ["stealth", d.optStealth], ["wssmux", d.optWss]], pv("transport"));
-      html += pfInput("pfToken", d.setupFieldToken, d.tokenAuto, pv("token"));
-      html += pfInput("pfPorts", d.setupFieldPorts, "7788 80 443", pv("ports"));
-      html += '<div class="proto-field"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="pfBpUdp" style="width:auto" dir="ltr"> ' + esc(d.setupFieldBpUdp) + '</label></div>';
-      html += pfNote(s1Note + " " + d.side1BackpackNote);
-    }else{
-      html += pfArea("pfCode", d.setupFieldCode, "SB3R:...");
-      html += pfNote(s2Note);
-    }
+    html += pfInputS5("s5FakeSni", "SNI جعلی / Fake SNI", s5.fakeSni || "hcaptcha.com");
+    html += pfInputS5("s5SpoofPort", "Spoof port", s5.spoofPort || "443");
   }
   box.innerHTML = html;
+  document.getElementById("s5AutoLabel").textContent = d.afOn;
+  document.getElementById("s5UpdatedAt").textContent = "";
 }
 
-document.getElementById("setupCloseBtn").addEventListener("click", function(){
-  document.getElementById("setupForm").style.display = "none";
+function pfInputS5(id, label, val){
+  return '<div class="proto-field"><label>' + esc(label) + '</label><input id="' + id + '" value="' + esc(val || "") + '" dir="ltr"></div>';
+}
+
+document.getElementById("s5Next2").addEventListener("click", function(){
+  if(!s5.engine){ s5Msg("s5Msg2", "یک موتور انتخاب کنید", true); return; }
+  renderProtoFields5();
+  s5Go(3);
 });
 
-function openSetup(){
-  document.getElementById("setupForm").style.display = "block";
-  document.getElementById("setupForm").scrollIntoView({behavior:"smooth",block:"nearest"});
+document.getElementById("s5Next3").addEventListener("click", function(){
+  // collect protocol fields
+  s5.sni = valS5("s5Sni");
+  s5.obfs = valS5("s5Obfs");
+  s5.password = valS5("s5Password");
+  s5.bw = valS5("s5Bw");
+  s5.tls = valS5("s5AnySni");
+  s5.padding = !!(document.getElementById("s5Padding") && document.getElementById("s5Padding").checked);
+  s5.fakeSni = valS5("s5FakeSni");
+  s5.spoofPort = valS5("s5SpoofPort");
+  s5Go(4);
+});
+
+function checkPorts(){
+  var ports = [valS5("s5TunPort")];
+  var fwd = valS5("s5FwdPorts");
+  if(fwd){
+    fwd.split(/\s+/).forEach(function(p){ p = p.replace(/\/.*$/,""); if(p && !ports.includes(p)) ports.push(p); });
+  }
+  if(ports.length === 0 || !ports.every(function(p){ return /^\d+$/.test(p); })){
+    s5Msg("s5PortMsg", "پورت‌ها نامعتبرند", true); return;
+  }
+  s5Msg("s5PortMsg", "در حال بررسی…", false);
+  document.getElementById("s5PortResult").innerHTML = "";
+  document.getElementById("s5Next4").disabled = true;
+  fetch("/api/probe/ports", {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+    body: JSON.stringify({ports: ports})
+  }).then(function(r){ return r.json(); }).then(function(j){
+    if(!j || !j.ok){ s5Msg("s5PortMsg", (j && j.error) || "خطا", true); return; }
+    renderPortResult(j.results || []);
+    var allFree = (j.results || []).every(function(x){ return x.free; });
+    document.getElementById("s5Next4").disabled = !allFree;
+    s5Msg("s5PortMsg", allFree ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید", !allFree);
+  }).catch(function(e){ s5Msg("s5PortMsg", "error: " + e, true); });
 }
 
-async function submitSetup(){
+function renderPortResult(results){
+  var box = document.getElementById("s5PortResult");
+  box.innerHTML = "";
+  results.forEach(function(x){
+    var row = document.createElement("div");
+    row.className = "port-row";
+    row.innerHTML = '<span class="port-label">' + esc(x.port) + '/' + esc(x.proto) + '</span>'+
+      '<span class="badge" style="' + (x.free ? 'background:rgba(52,211,153,.15);color:var(--ok)' : 'background:rgba(240,80,80,.15);color:var(--bad)') + '">'+ (x.free ? esc(I18N[lang].s5PortFree) : esc(I18N[lang].s5PortBusy)) + '</span>'+
+      (x.detail ? '<span style="font-size:11px;color:var(--muted);font-family:monospace">' + esc(x.detail) + '</span>' : "");
+    box.appendChild(row);
+  });
+}
+
+document.getElementById("s5CheckPorts").addEventListener("click", function(){ checkPorts(); });
+
+function renderS5Summary(){
   var d = I18N[lang];
-  var msg = document.getElementById("setupMsg");
-  msg.style.color = "var(--muted)";
-  msg.textContent = "…";
+  var box = document.getElementById("s5Summary");
+  box.innerHTML = '<div class="port-row" style="flex-direction:column">'+
+    '<div style="font-weight:700;color:var(--fg);margin-bottom:6px">' + esc(d.s5Step5) + '</div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Entry:</span><span>' + esc(s5.entryIp) + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Exit:</span><span>' + esc(s5.exitIp) + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Engine:</span><span style="color:var(--accent2);font-weight:600">' + esc(s5.engine) + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Name:</span><span>' + esc(s5.tunName) + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Ports:</span><span>' + esc(s5.port) + (s5.fwdPorts ? " + " + esc(s5.fwdPorts) : "") + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">SNI:</span><span>' + esc(s5.sni || "—") + '</span></div>'+
+    '</div>';
+}
 
-  var val = function(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; };
-  var body = {mode: _setupMode, role: _setupRole};
-  body.port = val("pfPort");
-  body.sni = val("pfSni");
-  body.sni_list = val("pfSniList");
-  body.connect_code = val("pfCode");
-  body.ports = val("pfPorts");
-  body.peer = val("pfPeer");
-  body.token = val("pfToken");
-  body.transport = val("pfTransport");
-  var udpEl = document.getElementById("pfBpUdp");
-  body.bp_udp = !!(udpEl && udpEl.checked);
-  body.sgo_port = val("pfSgoPort");
-  body.fake_sni = val("pfFakeSni");
-  var fragEl = document.getElementById("pfFragment");
-  body.fragment = fragEl ? fragEl.value : "";
+document.getElementById("s5Next4").addEventListener("click", function(){
+  s5.port = valS5("s5TunPort");
+  s5.fwdPorts = valS5("s5FwdPorts");
+  s5.tunName = valS5("s5TunName");
+  if(!s5.tunName){ s5Msg("s5PortMsg", "نام تانل الزامی است", true); return; }
+  renderS5Summary();
+  document.getElementById("s5CodeRow").style.display = "none";
+  s5Go(5);
+});
 
+async function s5Create(){
+  var d = I18N[lang];
+  var msg = document.getElementById("s5CreateMsg");
+  msg.textContent = "…"; msg.style.color = "var(--muted)";
+  var body = {
+    mode: s5.engine, role: "foreign",
+    entry_ip: s5.entryIp, exit_ip: s5.exitIp,
+    sni: s5.sni, port: s5.port, ports: s5.fwdPorts,
+    tun_name: s5.tunName,
+    obfs: s5.obfs, password: s5.password, bw: s5.bw,
+    tls: s5.tls, padding: s5.padding,
+    fake_sni: s5.fakeSni, spoof_port: s5.spoofPort
+  };
   try{
     var r = await fetch("/api/tunnel/create", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      credentials:"same-origin",
+      method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
       body: JSON.stringify(body)
     });
     var j = await r.json();
     if(j.ok){
-      msg.textContent = d.setupDone;
-      msg.style.color = "var(--ok)";
-      var cb = document.getElementById("connectCodeBox");
-      if(cb && j.connect_code) cb.textContent = j.connect_code;
+      s5.connectCode = j.connect_code || "";
+      var box = document.getElementById("s5ConnectCodeBox");
+      if(box) box.textContent = s5.connectCode || "—";
+      document.getElementById("s5CodeRow").style.display = s5.connectCode ? "block" : "none";
+      document.getElementById("s5CreatedBox").style.display = "block";
+      msg.textContent = d.s5Created; msg.style.color = "var(--ok)";
       startRollbackCountdown(j.rollback_s || 45);
       refreshTunnel();
     } else if(j.cli){
-      msg.textContent = j.error || d.setupCliNotWired;
-      msg.style.color = "var(--warn)";
+      msg.textContent = j.error || d.setupCliNotWired; msg.style.color = "var(--warn)";
     } else {
-      msg.textContent = (j.error || r.status);
-      msg.style.color = "var(--bad)";
+      msg.textContent = (j.error || r.status); msg.style.color = "var(--bad)";
     }
   }catch(e){
-    msg.textContent = "error: " + e;
-    msg.style.color = "var(--bad)";
+    msg.textContent = "error: " + e; msg.style.color = "var(--bad)";
   }
 }
 
-function toggleAdvance(){
-  var box = document.getElementById("advanceFields");
-  var arrow = document.getElementById("advArrow");
+document.getElementById("s5CreateBtn").addEventListener("click", function(){ s5Create(); });
+
+function s5ToggleAdv3(){
+  var box = document.getElementById("s5AdvFields3");
+  var arrow = document.getElementById("s5AdvArrow3");
   if(!box) return;
   var hidden = box.classList.contains("advance-hidden");
   if(hidden){ box.classList.remove("advance-hidden"); if(arrow) arrow.textContent = "▲"; }
   else { box.classList.add("advance-hidden"); if(arrow) arrow.textContent = "▼"; }
 }
+
+function s5CopyCreatedCode(btn){
+  var box = document.getElementById("s5ConnectCodeBox");
+  var txt = box.textContent.trim();
+  if(!txt || txt === "—") return;
+  if(navigator.clipboard){
+    navigator.clipboard.writeText(txt).then(function(){
+      var old = btn.textContent;
+      btn.textContent = I18N[lang].tunCopied;
+      setTimeout(function(){ btn.textContent = old; }, 1800);
+    });
+  }
+}
+
+/* edit: prefill 5-step form from lastTunnel */
+function openSetup5Edit(){
+  var j = lastTunnel;
+  if(!j || !j.mode || j.mode === "—"){ alert(I18N[lang].tunNoActive); return; }
+  document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
+  document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
+  var tunnelTab = document.querySelector('.tab[data-tab="tunnels"]');
+  var panelT = document.getElementById("panel-tunnels");
+  if(tunnelTab) tunnelTab.classList.add("active");
+  if(panelT) panelT.classList.add("active");
+  s5.engine = normMode(j.mode);
+  s5.entryIp = j.peer || "";
+  s5.exitIp = "";
+  s5.port = j.port || "8443";
+  s5.sni = j.sni || "";
+  s5.tunName = j.name || "";
+  s5.fwdPorts = "";
+  openSetup5();
+  s5Go(3);
+  renderProtoFields5();
+}
+
 
 function copyTunCode(btn){
   var box = document.getElementById("tunCodeBox");
@@ -1877,9 +2184,7 @@ function editTunnel(){
     token: sm.BP_TOKEN || "",
     ports: sm.PORTS || ""
   };
-  renderSetupForm();
-  _prefill = {};
-  openSetup();
+  openSetup5Edit();
 }
 
 function renderTunnelCards(j){
@@ -2140,21 +2445,12 @@ function setRefresh(ms){
 }
 try{
   applyLang();
-  renderSetupForm();
   checkAuth();
   var savedRefresh = Number(localStorage.getItem("jp_refresh") || "0");
   setRefresh(savedRefresh);
   var refSel = document.getElementById("refSel");
   if(refSel) refSel.addEventListener("change", function(){ setRefresh(Number(this.value || "0")); });
-  var pfAutoSni = document.getElementById("pfAutoSni");
-  if(pfAutoSni) pfAutoSni.addEventListener("change", function(){ toggleAutoSni(); });
-  document.querySelectorAll(".engine-card").forEach(function(b){
-    b.addEventListener("click", function(){
-      _setupMode = normMode(b.getAttribute("data-mode"));
-      renderSetupForm();
-    });
-  });
-}catch(e){
+} catch(e){
   // Never leave a blank screen: if boot JS throws for any reason,
   // always fall back to the login view so something is visible.
   showLogin();
