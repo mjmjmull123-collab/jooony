@@ -442,6 +442,13 @@ type tunnelReq struct {
 	ConnectCode string `json:"connect_code"`
 	Ports       string `json:"ports"`
 
+	// Multi-node pairing
+	EntryIP  string `json:"entry_ip"`
+	ExitIP   string `json:"exit_ip"`
+	EntryID  string `json:"entry_id"`
+	ExitID   string `json:"exit_id"`
+	TunName  string `json:"tun_name"`
+
 	// BackPack
 	Token     string `json:"token"`
 	Transport string `json:"transport"`
@@ -453,6 +460,14 @@ type tunnelReq struct {
 	FakeSNI  string `json:"fake_sni"`
 	SGOList  string `json:"sgo_list"`
 	Fragment string `json:"fragment"`
+
+	// Hysteria2 / AnyTLS engine-specific hints (stored; applyDirect reads crypto from state.conf)
+	Obfs    string `json:"obfs"`
+	Password string `json:"password"`
+	BW      string `json:"bw"`
+	TLS     string `json:"tls"`
+	Padding bool   `json:"padding"`
+	SpoofPort string `json:"spoof_port"`
 
 	// sing-box ws / httpupgrade (Direct: Foreign=Side1, Iran=Side2)
 	WSPath string `json:"ws_path"`

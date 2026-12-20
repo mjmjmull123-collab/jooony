@@ -136,13 +136,21 @@ type RoleInfo struct {
 	City     string `json:"city"`
 }
 
-const panelConfF = "/opt/sb-tunnel/panel.conf"
+// panelConfPath resolves the panel.conf file, honoring SB_DIR for dry-run
+// isolation so tests never write to the live /opt/sb-tunnel tree.
+func panelConfPath() string {
+	dir := sbDir()
+	if dir == "/opt/sb-tunnel" {
+		return "/opt/sb-tunnel/panel.conf"
+	}
+	return dir + "/panel.conf"
+}
 
 // panelConfLines returns non-empty trimmed lines of panel.conf.
 // panel.conf format: a raw password line (no "=") plus KEY=value lines
 // such as ROLE_OVERRIDE= and PANEL_PORT=.
 func panelConfLines() ([]string, error) {
-	b, err := os.ReadFile(panelConfF)
+	b, err := os.ReadFile(panelConfPath())
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []string{}, nil
@@ -161,7 +169,7 @@ func panelConfLines() ([]string, error) {
 
 func writePanelConf(lines []string) error {
 	out := strings.Join(lines, "\n") + "\n"
-	return os.WriteFile(panelConfF, []byte(out), 0600)
+	return os.WriteFile(panelConfPath(), []byte(out), 0600)
 }
 
 // panelConfGet returns the value for KEY from panel.conf, "" if absent.
@@ -204,7 +212,7 @@ func panelConfSetPassword(lines []string, pw string) []string {
 }
 
 func readRoleOverride() string {
-	data, err := os.ReadFile(panelConfF)
+	data, err := os.ReadFile(panelConfPath())
 	if err != nil {
 		return ""
 	}
@@ -222,7 +230,7 @@ func readRoleOverride() string {
 }
 
 func writeRoleOverride(role string) error {
-	data, _ := os.ReadFile(panelConfF)
+	data, _ := os.ReadFile(panelConfPath())
 	var lines []string
 	if data != nil {
 		for _, line := range strings.Split(string(data), "\n") {
@@ -238,7 +246,7 @@ func writeRoleOverride(role string) error {
 	}
 	lines = append(lines, "ROLE_OVERRIDE="+role)
 	out := strings.Join(lines, "\n") + "\n"
-	return os.WriteFile(panelConfF, []byte(out), 0600)
+	return os.WriteFile(panelConfPath(), []byte(out), 0600)
 }
 
 func getRoleInfo() RoleInfo {
@@ -1675,13 +1683,45 @@ func decodeTunnelReq(w http.ResponseWriter, r *http.Request) (*tunnelReq, bool) 
 	return &req, true
 }
 
-// POST /api/tunnel/create — 3-step form submit for all 6 engines.
+// POST /api/tunnel/create — two entry points:
+//   1) Manual SB2 fallback: {connect_code, ...} → apply locally (standalone server).
+//   2) Real 2-server pairing: {entry_id/entry_ip, exit_id/exit_ip, mode, port, sni, ...}
+//      Side 1 (entry/foreign) creates the SB2 code; Side 2 (exit/iran) applies it.
+//      Honest per-side success/failure is returned (side1_ok, side2_ok).
 func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeTunnelReq(w, r)
 	if !ok {
 		return
 	}
-	apiTunnelApply(w, req)
+	// Manual SB2 connect-code fallback (standalone / no node agent).
+	if strings.TrimSpace(req.ConnectCode) != "" {
+		res, st, err := applyTunnel(req)
+		if err != nil {
+			w.WriteHeader(st)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, res)
+		return
+	}
+	// Real pairing requires both endpoints registered.
+	if req.EntryID == "" && req.EntryIP == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "entry_id or entry_ip required"})
+		return
+	}
+	if req.ExitID == "" && req.ExitIP == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit_id or exit_ip required"})
+		return
+	}
+	out, st, err := createPairedTunnel(req)
+	if err != nil {
+		w.WriteHeader(st)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, out)
 }
 
 // POST /api/tunnel/switch — same builder; role defaults to current state role.
@@ -1819,9 +1859,18 @@ func readServers() map[string]interface{} {
 	if err != nil {
 		return res
 	}
-	_ = json.Unmarshal(b, &res)
-	if res["nodes"] == nil {
-		res["nodes"] = []map[string]interface{}{}
+	raw := map[string]interface{}{}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return res
+	}
+	if rawNodes, ok := raw["nodes"].([]interface{}); ok {
+		nodes := make([]map[string]interface{}, 0, len(rawNodes))
+		for _, rn := range rawNodes {
+			if m, ok := rn.(map[string]interface{}); ok {
+				nodes = append(nodes, m)
+			}
+		}
+		res["nodes"] = nodes
 	}
 	return res
 }
@@ -1848,7 +1897,7 @@ func apiServersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, readServers())
+		writeJSON(w, map[string]interface{}{"nodes": refreshAllNodes()})
 		return
 	case http.MethodPost:
 	default:
@@ -1864,7 +1913,7 @@ func apiServersHandler(w http.ResponseWriter, r *http.Request) {
 	if node["id"] == nil {
 		node["id"] = fmt.Sprintf("n%d", time.Now().UnixNano())
 	}
-	if _, err := addServerNode(node); err != nil {
+	if _, err := addServerNodeWithHealth(node); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
@@ -1994,7 +2043,7 @@ func main() {
 		sbDirOverride = env
 	}
 
-	panelConf := "/opt/sb-tunnel/panel.conf"
+	panelConf := panelConfPath()
 	if envPass := os.Getenv("PANEL_PASS"); envPass != "" {
 		config.Password = envPass
 	} else if data, err := os.ReadFile(panelConf); err == nil {
@@ -2016,6 +2065,14 @@ func main() {
 		config.Password = base64.RawURLEncoding.EncodeToString(b)
 		_ = os.WriteFile(panelConf, []byte(config.Password), 0600)
 		fmt.Printf("Generated password: %s (saved to %s)\n", config.Password, panelConf)
+	}
+
+	// Node auth token (auto-created on first boot) + self node registration.
+	if err := loadOrCreateNodeToken(); err != nil {
+		fmt.Printf("[nodes] NODE_TOKEN load/create failed: %v\n", err)
+	}
+	if err := ensureSelfRegistered(); err != nil {
+		fmt.Printf("[nodes] self-registration failed: %v\n", err)
 	}
 
 	mux := http.NewServeMux()
@@ -2052,6 +2109,11 @@ func main() {
 	mux.HandleFunc("/api/servers", apiServersHandler)
 	mux.HandleFunc("/api/probe/pair", apiProbePairHandler)
 	mux.HandleFunc("/api/probe/ports", apiProbePortsHandler)
+	mux.HandleFunc("/api/health", apiHealthHandler)
+	mux.HandleFunc("/api/tunnel/apply-code", apiTunnelApplyCodeHandler)
+	mux.HandleFunc("/api/tunnel/status", apiTunnelStatusHandler)
+	mux.HandleFunc("/api/nodes/install-cmd", apiNodesInstallCmdHandler)
+	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
 	mux.HandleFunc("/api/settings/port", apiSettingsPortHandler)
@@ -2113,6 +2175,16 @@ func main() {
 					apiProbePairHandler(w, r)
 				case "api/probe/ports":
 					apiProbePortsHandler(w, r)
+				case "api/health":
+					apiHealthHandler(w, r)
+				case "api/tunnel/apply-code":
+					apiTunnelApplyCodeHandler(w, r)
+				case "api/tunnel/status":
+					apiTunnelStatusHandler(w, r)
+				case "api/nodes/install-cmd":
+					apiNodesInstallCmdHandler(w, r)
+				case "install-node.sh":
+					apiInstallNodeScriptHandler(w, r)
 				case "api/restore":
 					apiRestoreHandler(w, r)
 				case "api/settings/password":
