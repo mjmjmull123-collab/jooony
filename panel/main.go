@@ -66,7 +66,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "3.0.1"
+const panelVersion = "3.0.2"
 
 func sbDir() string {
 	if sbDirOverride != "" {
@@ -1011,7 +1011,7 @@ func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f2.Close()
-	if string(head) != "\\x7fELF" {
+	if string(head) != "\x7fELF" {
 		_ = os.Remove(newPath)
 		w.WriteHeader(http.StatusBadGateway)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "staged file is not an ELF binary"})
@@ -1989,6 +1989,9 @@ func apiSNIStatusHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mode, active, rttMs, ok, auto, count, updated := sniStatus()
+	sniMu.Lock()
+	snis := sniStore.SNIList
+	sniMu.Unlock()
 	writeJSON(w, map[string]interface{}{
 		"ok":           true,
 		"mode":         mode,
@@ -1997,6 +2000,7 @@ func apiSNIStatusHandler(w http.ResponseWriter, r *http.Request) {
 		"active_ok":    ok,
 		"auto":         auto,
 		"count":        count,
+		"snis":         snis,
 		"updated":      updated.Format(time.RFC3339),
 	})
 }

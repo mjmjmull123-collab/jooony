@@ -198,6 +198,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .g4{grid-template-columns:repeat(4,1fr)}
 .g3{grid-template-columns:repeat(3,1fr)}
 .g2{grid-template-columns:repeat(2,1fr)}
+.srv-grid{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 
 .card{
   background:var(--glass);
@@ -210,6 +211,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .card .big.mono{font-size:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .main{min-width:0;max-width:100%}
 .card{min-width:0;max-width:100%}
+.srv-card{min-width:0}
 .grid > *{min-width:0}
 
 .card-title{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:14px;text-transform:uppercase;letter-spacing:.06em}
@@ -1393,7 +1395,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "3.0.1";
+var panelVersion = "3.0.2";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2523,7 +2525,7 @@ function renderServers(nodes){
     el.innerHTML = '<div class="empty">' + d.srvNone + '</div>';
     return;
   }
-  var html = '<div class="grid g4">';
+  var html = '<div class="grid g4 srv-grid">';
   nodes.forEach(function(n){
     var safeId = String(n.id || "").replace(/'/g, "\\'");
     var safeName = String(n.name || n.id).replace(/'/g, "\\'");
@@ -2536,8 +2538,6 @@ function renderServers(nodes){
     html += '<div class="row"><span class="k">' + d.srvRole + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
     html += '<div class="row"><span class="k">' + d.srvIp + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
     html += '<div class="row"><span class="k">' + d.srvPort + '</span><span class="v ltr-num">' + esc(n.port) + '</span></div>';
-    html += '<div class="row"><span class="k">' + d.srvSni + '</span><span class="v ltr-num">' + esc(n.sni) + '</span></div>';
-    html += '<div class="row"><span class="k">' + d.srvMode + '</span><span class="v ltr-num">' + esc(n.mode) + '</span></div>';
     html += '<div class="row"><span class="k">' + d.srvHStatus + '</span><span class="v ltr-num"><span class="srv-status ' + statusCls + '">' + esc(n.status || "—") + '</span></span></div>';
     html += '<div class="row"><span class="k">' + d.srvHLast + '</span><span class="v ltr-num">' + esc(n.last_seen || "—") + '</span></div>';
     html += '</div></div>';
