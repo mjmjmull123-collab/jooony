@@ -361,6 +361,12 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .side-card{flex:1;min-width:230px;display:flex;flex-direction:column;gap:6px}
 .side-label{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .pair-note{font-size:12px;color:var(--muted);margin-top:6px}
+.side-card select,.side-card input[type="text"]{
+  width:100%;border-radius:9px;border:1px solid var(--stroke2);
+  background:rgba(255,255,255,.04);color:var(--fg);font-family:inherit;
+  font-size:13px;padding:8px 11px;outline:none;direction:ltr;text-align:left;
+}
+.side-card select:focus,.side-card input[type="text"]:focus{border-color:var(--accent)}
 .engine-grid5{display:flex;flex-direction:column;gap:8px}
 .engine-card5{border:1px solid var(--stroke2);background:var(--glass);border-radius:12px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;transition:all .15s}
 .engine-card5:hover{border-color:var(--accent)}
@@ -809,24 +815,24 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <div class="card">
         <div class="card-title" data-i18n="srvTitle">مدیریت نودها</div>
         <p style="color:var(--muted);font-size:13px;margin-bottom:10px" data-i18n="srvNote">ذخیره‌شده در panel/servers.json — برای نود‌های ایران/خارجی و نود مادر</p>
+        <p style="color:var(--muted);font-size:13px;margin:8px 0 3px" data-i18n="srvInstr1">۱. روی سرور دوم دستور پیوسته را کپی و اجرا کنید</p>
+        <p style="color:var(--muted);font-size:13px;margin:0 0 10px" data-i18n="srvInstr2">۲. نام، نقش، IP، پورت را وارد و «افزودن نود» بزنید</p>
         <div id="serversList"></div>
         <div class="card" style="margin-top:14px">
           <div class="card-title" data-i18n="srvJoinTitle">افزودن نود با دستور تک‌خطی</div>
           <p style="color:var(--muted);font-size:13px;margin:6px 0 10px" data-i18n="srvJoinCmd">دستور اتصال نود</p>
           <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px">
             <button class="btn" onclick="loadJoinCmd()" style="width:auto;height:40px" data-i18n="srvJoinFetch">دریافت دستور</button>
-            <button class="btn" onclick="copyJoinCmd()" style="width:auto;height:40px" data-i18n="srvJoinCopy">کپی دستور</button>
+            <button class="btn" onclick="copyJoinCmd(this)" style="width:auto;height:40px" data-i18n="srvJoinCopy">کپی دستور</button>
           </div>
           <div id="srvJoinBox" style="background:rgba(0,0,0,.35);border:1px solid var(--stroke2);border-radius:9px;padding:10px 12px;max-width:100%;overflow:auto;word-break:break-all"><div id="srvJoinCmdText" style="font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap">—</div></div>
           <span id="srvJoinMsg" style="font-size:12px;color:var(--muted);margin-left:8px;display:block;margin-top:6px"></span>
         </div>
         <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
           <div class="proto-field" style="flex:1;min-width:150px;margin-bottom:0"><label data-i18n="srvName">نام</label><input id="srvName" dir="ltr"></div>
-          <div class="proto-field" style="flex:1;min-width:120px;margin-bottom:0"><label data-i18n="srvRole">نقش</label><select id="srvRole" dir="ltr"><option>iran</option><option>foreign</option><option>mother</option></select></div>
+          <div class="proto-field" style="flex:1;min-width:120px;margin-bottom:0"><label data-i18n="srvRole">نقش</label><select id="srvRole" dir="ltr"><option value="iran">ایران</option><option value="foreign">خارج</option></select></div>
           <div class="proto-field" style="flex:1;min-width:150px;margin-bottom:0"><label data-i18n="srvIp">IP</label><input id="srvIp" dir="ltr"></div>
           <div class="proto-field" style="flex:1;min-width:100px;margin-bottom:0"><label data-i18n="srvPort">پورت</label><input id="srvPort" dir="ltr"></div>
-          <div class="proto-field" style="flex:1;min-width:150px;margin-bottom:0"><label data-i18n="srvSni">SNI</label><input id="srvSni" dir="ltr"></div>
-          <div class="proto-field" style="flex:1;min-width:100px;margin-bottom:0"><label data-i18n="srvMode">حالت</label><input id="srvMode" value="reality" dir="ltr"></div>
           <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="addServer()" data-i18n="srvAdd">اضافه کردن نود</button>
           <span id="srvMsg" style="font-size:12px;color:var(--muted);margin-left:8px;align-self:center"></span>
         </div>
@@ -953,6 +959,7 @@ var I18N = {
     srvTitle:"مدیریت نودها", srvNote:"ذخیره‌شده در panel/servers.json — برای نود‌های ایران/خارجی و نود مادر",
     srvName:"نام", srvRole:"نقش", srvIp:"IP", srvPort:"پورت", srvSni:"SNI", srvMode:"حالت",
     srvAdd:"اضافه کردن نود", srvDel:"حذف", srvNone:"هیچ نودي ثبت نشده",
+    srvInstr1:"۱. روی سرور دوم دستور پیوسته را کپی و اجرا کنید", srvInstr2:"۲. نام، نقش، IP، پورت را وارد و «افزودن نود» بزنید",
     stTitle:"تنظیمات پنل", stPort:"پورت پنل", stPassword:"رمز عبور پنل", stSsl:"SSL/HTTPS", stLang:"زبان",
     logsTitle:"لاگ‌ها", refresh:"تازه‌سازی", loadingPh:"در حال بارگذاری…",
     backupTitle:"بکاپ", backupDesc:"دانلود نسخه tar.gz از state.conf و config.json",
@@ -1036,6 +1043,7 @@ var I18N = {
     srvTitle:"Node Management", srvNote:"Stored in panel/servers.json — ready for Iran/Foreign nodes and mother node",
     srvName:"Name", srvRole:"Role", srvIp:"IP", srvPort:"Port", srvSni:"SNI", srvMode:"Mode",
     srvAdd:"Add node", srvDel:"Delete", srvNone:"No nodes registered",
+    srvInstr1:"1. Copy and run the join command on Server 2", srvInstr2:"2. Enter Name, Role, IP, Port and tap Add node",
     stTitle:"Panel Settings", stPort:"Panel Port", stPassword:"Panel Password", stSsl:"SSL/HTTPS", stLang:"Language",
     logsTitle:"Logs", refresh:"Refresh", loadingPh:"Loading…",
     backupTitle:"Backup", backupDesc:"Download tar.gz of state.conf and config.json",
@@ -1699,7 +1707,7 @@ function s5Msg(id, txt, bad){
 
 function loadServersSelects(){
   fetch("/api/servers", {credentials:"same-origin"}).then(function(r){ return r.json(); }).then(function(j){
-    s5Servers = (j && j.ok && Array.isArray(j.servers)) ? j.servers : [];
+    s5Servers = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
     var e1 = document.getElementById("s5EntrySrv");
     var e2 = document.getElementById("s5ExitSrv");
     var opt1 = '<option value="">' + esc(I18N[lang].s5PickSrv) + '</option>';
@@ -2017,17 +2025,40 @@ function s5ToggleAdv3(){
   else { box.classList.add("advance-hidden"); if(arrow) arrow.textContent = "▼"; }
 }
 
+function copyText(text, btn){
+  if(!text) return;
+  var d = I18N[lang] || {};
+  var ok = (d.tunCopied || (lang === "fa" ? "کپی شد" : "Copied")) + " ✓";
+  function feedback(){
+    if(!btn) return;
+    var old = btn.textContent;
+    btn.textContent = ok;
+    setTimeout(function(){ btn.textContent = old; }, 1500);
+  }
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.readOnly = true;
+    ta.style.position = "fixed"; ta.style.opacity = "0"; ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    var done = false;
+    try{ done = document.execCommand("copy"); }catch(e){ done = false; }
+    document.body.removeChild(ta);
+    if(done) feedback();
+  }
+  // navigator.clipboard first (HTTPS), <textarea>+execCommand fallback (plain http)
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(text).then(feedback, fallback);
+  } else {
+    fallback();
+  }
+}
+
 function s5CopyCreatedCode(btn){
   var box = document.getElementById("s5ConnectCodeBox");
   var txt = box.textContent.trim();
   if(!txt || txt === "—") return;
-  if(navigator.clipboard){
-    navigator.clipboard.writeText(txt).then(function(){
-      var old = btn.textContent;
-      btn.textContent = I18N[lang].tunCopied;
-      setTimeout(function(){ btn.textContent = old; }, 1800);
-    });
-  }
+  copyText(txt, btn);
 }
 
 /* edit: prefill 5-step form from lastTunnel */
@@ -2057,27 +2088,14 @@ function copyTunCode(btn){
   var box = document.getElementById("tunCodeBox");
   var txt = box.textContent.trim();
   if(!txt || txt === "—") return;
-  if(navigator.clipboard){
-    navigator.clipboard.writeText(txt).then(function(){
-      var d = I18N[lang];
-      btn.textContent = d.tunCopied;
-      setTimeout(function(){ btn.textContent = d.tunCopy; }, 1800);
-    });
-  }
+  copyText(txt, btn);
 }
 
 function copyConnectCode(btn){
   var box = document.getElementById("connectCodeBox");
   var txt = box.textContent.trim();
   if(!txt || txt === "—") return;
-  if(navigator.clipboard){
-    navigator.clipboard.writeText(txt).then(function(){
-      var d = I18N[lang];
-      var old = btn.textContent;
-      btn.textContent = d.tunCopied;
-      setTimeout(function(){ btn.textContent = old; }, 1800);
-    });
-  }
+  copyText(txt, btn);
 }
 
 function startRollbackCountdown(seconds) {
@@ -2494,7 +2512,7 @@ function loadJoinCmd(){
   });
 }
 
-function copyJoinCmd(){
+function copyJoinCmd(btn){
   var box = document.getElementById("srvJoinCmdText");
   var msg = document.getElementById("srvJoinMsg");
   var text = box ? box.textContent : "";
@@ -2503,14 +2521,8 @@ function copyJoinCmd(){
     msg.style.color = "var(--bad)";
     return;
   }
-  navigator.clipboard.writeText(text).then(function(){
-    msg.textContent = lang === "fa" ? "کپی شد" : "Copied";
-    msg.style.color = "var(--ok)";
-    setTimeout(function(){ msg.textContent = ""; }, 1500);
-  }).catch(function(){
-    msg.textContent = lang === "fa" ? "خطا در کپی" : "Copy failed";
-    msg.style.color = "var(--bad)";
-  });
+  msg.textContent = "";
+  copyText(text, btn);
 }
 
 /* ---- boot ---- */

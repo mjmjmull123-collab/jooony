@@ -134,14 +134,14 @@ LOG "waiting for panel to boot on port ${PANEL_PORT} ..."
 healthy=0
 for i in $(seq 1 30); do
   if ss -ltn 2>/dev/null | grep -qE ":[${PANEL_PORT}] "; then
-    if have curl && curl -fsS --max-time 3 "http://127.0.0.1:${PANEL_PORT}/api/status" >/dev/null 2>&1; then
+    if have curl && curl -s -o /dev/null --max-time 3 "http://127.0.0.1:${PANEL_PORT}/api/health" >/dev/null 2>&1; then
       healthy=1; break
     fi
     if [ "$i" -gt 3 ]; then healthy=1; break; fi
   fi
   sleep 1
 done
-[ "$healthy" = 1 ] && LOG "panel healthy" || LOG "panel not responding on /api/status yet (check journal)"
+[ "$healthy" = 1 ] && LOG "panel healthy" || LOG "panel not responding on /api/health yet (check journal)"
 
 # --- read credentials --------------------------------------------------------
 PASS=""

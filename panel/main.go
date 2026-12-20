@@ -1897,7 +1897,7 @@ func apiServersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, map[string]interface{}{"nodes": refreshAllNodes()})
+		writeJSON(w, map[string]interface{}{"ok": true, "nodes": refreshAllNodes()})
 		return
 	case http.MethodPost:
 	default:
