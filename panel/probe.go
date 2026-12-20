@@ -17,8 +17,9 @@ import (
 	"time"
 )
 
-// probeTimeout bounds the whole pair probe; each TCP dial is bounded too.
-const probeTimeout = 15 * time.Second
+// probeTimeout bounds the whole pair probe; every sub-probe (ICMP + TCP dials)
+// runs in parallel and is bounded by this context (~3s total).
+const probeTimeout = 3 * time.Second
 const tcpProbeTimeout = 2 * time.Second
 
 // TCP probe ports per engine on the peer. Hysteria2 has no TCP probe: it runs
@@ -140,8 +141,11 @@ func apiProbePairHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
 	defer cancel()
 
-	// ICMP: bounded ping (parser shared with /api/benchmark).
-	rs := runPing4(target)
+	// ICMP ping runs in parallel with the TCP dials; both are bounded by the
+	// ~3s context so /api/probe/pair returns in ~1-3s, not ~15s.
+	type pingResult struct{ rs rttStats }
+	pingCh := make(chan pingResult, 1)
+	go func() { pingCh <- pingResult{runPing4(target)} }()
 
 	// TCP probes per engine, concurrently, bounded.
 	type tcpResult struct {
@@ -167,6 +171,14 @@ func apiProbePairHandler(w http.ResponseWriter, r *http.Request) {
 		wg.Wait()
 		close(tcpCh)
 	}()
+
+	var rs rttStats
+	select {
+	case pr := <-pingCh:
+		rs = pr.rs
+	case <-ctx.Done():
+	}
+
 	tcpOK := map[string]bool{}
 	tcpMs := map[string]float64{}
 	for res := range tcpCh {

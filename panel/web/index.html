@@ -204,7 +204,6 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   border:1px solid var(--stroke);
   border-radius:var(--radius);
   padding:20px;
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
 }
 .card .label{font-size:12px;color:var(--muted);letter-spacing:.02em;margin-bottom:4px}
 .card .big{font-size:22px;font-weight:700;letter-spacing:-.02em;word-break:break-all}
@@ -817,6 +816,10 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         <p style="color:var(--muted);font-size:13px;margin-bottom:10px" data-i18n="srvNote">ذخیره‌شده در panel/servers.json — برای نود‌های ایران/خارجی و نود مادر</p>
         <p style="color:var(--muted);font-size:13px;margin:8px 0 3px" data-i18n="srvInstr1">۱. روی سرور دوم دستور پیوسته را کپی و اجرا کنید</p>
         <p style="color:var(--muted);font-size:13px;margin:0 0 10px" data-i18n="srvInstr2">۲. نام، نقش، IP، پورت را وارد و «افزودن نود» بزنید</p>
+        <div style="margin:8px 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn" onclick="updateAllNodes()" style="width:auto;height:40px" data-i18n="srvUpdateAll">به‌روزرسانی همه نودها</button>
+          <span id="srvUpdateMsg" style="font-size:12px;color:var(--muted);align-self:center;min-width:200px"></span>
+        </div>
         <div id="serversList"></div>
         <div class="card" style="margin-top:14px">
           <div class="card-title" data-i18n="srvJoinTitle">افزودن نود با دستور تک‌خطی</div>
@@ -972,7 +975,7 @@ var I18N = {
     benchTcp:"TCP", benchUdp53:"UDP 53",
     srvTitle:"مدیریت نودها", srvNote:"ذخیره‌شده در panel/servers.json — برای نود‌های ایران/خارجی و نود مادر",
     srvName:"نام", srvRole:"نقش", srvIp:"IP", srvPort:"پورت", srvSni:"SNI", srvMode:"حالت",
-    srvAdd:"اضافه کردن نود", srvDel:"حذف", srvNone:"هیچ نودي ثبت نشده",
+    srvAdd:"اضافه کردن نود", srvDel:"حذف", srvNone:"هیچ نودي ثبت نشده", srvUpdateAll:"به‌روزرسانی همه نودها", srvUpdateNode:"به‌روزرسانی نود",
     srvInstr1:"۱. روی سرور دوم دستور پیوسته را کپی و اجرا کنید", srvInstr2:"۲. نام، نقش، IP، پورت را وارد و «افزودن نود» بزنید",
     stTitle:"تنظیمات پنل", stPort:"پورت پنل", stPassword:"رمز عبور پنل", stSsl:"SSL/HTTPS", stLang:"زبان",
     logsTitle:"لاگ‌ها", refresh:"تازه‌سازی", loadingPh:"در حال بارگذاری…",
@@ -1014,7 +1017,7 @@ var I18N = {
     s5BtnCheckPorts:"بررسی پورت‌ها", s5Step5:"مرور و تایید", s5BtnCreate:"تایید و ساخت تانل",
     s5Created:"تانل ساخته شد ✓", s5CodeNote:"کد اتصال SB2 (فقط از سمت ایران)",
     s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
-    s5PortFree:"آزاد", s5PortBusy:"اشغال", s5PingMs:"ping",
+    s5PortFree:"در دسترس", s5PortBusy:"بدون پاسخ", s5PingMs:"ping",
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
   },
@@ -1060,7 +1063,7 @@ var I18N = {
     benchTcp:"TCP", benchUdp53:"UDP 53",
     srvTitle:"Node Management", srvNote:"Stored in panel/servers.json — ready for Iran/Foreign nodes and mother node",
     srvName:"Name", srvRole:"Role", srvIp:"IP", srvPort:"Port", srvSni:"SNI", srvMode:"Mode",
-    srvAdd:"Add node", srvDel:"Delete", srvNone:"No nodes registered",
+    srvAdd:"Add node", srvDel:"Delete", srvNone:"No nodes registered", srvUpdateAll:"Update all nodes", srvUpdateNode:"Update node",
     srvInstr1:"1. Copy and run the join command on Server 2", srvInstr2:"2. Enter Name, Role, IP, Port and tap Add node",
     stTitle:"Panel Settings", stPort:"Panel Port", stPassword:"Panel Password", stSsl:"SSL/HTTPS", stLang:"Language",
     logsTitle:"Logs", refresh:"Refresh", loadingPh:"Loading…",
@@ -1102,7 +1105,7 @@ var I18N = {
     s5BtnCheckPorts:"Check ports", s5Step5:"Review & confirm", s5BtnCreate:"Confirm & create tunnel",
     s5Created:"Tunnel created ✓", s5CodeNote:"SB2 connect code (Iran side only)",
     s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
-    s5PortFree:"Free", s5PortBusy:"Busy", s5PingMs:"ping",
+    s5PortFree:"Available", s5PortBusy:"No response", s5PingMs:"ping",
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
   }
@@ -1869,20 +1872,20 @@ function renderProbeResult(engines, bestMatch){
   var box = document.getElementById("s5ProbeResult");
   box.innerHTML = "";
   (engines || []).forEach(function(e){
-    var isBest = (e.Engine === bestMatch);
+    var isBest = (e.engine === bestMatch);
     var card = document.createElement("div");
-    card.setAttribute("data-engine", e.Engine);
-    card.className = "engine-card5" + (isBest ? " best" : "") + (s5.engine === e.Engine ? " selected" : "");
-    card.onclick = function(){ selectS5Engine(e.Engine); };
-    var rtt = e.Reachable ? (e.RttMs ? e.RttMs.toFixed(1) : "—") : "—";
-    var loss = e.Reachable ? e.LossPct.toFixed(1) : "—";
-    var jit = e.Reachable ? e.JitterMs.toFixed(1) : "—";
-    var protoTag = e.Proto === "udp" ? "UDP" : "TCP:" + e.Port;
-    var score = '<span style="font-weight:800;color:var(--accent2)">sk:' + e.Score + '/100</span>';
+    card.setAttribute("data-engine", e.engine);
+    card.className = "engine-card5" + (isBest ? " best" : "") + (s5.engine === e.engine ? " selected" : "");
+    card.onclick = function(){ selectS5Engine(e.engine); };
+    var rtt = e.reachable ? (e.rtt_ms ? e.rtt_ms.toFixed(1) : "—") : "—";
+    var loss = e.reachable ? e.loss_pct.toFixed(1) : "—";
+    var jit = e.reachable ? e.jitter_ms.toFixed(1) : "—";
+    var protoTag = e.proto === "udp" ? "UDP" : "TCP:" + e.port;
+    var score = '<span style="font-weight:800;color:var(--accent2)">sk:' + e.score + '/100</span>';
     card.innerHTML =
       '<div class="engine-info">'+
-      '<div class="engine-name">' + esc(e.Engine) + ' <span style="font-weight:400;font-size:11.5px;opacity:.7">(' + protoTag + ')</span></div>'+
-      '<div class="engine-meta">' + esc(e.Note) + '</div>'+
+      '<div class="engine-name">' + esc(e.engine) + ' <span style="font-weight:400;font-size:11.5px;opacity:.7">(' + protoTag + ')</span></div>'+
+      '<div class="engine-meta">' + esc(e.note) + '</div>'+
       '<div style="margin-top:6px;display:flex;gap:10px;font-size:12px;color:var(--muted)">'+
       '<span>RTT <b>' + esc(rtt) + '</b> ms</span>'+
       '<span>Loss <b>' + esc(loss) + '</b>%</span>'+
@@ -1890,7 +1893,7 @@ function renderProbeResult(engines, bestMatch){
       '</div>'+
       '</div>'+
       '<div class="engine-act">'+
-      (e.Reachable ? '<span class="badge" style="background:rgba(52,211,153,.15);color:var(--ok)">'+ esc(d.s5PortFree) +'</span>' : '<span class="badge warn">'+ esc(d.s5PortBusy) +'</span>')+
+      (e.reachable ? '<span class="badge" style="background:rgba(52,211,153,.15);color:var(--ok)">'+ esc(d.s5PortFree) +'</span>' : '<span class="badge warn">'+ esc(d.s5PortBusy) +'</span>')+
       ' '+ score +
       (isBest ? '<span style="font-size:11px;color:var(--ok);font-weight:700">✓ ' + d.s5BestMatch + '</span>' : "")+
       '</div>';
@@ -2523,10 +2526,12 @@ function renderServers(nodes){
   var html = '<div class="grid g4">';
   nodes.forEach(function(n){
     var safeId = String(n.id || "").replace(/'/g, "\\'");
+    var safeName = String(n.name || n.id).replace(/'/g, "\\'");
+    var updBtn = !n.is_self ? '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="updateNode(\'' + safeId + '\',\'' + safeName + '\')">' + d.srvUpdateNode + '</button>' : '';
     var roleCls = (n.role === "iran") ? "iran" : (n.role === "foreign") ? "foreign" : "";
     var statusCls = (n.status === "active" || n.status === "running") ? "up" : "down";
     var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : (n.role || "—"));
-    html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div><button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button></div>';
+    html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div><button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button>' + updBtn + '</div>';
     html += '<div class="kv">';
     html += '<div class="row"><span class="k">' + d.srvRole + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
     html += '<div class="row"><span class="k">' + d.srvIp + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
@@ -2575,9 +2580,41 @@ function addServer(){
 function deleteServer(id){
   fetch("/api/servers/" + id, {method:"DELETE", credentials:"same-origin"})
   .then(function(r){ return r.json(); })
+  .then(function(j){ if(j.ok) loadServers(); }).catch(function(){});
+}
+
+function updateAllNodes(){
+  var msg = document.getElementById("srvUpdateMsg");
+  var d = I18N[lang];
+  msg.textContent = lang==="fa" ? "در حال به‌روزرسانی همه نودها…" : "Updating all nodes…";
+  msg.style.color = "var(--muted)";
+  fetch("/api/nodes/update-all", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:"{}"})
+  .then(function(r){ return r.json(); })
   .then(function(j){
-    if(j.ok) loadServers();
-  }).catch(function(){});
+    var lines = [];
+    if(!j || !j.ok){ msg.textContent = (j && j.error) || (lang==="fa"?"خطا":"error"); msg.style.color = "var(--bad)"; return; }
+    (j.results || []).forEach(function(n){
+      lines.push((n.ok ? "✓ " : "✗ ") + esc(n.name || n.id) + (n.ok ? "" : (" — " + esc(n.error || ""))));
+    });
+    if(!lines.length) lines.push(lang==="fa"?"نود ریموت ثبت نشده":"No remote nodes");
+    msg.textContent = lines.join("  ·  ");
+    msg.style.color = j.results && j.results.every(function(n){ return n.ok === true; }) ? "var(--ok)" : "var(--bad)";
+  }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+}
+
+function updateNode(id, name){
+  var msg = document.getElementById("srvUpdateMsg");
+  var d = I18N[lang];
+  msg.textContent = (lang==="fa" ? "در حال به‌روزرسانی " : "Updating ") + esc(name) + "…";
+  msg.style.color = "var(--muted)";
+  fetch("/api/nodes/update-all", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:JSON.stringify({node_id:id})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    var n = (j && j.results && j.results[0]) || {};
+    if(n.ok){ msg.textContent = esc(name) + " — " + (lang==="fa"?"به‌روز شد":"updated"); msg.style.color = "var(--ok)"; }
+    else { msg.textContent = esc(name) + " — " + (lang==="fa"?"خطا":"failed") + ": " + esc(n.error || ""); msg.style.color = "var(--bad)"; }
+    loadServers();
+  }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
 function loadJoinCmd(){
@@ -2625,7 +2662,7 @@ function setRefresh(ms){
   if(sel) sel.value = String(ms);
   if(ms > 0){
     _refreshTimer = setInterval(function(){
-      if(appView && !appView.classList.contains("hidden")) loadStatus();
+      if(appView && !appView.classList.contains("hidden") && !document.hidden) loadStatus();
     }, ms);
   }
 }

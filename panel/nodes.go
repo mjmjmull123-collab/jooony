@@ -663,3 +663,102 @@ func applySideBool(node map[string]interface{}, req *tunnelReq, label string) (b
 	_, ok, err := applySide(node, req, label)
 	return ok, err
 }
+
+// -------- API: POST /api/nodes/update-all --------
+
+// apiNodesUpdateAllHandler triggers an authenticated POST /api/update/apply on
+// every registered remote node (skipping self to avoid a restart loop), or on a
+// single node when {node_id} is sent. Returns {ok, results:[{id,name,ok,error}]}.
+func apiNodesUpdateAllHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuthOrNodeToken(w, r) {
+		return
+	}
+	var body struct {
+		NodeID string `json:"node_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	targetID := strings.TrimSpace(body.NodeID)
+
+	nodeMu.Lock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	nodeMu.Unlock()
+
+	type nodeOut struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Ok    bool   `json:"ok"`
+		Error string `json:"error,omitempty"`
+	}
+	var out []nodeOut
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, n := range nodes {
+		if isSelfNode(n) {
+			continue // never update self through the remote path (would restart itself)
+		}
+		if targetID != "" && nodeID(n) != targetID {
+			continue
+		}
+		wg.Add(1)
+		go func(node map[string]interface{}) {
+			defer wg.Done()
+			ok, err := postUpdateApply(node)
+			mu.Lock()
+			out = append(out, nodeOut{
+				ID:    nodeID(node),
+				Name:  nodeStr(node, "name"),
+				Ok:    ok,
+				Error: err,
+			})
+			mu.Unlock()
+		}(n)
+	}
+	wg.Wait()
+	writeJSON(w, map[string]interface{}{"ok": true, "results": out})
+}
+
+// postUpdateApply sends an authenticated POST /api/update/apply to a remote node
+// using that node's NODE_TOKEN (Authorization: Bearer <token>). Honest result.
+func postUpdateApply(node map[string]interface{}) (bool, string) {
+	ip := nodeStr(node, "ip")
+	port := nodeStr(node, "port")
+	token := nodeStr(node, "token")
+	if ip == "" || port == "" {
+		return false, "node has no ip/port"
+	}
+	target := "http://" + net.JoinHostPort(ip, port) + "/api/update/apply"
+	body := map[string]interface{}{"url": ""} // remote node uses its default binary URL
+	b, _ := json.Marshal(body)
+	req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(b))
+	if err != nil {
+		return false, err.Error()
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err.Error()
+	}
+	defer resp.Body.Close()
+	rb, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Sprintf("remote returned %d", resp.StatusCode)
+	}
+	var j map[string]interface{}
+	if err := json.Unmarshal(rb, &j); err != nil {
+		return false, err.Error()
+	}
+	if j["ok"] != true {
+		if e, _ := j["error"].(string); e != "" {
+			return false, e
+		}
+		return false, "remote update not ok"
+	}
+	return true, ""
+}

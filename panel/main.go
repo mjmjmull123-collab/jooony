@@ -649,6 +649,16 @@ func requireAuth(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// requireAuthOrNodeToken allows either a panel session cookie (browser UI) or a
+// node API token (Authorization: Bearer <token> / X-Node-Token) so a mother
+// panel can trigger authenticated actions on remote nodes machine-to-machine.
+func requireAuthOrNodeToken(w http.ResponseWriter, r *http.Request) bool {
+	if validSession(r) {
+		return true
+	}
+	return requireNodeToken(w, r)
+}
+
 func writeJSON(w http.ResponseWriter, v interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(v)
@@ -932,7 +942,7 @@ func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !requireAuth(w, r) {
+	if !requireAuthOrNodeToken(w, r) {
 		return
 	}
 	var body struct {
@@ -2295,6 +2305,7 @@ func main() {
 	mux.HandleFunc("/api/tunnel/apply-code", apiTunnelApplyCodeHandler)
 	mux.HandleFunc("/api/tunnel/status", apiTunnelStatusHandler)
 	mux.HandleFunc("/api/nodes/install-cmd", apiNodesInstallCmdHandler)
+	mux.HandleFunc("/api/nodes/update-all", apiNodesUpdateAllHandler)
 	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
@@ -2367,6 +2378,8 @@ func main() {
 					apiTunnelStatusHandler(w, r)
 				case "api/nodes/install-cmd":
 					apiNodesInstallCmdHandler(w, r)
+				case "api/nodes/update-all":
+					apiNodesUpdateAllHandler(w, r)
 				case "install-node.sh":
 					apiInstallNodeScriptHandler(w, r)
 				case "api/restore":
