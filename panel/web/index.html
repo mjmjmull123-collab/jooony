@@ -1023,7 +1023,7 @@ var I18N = {
     s5Back:"بازگشت", s5Next:"بعدی",
     s5Step3:"تنظیمات پروتکل", s5FieldSni:"SNI", s5FieldPort:"پورت گوش",
     s5Step4:"نام و پورت‌ها", s5FieldTunName:"نام تانل", s5FieldTunPort:"پورت تانل", s5FieldFwdPorts:"پورت‌های فورواردشده",
-    s5BtnCheckPorts:"بررسی پورت‌ها", s5Step5:"مرور و تایید", s5BtnCreate:"تایید و ساخت تانل",
+    s5BtnCheckPorts:"بررسی پورت‌ها", s5Step5:"مرور و تایید", s5BtnCreate:"تایید و ساخت تانل", s5Creating:"در حال ساخت تانل…",
     s5Created:"تانل ساخته شد ✓", s5CodeNote:"کد اتصال SB2 (فقط از سمت ایران)",
     s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
     s5PortFree:"در دسترس", s5PortBusy:"بدون پاسخ", s5PingMs:"ping",
@@ -1113,7 +1113,7 @@ var I18N = {
     s5Back:"Back", s5Next:"Next",
     s5Step3:"Protocol settings", s5FieldSni:"SNI", s5FieldPort:"Listen port",
     s5Step4:"Name & ports", s5FieldTunName:"Tunnel name", s5FieldTunPort:"Tunnel port", s5FieldFwdPorts:"Forwarded ports",
-    s5BtnCheckPorts:"Check ports", s5Step5:"Review & confirm", s5BtnCreate:"Confirm & create tunnel",
+    s5BtnCheckPorts:"Check ports", s5Step5:"Review & confirm", s5BtnCreate:"Confirm & create tunnel", s5Creating:"Creating tunnel…",
     s5Created:"Tunnel created ✓", s5CodeNote:"SB2 connect code (Iran side only)",
     s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
     s5PortFree:"Available", s5PortBusy:"No response", s5PingMs:"ping",
@@ -1406,7 +1406,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "3.0.7";
+var panelVersion = "3.0.8";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2178,7 +2178,8 @@ async function s5Create(){
   var msg = document.getElementById("s5CreateMsg");
   var sideBox = document.getElementById("s5SideStatus");
   var btn = document.getElementById("s5CreateBtn");
-  msg.textContent = "…"; msg.style.color = "var(--muted)";
+  var creatingTxt = d.s5Creating || (lang === "fa" ? "در حال ساخت تانل…" : "Creating tunnel…");
+  msg.textContent = creatingTxt; msg.style.color = "var(--muted)";
   if(sideBox) sideBox.innerHTML = "";
   var manualCode = valS5("s5ConnectCode");
   var body = {
@@ -2230,7 +2231,9 @@ async function s5Create(){
     } else if(j.cli){
       msg.textContent = j.error || d.setupCliNotWired; msg.style.color = "var(--warn)";
     } else {
-      msg.textContent = (j.error || j.side1_error || j.side2_error || r.statusText || String(r.status)); msg.style.color = "var(--bad)";
+      var errTxt = j.error || j.side1_error || j.side2_error || r.statusText || ("HTTP " + r.status);
+      if(!errTxt || !String(errTxt).trim()) errTxt = (lang === "fa" ? "خطای نامشخص از سرور (HTTP " : "Unknown server error (HTTP ") + r.status + ")";
+      msg.textContent = String(errTxt); msg.style.color = "var(--bad)";
     }
   }catch(e){
     if(tm) clearTimeout(tm);

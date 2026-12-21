@@ -66,7 +66,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "3.0.7"
+const panelVersion = "3.0.8"
 
 func sbDir() string {
 	if sbDirOverride != "" {
@@ -2161,6 +2161,64 @@ func apiServersDeleteHandler(w http.ResponseWriter, r *http.Request, id string) 
 	writeJSON(w, map[string]interface{}{"ok": true, "id": id})
 }
 
+// GET /download/jooony-panel-linux-{arch} — serve this panel's own running
+// binary (read-only) so node installs never depend on GitHub/mirror uptime.
+func apiDownloadBinaryHandler(w http.ResponseWriter, r *http.Request, arch string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if arch != runtime.GOARCH {
+		http.Error(w, "binary for arch "+arch+" not available on this host", http.StatusNotFound)
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		http.Error(w, "cannot locate running binary", http.StatusInternalServerError)
+		return
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		http.Error(w, "cannot open running binary", http.StatusInternalServerError)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		http.Error(w, "cannot stat running binary", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="jooony-panel-linux-`+arch+`"`)
+	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = io.Copy(w, f)
+}
+
+func apiDownloadRouteHandler(w http.ResponseWriter, r *http.Request) {
+	arch := strings.TrimPrefix(r.URL.Path, "/download/jooony-panel-linux-")
+	if arch == "" || strings.Contains(arch, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	apiDownloadBinaryHandler(w, r, arch)
+}
+
+func apiServersDeleteRouteHandler(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/servers/")
+	if id == "" || strings.Contains(id, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	apiServersDeleteHandler(w, r, id)
+}
+
 // -------- Backup restore --------
 
 // POST /api/restore — multipart tar.gz containing state.conf and/or config.json
@@ -2307,6 +2365,8 @@ func main() {
 	mux.HandleFunc("/api/sni/scan", apiSNIScanHandler)
 	mux.HandleFunc("/api/sni/auto", apiSNIAutoHandler)
 	mux.HandleFunc("/api/servers", apiServersHandler)
+	mux.HandleFunc("/api/servers/", apiServersDeleteRouteHandler)
+	mux.HandleFunc("/download/", apiDownloadRouteHandler)
 	mux.HandleFunc("/api/probe/pair", apiProbePairHandler)
 	mux.HandleFunc("/api/probe/ports", apiProbePortsHandler)
 	mux.HandleFunc("/api/health", apiHealthHandler)
@@ -2390,6 +2450,8 @@ func main() {
 					apiNodesUpdateAllHandler(w, r)
 				case "install-node.sh":
 					apiInstallNodeScriptHandler(w, r)
+				case "download/jooony-panel-linux-amd64", "download/jooony-panel-linux-arm64":
+					apiDownloadBinaryHandler(w, r, strings.TrimPrefix(sub, "download/jooony-panel-linux-"))
 				case "api/restore":
 					apiRestoreHandler(w, r)
 				case "api/settings/password":

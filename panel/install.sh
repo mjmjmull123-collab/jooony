@@ -8,7 +8,7 @@
 #   Defaults:
 #     SB_DIR      /opt/sb-tunnel
 #     PANEL_PORT  7788 (picks a free port if busy; skips 7777/8443)
-#     GITHUB_URL  https://github.com/jooony/jooony-panel/releases/latest/download/jooony-panel-linux-<arch>
+#     GITHUB_URL  https://github.com/mjmjmull123-collab/jooony/releases/latest/download/jooony-panel-linux-<arch>
 #     MIRROR_URL  http://sb.jooony.ir/jooony-panel-linux-<arch>   (tried when GitHub is slow/unreachable)
 #   Installs jooony-panel binary + sing-box (if missing), creates & starts
 #   jooony-panel.service, waits for healthy boot, prints URL / password / NODE_TOKEN.
@@ -29,7 +29,7 @@ esac
 # --- config (clean env overrides) --------------------------------------------
 SB_DIR="${SB_DIR:-/opt/sb-tunnel}"
 PANEL_PORT="${PANEL_PORT:-7788}"
-GITHUB_URL="${GITHUB_URL:-https://github.com/jooony/jooony-panel/releases/latest/download/jooony-panel-linux-${ARCH}}"
+GITHUB_URL="${GITHUB_URL:-https://github.com/mjmjmull123-collab/jooony/releases/latest/download/jooony-panel-linux-${ARCH}}"
 MIRROR_URL="${MIRROR_URL:-http://sb.jooony.ir/jooony-panel-linux-${ARCH}}"
 SINGBOX_VER="${SINGBOX_VER:-1.14.9}"
 SINGBOX_URL="${SINGBOX_URL:-https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VER}/sing-box-${SINGBOX_VER}-linux-${ARCH}.tar.gz}"
