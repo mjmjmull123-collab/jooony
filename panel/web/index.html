@@ -523,6 +523,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.0.0</span>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
     </div>
@@ -930,7 +931,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         </div>
         <div id="updChangelog" style="font-size:12.5px;color:var(--muted);margin-bottom:8px">—</div>
         <div class="btn-row" style="margin-top:8px">
-          <button class="btn" style="width:auto;height:40px" onclick="checkUpdate()" data-i18n="stUpdateCheck">بررسی به‌روزرسانی</button>
+          <button class="btn" id="updCheckBtn" style="width:auto;height:40px" onclick="checkUpdate()" data-i18n="stUpdateCheck">بررسی به‌روزرسانی</button>
           <button class="btn" id="updInstallBtn" style="width:auto;height:40px;opacity:.55;pointer-events:none" onclick="applyUpdate()" data-i18n="stUpdateInstall">نصب به‌روزرسانی</button>
         </div>
         <span id="updMsg" style="font-size:12px;margin-top:6px;display:block"></span>
@@ -1009,6 +1010,7 @@ var I18N = {
     stUpdateCheck:"بررسی به‌روزرسانی", stUpdateInstall:"نصب به‌روزرسانی", stUpdateChecking:"در حال بررسی…",
     stUpdateInstalling:"در حال نصب…", stUpdateNone:"بدون یادداشت", stUpdateUpToDate:"به‌روز هستید",
     stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
+    stUpdateMirrorDown:"آینه در دسترس نیست",
     tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ افزودن تانل",
     tunDelete:"حذف تانل", tunDeleteConfirm:"این تانل حذف شود؟ سرویس sb-tunnel متوقف و غیرفعال می‌شود و کانفیگ/استیت پاک می‌شود. سایر پنل‌ها و تنظیمات دست‌نخورده می‌مانند.", tunDeleted:"تانل حذف شد ✓",
     tunPing:"تست پینگ", tunPingChecking:"در حال تست…", tunPingOk:"فعال", tunPingInactive:"سرویس غیرفعال", tunPingServiceActive:"سرویس فعال", tunPingNoPeer:"پیرو مشخص نیست",
@@ -1043,6 +1045,7 @@ var I18N = {
     s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
     s5AdvNone:"گزینه پیشرفته‌ای برای این موتور نیست", s5FragLabel:"Fragment", s5Timeout:"زمان انتظار تمام شد", s5PortUdpNote:"UDP (پورت +1)",
+    s5Side2Hint:"اگر نود مقصد نسخه قدیمی دارد، از تب سرورها آن را به‌روزرسانی کنید یا اتصال آن را بررسی کنید.",
   },
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
@@ -1104,6 +1107,7 @@ var I18N = {
     stUpdateCheck:"Check for updates", stUpdateInstall:"Install update", stUpdateChecking:"Checking…",
     stUpdateInstalling:"Installing…", stUpdateNone:"No changelog", stUpdateUpToDate:"Up to date",
     stUpdateAvail:"Update available", stUpdateSuccess:"Panel restarting…",
+    stUpdateMirrorDown:"Update server unreachable",
     tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel", tunAdd:"+ Add Tunnel",
     tunDelete:"Delete Tunnel", tunDeleteConfirm:"Delete this tunnel? sb-tunnel.service will be stopped and disabled, and config/state cleared. Other panels and settings stay untouched.", tunDeleted:"Tunnel deleted ✓",
     tunPing:"Ping Test", tunPingChecking:"Testing…", tunPingOk:"Active", tunPingInactive:"Service inactive", tunPingServiceActive:"Service active", tunPingNoPeer:"Peer unknown",
@@ -1138,6 +1142,7 @@ var I18N = {
     s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
     s5AdvNone:"No advanced options for this engine", s5FragLabel:"Fragment", s5Timeout:"Request timed out", s5PortUdpNote:"UDP (port +1)",
+    s5Side2Hint:"If the remote node runs an older version, update it from the Servers tab or check its connectivity.",
   }
 };
 var lang = localStorage.getItem("jp_lang") || "fa";
@@ -1159,6 +1164,10 @@ function applyLang(){
     b.textContent = lang === "fa" ? "EN" : "فا";
   });
   if(lastData) render(lastData);
+  var hv = document.getElementById("hdrVer");
+  if(hv) hv.textContent = "v" + panelVersion;
+  var uc = document.getElementById("updCurrent");
+  if(uc && (uc.textContent === "—" || !uc.textContent)) uc.textContent = panelVersion;
 }
 function toggleLang(){
   lang = lang === "fa" ? "en" : "fa";
@@ -1172,6 +1181,9 @@ var appView = document.getElementById("appView");
 
 async function checkAuth(){
   try{
+    var s = await fetch("/api/session", {credentials:"same-origin"});
+    var sj = await s.json();
+    if(!sj || !sj.authed){ showLogin(); return; }
     var r = await fetch("/api/status", {credentials:"same-origin"});
     if(r.ok){
       var data = await r.json();
@@ -1423,7 +1435,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "3.0.8";
+var panelVersion = "1.0.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -1435,11 +1447,19 @@ async function checkUpdate(){
   var d = I18N[lang];
   updMsg(d.stUpdateChecking || "Checking…", false);
   var btn = document.getElementById("updInstallBtn");
+  var cbtn = document.getElementById("updCheckBtn");
   if(btn){ btn.disabled = true; btn.style.opacity = ".55"; btn.style.pointerEvents = "none"; }
+  if(cbtn){ cbtn.disabled = true; cbtn.style.opacity = ".6"; }
+  var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tm = ac ? setTimeout(function(){ ac.abort(); }, 10000) : null;
   try{
-    var r = await fetch("/api/update/check", {credentials:"same-origin"});
+    var r = await fetch("/api/update/check", {credentials:"same-origin", signal: ac ? ac.signal : undefined});
+    if(tm) clearTimeout(tm);
     var j = await r.json();
-    if(!j.ok){ updMsg(j.error || "error", true); return; }
+    if(!j.ok){
+      updMsg(d.stUpdateMirrorDown || "آینه در دسترس نیست", true);
+      return;
+    }
     document.getElementById("updCurrent").textContent = j.current_version || panelVersion;
     var latestEl = document.getElementById("updLatest");
     if(latestEl) latestEl.textContent = j.latest_version || "—";
@@ -1455,7 +1475,10 @@ async function checkUpdate(){
     }
     updMsg(updState.hasUpdate ? (d.stUpdateAvail || "Update available") : (d.stUpdateUpToDate || "Up to date"), false);
   }catch(e){
-    updMsg("error: " + e, true);
+    if(tm) clearTimeout(tm);
+    updMsg(d.stUpdateMirrorDown || "آینه در دسترس نیست", true);
+  }finally{
+    if(cbtn){ cbtn.disabled = false; cbtn.style.opacity = "1"; }
   }
 }
 
@@ -1925,6 +1948,7 @@ function runProbe(){
       s5Msg("s5ProbeMsg", d.s5ProbeHonestNote, false);
       document.getElementById("s5ManualPick").style.display = "block";
     }
+    s5Msg("s5Msg1", "", false); // Step 1 done — clear the "probing…" text
     // Advance cleanly to Step 2 so the ranked real results are visible.
     s5Go(2);
   }).catch(function(e){
@@ -2059,14 +2083,14 @@ function renderSniPickerHTML(){
     var isP = (p.sni === primary);
     var isB = backups.indexOf(p.sni) >= 0;
     var rtt = (p.rtt_ms != null) ? (Math.round(Number(p.rtt_ms)*10)/10).toFixed(1) + " ms" : "— ms";
-    var tlsOk = p.tls13 === true || p.tls_version === "TLS1.3";
+    var tlsOk = p.tls13 === true || p.tls_version === "TLS1.3" || (p.ok === true && !p.tls_version);
     var h2Ok = p.h2 === true || p.alpn === "h2";
     html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;border-radius:9px;border:1px solid ' + (isP ? 'rgba(45,212,191,.45)' : 'var(--stroke2, rgba(255,255,255,.12))') + ';background:rgba(255,255,255,.02)">' +
       '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:12px;color:var(--accent)">' +
       '<input type="radio" name="s5SniPrimary" value="' + esc(p.sni) + '" style="width:auto" ' + (isP ? 'checked' : '') + ' onchange="s5PickPrimary(\'' + esc(p.sni) + '\')">' + esc(d.s5SniPrimary) + '</label>' +
       '<span class="mono ltr-num" style="font-size:12.5px;flex:1;min-width:140px;direction:ltr;text-align:left">' + esc(p.sni) + '</span>' +
       '<span class="badge ltr-num" style="font-size:11px;background:rgba(52,211,153,.12);color:var(--ok)">' + esc(rtt) + '</span>' +
-      '<span class="badge" style="font-size:11px;background:' + (tlsOk ? 'rgba(52,211,153,.12);color:var(--ok)' : 'rgba(248,113,113,.12);color:var(--bad)') + '">' + esc(tlsOk ? 'TLS1.3' : (p.tls_version || 'TLS?')) + '</span>' +
+      '<span class="badge" style="font-size:11px;background:' + (tlsOk ? 'rgba(52,211,153,.12);color:var(--ok)' : 'rgba(248,113,113,.12);color:var(--bad)') + '">' + esc(tlsOk ? (p.tls_version || 'TLS ok') : (p.tls_version || 'TLS?')) + '</span>' +
       '<span class="badge" style="font-size:11px;background:' + (h2Ok ? 'rgba(52,211,153,.12);color:var(--ok)' : 'rgba(248,113,113,.12);color:var(--bad)') + '">' + esc(h2Ok ? 'h2' : 'no-h2') + '</span>' +
       '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--muted)">' +
       '<input type="checkbox" class="s5SniBackupChk" style="width:auto" value="' + esc(p.sni) + '"' + (isP ? ' disabled' : (isB ? ' checked' : '')) + ' onchange="s5ToggleBackup(this.value, this.checked)">' + esc(d.s5SniBackups) + '</label>' +
@@ -2356,7 +2380,7 @@ async function s5Create(){
   };
   if(manualCode) body.connect_code = manualCode;
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
-  var tm = ac ? setTimeout(function(){ ac.abort(); }, 25000) : null;
+  var tm = ac ? setTimeout(function(){ ac.abort(); }, 45000) : null;
   if(btn) btn.disabled = true;
   try{
     var r = await fetch("/api/tunnel/create", {
@@ -2378,7 +2402,8 @@ async function s5Create(){
         '<div style="display:flex;gap:10px;flex-wrap:wrap">'+
         '<span data-side="1" style="padding:2px 8px;border-radius:8px;background:'+(s1?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s1?'var(--ok)':'var(--bad)')+';font-size:12px">Side 1: '+(s1?'✓ ok':'✗ '+esc(j.side1_error||''))+'</span>'+
         '<span data-side="2" style="padding:2px 8px;border-radius:8px;background:'+(s2?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s2?'var(--ok)':'var(--bad)')+';font-size:12px">Side 2: '+(s2?'✓ ok':'✗ '+esc(j.side2_error||''))+'</span>'+
-        '</div>';
+        '</div>'+
+        ((!s2 && d.s5Side2Hint) ? '<div id="s5Side2Hint" style="font-size:11.5px;color:var(--warn);margin-top:6px;line-height:1.6">'+esc(d.s5Side2Hint)+'</div>' : '');
     }
     if(j.ok){
       s5.connectCode = j.connect_code || manualCode || "";
@@ -2399,7 +2424,7 @@ async function s5Create(){
   }catch(e){
     if(tm) clearTimeout(tm);
     var isAbort = e && e.name === "AbortError";
-    msg.textContent = isAbort ? d.s5Timeout : ("error: " + e);
+    msg.textContent = isAbort ? (d.s5Timeout + " — " + (d.s5Side2Hint || "")) : ("error: " + e);
     msg.style.color = "var(--bad)";
   }finally{
     if(btn) btn.disabled = false;

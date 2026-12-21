@@ -7,12 +7,14 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +69,22 @@ func nodeTokenValue() string {
 	tokenMu.RLock()
 	defer tokenMu.RUnlock()
 	return nodeToken
+}
+
+// publicHost returns the host[:port] to embed in join commands / node links.
+// When the panel is opened over loopback we substitute this server's public IP.
+func publicHost(r *http.Request) string {
+	host := r.Host
+	hn := host
+	if i := strings.LastIndexByte(hn, ':'); i >= 0 {
+		hn = hn[:i]
+	}
+	if hn == "127.0.0.1" || hn == "localhost" || hn == "[::1]" || hn == "::1" {
+		if ip := nodeStr(selfNode(), "ip"); ip != "" && ip != "127.0.0.1" {
+			return ip + ":" + getPanelPort()
+		}
+	}
+	return host
 }
 
 // requireNodeToken authenticates node-to-node calls via Authorization: Bearer
@@ -329,7 +347,7 @@ func apiNodesInstallCmdHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	mother := r.URL.Query().Get("mother")
 	if mother == "" {
-		mother = r.Host
+		mother = publicHost(r)
 	}
 	token := nodeTokenValue()
 	port := r.URL.Query().Get("port")
@@ -358,133 +376,10 @@ func apiNodesInstallCmdHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // nodeInstallScript is the lightweight join template served at /install-node.sh.
-// It is a template string only; it is never executed by the panel itself.
-const nodeInstallScript = `#!/usr/bin/env bash
-# jooony-panel node join — run on a FOREIGN/IRAN server to join a mother panel.
-# Usage: curl -fsSL <mother>/install-node.sh | MOTHER_URL=<mother> NODE_TOKEN=<token> PANEL_PORT=<port> [ROLE=foreign] [SB_DIR=/opt/sb-tunnel] [GITHUB_URL=..] [MIRROR_URL=..] bash -
-set -uo pipefail
-LOG(){ printf '[node-join] %s\n' "$*" >&2; }
-have(){ command -v "$1" >/dev/null 2>&1; }
-: "${MOTHER_URL:?missing MOTHER_URL}"
-: "${NODE_TOKEN:?missing NODE_TOKEN}"
-PANEL_PORT="${PANEL_PORT:-7789}"
-ROLE="${ROLE:-foreign}"
-SB_DIR="${SB_DIR:-/opt/sb-tunnel}"
-ARCH="$(uname -m)"
-case "$ARCH" in
-  x86_64) ARCH=amd64 ;;
-  aarch64|arm64) ARCH=arm64 ;;
-  *) LOG "unsupported arch: $ARCH"; exit 1 ;;
-esac
-GITHUB_URL="${GITHUB_URL:-https://github.com/mjmjmull123-collab/jooony/releases/latest/download/jooony-panel-linux-${ARCH}}"
-MIRROR_URL="${MIRROR_URL:-http://sb.jooony.ir/jooony-panel-linux-${ARCH}}"
-MOTHER_URL="${MOTHER_URL%/}"
-MOTHER_BIN_URL="${MOTHER_BIN_URL:-${MOTHER_URL}/download/jooony-panel-linux-${ARCH}}"
-SINGBOX_VER="${SINGBOX_VER:-1.14.9}"
-SINGBOX_URL="https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VER}/sing-box-${SINGBOX_VER}-linux-${ARCH}.tar.gz"
-mkdir -p "$SB_DIR/bin"
-download_file(){
-  local url="$1" out="$2"
-  if have curl; then curl -fsSL --retry 2 --connect-timeout 15 --max-time 300 -o "$out" "$url"
-  elif have wget; then wget -q -O "$out" "$url"
-  else LOG "curl/wget required"; return 1; fi
-}
-pick_port(){
-  local p
-  for p in "$PANEL_PORT" 7789 7790 7791 7792 7793 8080 8081; do
-    [ -n "$p" ] || continue
-    if ! ss -ltn 2>/dev/null | grep -qE ":[${p}] "; then echo "$p"; return 0; fi
-  done
-  echo 7799
-}
-PANEL_PORT="$(pick_port)"
-# install jooony-panel binary: mother panel -> Iran mirror -> real GitHub repo
-tmp="$(mktemp)"; ok=0
-for url in "$MOTHER_BIN_URL" "$MIRROR_URL" "$GITHUB_URL"; do
-  [ -n "$url" ] || continue
-  if download_file "$url" "$tmp" && [ -s "$tmp" ] && [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -gt 1000000 ]; then
-    install -m 0755 "$tmp" "$SB_DIR/bin/jooony-panel"; ok=1; break
-  fi
-  LOG "download failed/unreachable: $url"
-done
-rm -f "$tmp"
-[ "$ok" = 1 ] || { LOG "failed to download jooony-panel binary"; exit 1; }
-LOG "jooony-panel -> $SB_DIR/bin/jooony-panel"
-# install sing-box if missing
-if [ ! -s "$SB_DIR/bin/sing-box" ]; then
-  LOG "installing sing-box ${SINGBOX_VER} ..."
-  tmp_tar="$(mktemp)"; dir="$(mktemp -d)"
-  if download_file "$SINGBOX_URL" "$tmp_tar" && tar -xzf "$tmp_tar" -C "$dir" 2>/dev/null; then
-    found="$(find "$dir" -name sing-box -type f 2>/dev/null | head -1)"
-    if [ -n "$found" ]; then install -m 0755 "$found" "$SB_DIR/bin/sing-box"; LOG "sing-box -> $SB_DIR/bin/sing-box"; fi
-  fi
-  rm -rf "$tmp_tar" "$dir"
-fi
-# panel.conf: raw password line (no "=") first, then KEY=value lines; upsert keys
-pw=""
-if [ -f "$SB_DIR/panel.conf" ]; then
-  pw="$(grep -v '=' "$SB_DIR/panel.conf" | head -1 | tr -d '[:space:]')"
-fi
-[ -n "$pw" ] || pw="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
-{
-  echo "$pw"
-  if [ -f "$SB_DIR/panel.conf" ]; then grep '=' "$SB_DIR/panel.conf" | grep -v -E '^(NODE_TOKEN|PANEL_PORT|ROLE_OVERRIDE)='; fi
-  echo "NODE_TOKEN=$NODE_TOKEN"
-  echo "PANEL_PORT=$PANEL_PORT"
-  echo "ROLE_OVERRIDE=$ROLE"
-} > "$SB_DIR/panel.conf"
-chmod 600 "$SB_DIR/panel.conf"
-# systemd unit
-cat > /etc/systemd/system/sb-tunnel.service <<UNIT
-[Unit]
-Description=sb-tunnel (sing-box)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=root
-WorkingDirectory=$SB_DIR
-ExecStart=$SB_DIR/bin/sing-box run -c $SB_DIR/config.json
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-cat > /etc/systemd/system/jooony-panel.service <<UNIT
-[Unit]
-Description=jooony-panel node
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=root
-Environment=SB_DIR=${SB_DIR} PANEL_PORT=${PANEL_PORT}
-ExecStart=${SB_DIR}/bin/jooony-panel
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-systemctl daemon-reload 2>/dev/null || true
-systemctl enable sb-tunnel.service 2>/dev/null || true
-systemctl enable --now jooony-panel.service 2>/dev/null || true
-# wait for healthy boot
-healthy=0
-for i in $(seq 1 30); do
-  if ss -ltn 2>/dev/null | grep -qE ":[${PANEL_PORT}] "; then
-    if have curl && curl -fsS --max-time 3 "http://127.0.0.1:${PANEL_PORT}/api/status" >/dev/null 2>&1; then healthy=1; break; fi
-    if [ "$i" -gt 3 ]; then healthy=1; break; fi
-  fi
-  sleep 1
-done
-[ "$healthy" = 1 ] && LOG "panel healthy" || LOG "panel not responding on /api/status yet"
-echo "[node-join] joined. Mother: $MOTHER_URL  Port: $PANEL_PORT  Role: $ROLE  Token: $NODE_TOKEN"
-echo "[node-join] add this node on the mother panel (سرورها tab) if not listed."
-`
+// Source of truth: panel/install-node.sh (embedded so mother and GitHub agree).
+//
+//go:embed install-node.sh
+var nodeInstallScript string
 
 // GET /install-node.sh — serve the node join template.
 func apiInstallNodeScriptHandler(w http.ResponseWriter, r *http.Request) {
@@ -715,15 +610,29 @@ func applySide(node map[string]interface{}, req *tunnelReq, label string) (inter
 	if token != "" {
 		httpReq.Header.Set("X-Node-Token", token)
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 12 * time.Second}
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return "", false, err.Error()
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			return "", false, "remote node timed out (may need updating or is unreachable)"
+		}
+		return "", false, "remote node unreachable: " + err.Error()
 	}
 	defer resp.Body.Close()
 	rb, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", false, string(rb)
+		body := strings.TrimSpace(string(rb))
+		if len(body) > 160 {
+			body = body[:160] + "…"
+		}
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed ||
+			resp.StatusCode == http.StatusUnauthorized {
+			return "", false, fmt.Sprintf("remote node returned %d — it is probably running an older version and needs an update", resp.StatusCode)
+		}
+		if body == "" {
+			body = "empty response"
+		}
+		return "", false, fmt.Sprintf("remote node returned %d: %s", resp.StatusCode, body)
 	}
 	var j map[string]interface{}
 	if err := json.Unmarshal(rb, &j); err != nil {
@@ -819,7 +728,17 @@ func postUpdateApply(node map[string]interface{}) (bool, string) {
 		return false, "node has no ip/port"
 	}
 	target := "http://" + net.JoinHostPort(ip, port) + "/api/update/apply"
-	body := map[string]interface{}{"url": ""} // remote node uses its default binary URL
+	// Hand the node our own /download/ URL so it can update straight from the
+	// mother panel even when GitHub and the Iran mirror are filtered.
+	src := ""
+	if me := selfNode(); true {
+		if mip := nodeStr(me, "ip"); mip != "" && mip != "127.0.0.1" {
+			src = "http://" + net.JoinHostPort(mip, getPanelPort()) + "/download/jooony-panel-linux-" + runtime.GOARCH
+		}
+	}
+	// url carries the same mother download link so older nodes (which only read
+	// "url") can also self-update while GitHub/the mirror are filtered.
+	body := map[string]interface{}{"url": src, "source_url": src}
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(b))
 	if err != nil {

@@ -67,7 +67,8 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "3.0.9"
+const panelVersion = "1.0.0"
+const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
 	if sbDirOverride != "" {
@@ -873,6 +874,12 @@ func apiSettingsPortHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "restart": true, "port": strconv.Itoa(p)})
 }
 
+// GET /api/session — lightweight auth probe that always answers 200 so the
+// login screen never produces a failed (401) request in the browser console.
+func apiSessionHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]interface{}{"ok": true, "authed": validSession(r)})
+}
+
 // GET /api/update/check — auth-gated. Fetches the mirror version.json
 // (http://sb.jooony.ir/version.json, overridable via UPDATE_URL), compares
 // latest vs panelVersion, returns {ok, current_version, latest_version,
@@ -889,37 +896,81 @@ func apiUpdateCheckHandler(w http.ResponseWriter, r *http.Request) {
 		"ok":              false,
 		"current_version": panelVersion,
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(updateMirrorURL())
-	if err != nil {
-		out["error"] = "update mirror unreachable: " + err.Error()
-		writeJSON(w, out)
-		return
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		out["error"] = "failed to read version.json: " + err.Error()
-		writeJSON(w, out)
-		return
-	}
-	if resp.StatusCode != http.StatusOK {
-		out["error"] = fmt.Sprintf("version mirror returned %d", resp.StatusCode)
-		writeJSON(w, out)
-		return
-	}
-	var vi struct {
+	type verInfo struct {
 		Version   string `json:"version"`
 		Changelog string `json:"changelog"`
 		URL       string `json:"url"`
 	}
-	if err := json.Unmarshal(body, &vi); err != nil {
-		out["error"] = "invalid version.json from mirror"
+	// Mirror (Iran) and GitHub releases API are queried in parallel, each with
+	// an 8s HTTP timeout, so the handler always answers inside the client's 10s
+	// AbortController window. Mirror wins when both answer.
+	mirrorCh := make(chan verInfo, 1)
+	ghCh := make(chan verInfo, 1)
+	go func() {
+		var vi verInfo
+		client := &http.Client{Timeout: 8 * time.Second}
+		resp, err := client.Get(updateMirrorURL())
+		if err != nil {
+			mirrorCh <- vi
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			mirrorCh <- vi
+			return
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		_ = json.Unmarshal(body, &vi)
+		mirrorCh <- vi
+	}()
+	go func() {
+		var vi verInfo
+		client := &http.Client{Timeout: 8 * time.Second}
+		req, err := http.NewRequest(http.MethodGet, "https://api.github.com/repos/"+githubRepo+"/releases/latest", nil)
+		if err != nil {
+			ghCh <- vi
+			return
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("User-Agent", "jooony-panel/"+panelVersion)
+		resp, err := client.Do(req)
+		if err != nil {
+			ghCh <- vi
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			ghCh <- vi
+			return
+		}
+		var rel struct {
+			TagName string `json:"tag_name"`
+			Body    string `json:"body"`
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if json.Unmarshal(body, &rel) == nil {
+			vi.Version = strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+			vi.Changelog = rel.Body
+			vi.URL = githubPanelBinaryURL()
+		}
+		ghCh <- vi
+	}()
+	mirrorVI := <-mirrorCh
+	ghVI := <-ghCh
+	vi := mirrorVI
+	source := "mirror"
+	if strings.TrimSpace(vi.Version) == "" {
+		vi = ghVI
+		source = "github"
+	}
+	latest := strings.TrimSpace(vi.Version)
+	if latest == "" {
+		out["mirror_down"] = true
+		out["error"] = "update mirror unreachable (sb.jooony.ir) and GitHub check failed"
 		writeJSON(w, out)
 		return
 	}
-	latest := strings.TrimSpace(vi.Version)
-	hasUpdate := latest != "" && latest != panelVersion
+	hasUpdate := latest != panelVersion
 	url := strings.TrimSpace(vi.URL)
 	if url == "" {
 		url = defaultPanelBinaryURL()
@@ -931,6 +982,7 @@ func apiUpdateCheckHandler(w http.ResponseWriter, r *http.Request) {
 		"has_update":      hasUpdate,
 		"changelog":       vi.Changelog,
 		"url":             url,
+		"source":          source,
 	})
 }
 
@@ -949,25 +1001,53 @@ func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		URL string `json:"url"`
+		// SourceURL: optional mother-panel URL, e.g.
+		// http://<mother>:<port>/download/jooony-panel-linux-<arch>. Lets a node
+		// update straight from the mother server while GitHub/mirror are filtered.
+		SourceURL string `json:"source_url"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	url := strings.TrimSpace(body.URL)
-	if url == "" {
-		url = defaultPanelBinaryURL()
+	// Candidate order: explicit url -> mother source_url -> Iran mirror -> GitHub.
+	var cands []string
+	add := func(u string) {
+		u = strings.TrimSpace(u)
+		if u == "" {
+			return
+		}
+		for _, c := range cands {
+			if c == u {
+				return
+			}
+		}
+		cands = append(cands, u)
 	}
+	add(body.URL)
+	add(body.SourceURL)
+	add(defaultPanelBinaryURL())
+	add(githubPanelBinaryURL())
 	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Get(url)
-	if err != nil {
+	var resp *http.Response
+	lastErr := "no download url"
+	for _, u := range cands {
+		r2, err := client.Get(u)
+		if err != nil {
+			lastErr = u + ": " + err.Error()
+			continue
+		}
+		if r2.StatusCode != http.StatusOK {
+			lastErr = u + ": HTTP " + strconv.Itoa(r2.StatusCode)
+			r2.Body.Close()
+			continue
+		}
+		resp = r2
+		break
+	}
+	if resp == nil {
 		w.WriteHeader(http.StatusBadGateway)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "download failed: " + err.Error()})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "download failed: " + lastErr})
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		w.WriteHeader(http.StatusBadGateway)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "download returned " + strconv.Itoa(resp.StatusCode)})
-		return
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -1049,6 +1129,10 @@ func updateMirrorURL() string {
 
 func defaultPanelBinaryURL() string {
 	return "http://sb.jooony.ir/jooony-panel-linux-" + runtime.GOARCH
+}
+
+func githubPanelBinaryURL() string {
+	return "https://github.com/" + githubRepo + "/releases/latest/download/jooony-panel-linux-" + runtime.GOARCH
 }
 
 // POST /api/service/action {unit, action} — start|stop|restart, allowlisted units only
@@ -1554,7 +1638,7 @@ func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, 
 	bpToken, bpTransport, bpSni, ports, bpUdp, wsPath, wsHost string) string {
 
 	switch mode {
-	case "reality", "hysteria2", "sni-spoof", "hy2", "sgo":
+	case "reality", "hysteria2", "anytls", "sni-spoof", "hy2", "sgo":
 		// jooony.sh line 1337:
 		// code="SB2:$(b64_code "SB2|$ip|$PORT|$UUID|${SNI_LIST%%,*}|$SNI_LIST|$PUB|$SID|$HYPASS|$OBFS")"
 		sniFirst := sniList
@@ -2346,7 +2430,7 @@ func apiServersHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	installCmd := buildNodeInstallCmd("http://"+r.Host, nodeTokenValue(), nodeStr(node, "port"), nodeStr(node, "role"))
+	installCmd := buildNodeInstallCmd("http://"+publicHost(r), nodeTokenValue(), nodeStr(node, "port"), nodeStr(node, "role"))
 	writeJSON(w, map[string]interface{}{
 		"ok":              true,
 		"id":              id,
@@ -2608,6 +2692,7 @@ func main() {
 	mux.HandleFunc("/api/probe/pair", apiProbePairHandler)
 	mux.HandleFunc("/api/probe/ports", apiProbePortsHandler)
 	mux.HandleFunc("/api/health", apiHealthHandler)
+	mux.HandleFunc("/api/session", apiSessionHandler)
 	mux.HandleFunc("/api/tunnel/apply-code", apiTunnelApplyCodeHandler)
 	mux.HandleFunc("/api/tunnel/status", apiTunnelStatusHandler)
 	mux.HandleFunc("/api/nodes/install-cmd", apiNodesInstallCmdHandler)

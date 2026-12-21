@@ -1,0 +1,20 @@
+# runtime config / secrets — never commit
+panel.conf
+servers.json
+state.conf
+config.json
+*.key
+*.pem
+*.crt
+*.log
+/opt/sb-tunnel/
+
+# build output
+jooony-panel
+jooony-panel-linux-*
+panel/jooony-panel
+panel/jooony-panel-linux-*
+panel/*_test.go
+panel/install-node.sh.bak
+node_modules/
+__pycache__/
