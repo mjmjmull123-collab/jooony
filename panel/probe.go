@@ -291,10 +291,21 @@ func portIsFree(port, proto string) (free, busy bool, detail string) {
 	if proto == "udp" {
 		network = "udp"
 	}
-	ln, err := net.Listen(network, "0.0.0.0:"+port)
-	if err == nil {
-		_ = ln.Close()
-		return true, false, ""
+	var ln net.Listener
+	var pc net.PacketConn
+	var err error
+	if network == "udp" {
+		pc, err = net.ListenPacket("udp", "0.0.0.0:"+port)
+		if err == nil {
+			_ = pc.Close()
+			return true, false, ""
+		}
+	} else {
+		ln, err = net.Listen("tcp", "0.0.0.0:"+port)
+		if err == nil {
+			_ = ln.Close()
+			return true, false, ""
+		}
 	}
 	busy = true
 	detail = err.Error()

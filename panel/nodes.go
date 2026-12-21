@@ -154,8 +154,9 @@ func nodeSummary(node map[string]interface{}) map[string]interface{} {
 		"role":    nodeStr(node, "role"),
 		"token":   nodeStr(node, "token"),
 		"is_self": isSelfNode(node),
-		"online":  nodeBool(node, "online"),
-		"rtt_ms":  nodeInt(node, "rtt_ms"),
+		"online":    nodeBool(node, "online"),
+		"rtt_ms":    nodeInt(node, "rtt_ms"),
+		"last_seen": nodeStr(node, "last_seen"),
 	}
 }
 

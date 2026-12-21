@@ -1655,8 +1655,8 @@ function render(data){
   loadSNI();
 }
 function esc(s){
-  return String(s).replace(/[&<>\"']/g, function(c){
-    return {"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;"}[c];
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
   });
 }
 
@@ -1936,9 +1936,9 @@ function renderProbeResult(engines, bestMatch){
 }
 
 function loadSniScan(){
-  fetch("/api/sni/scan", {credentials:"same-origin"})
+  fetch("/api/sni/status", {credentials:"same-origin"})
   .then(function(r){ return r.json(); }).then(function(j){
-    s5.sniResults = (j && j.ok && j.results) || [];
+    s5.sniResults = (j && j.ok && j.snis) || [];
     s5.sniScanTime = new Date().toLocaleString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
     s5.hcaptchaReachable = null;
     var ac = new AbortController();
@@ -2748,7 +2748,7 @@ function updateAllNodes(){
     var lines = [];
     if(!j || !j.ok){ msg.textContent = (j && j.error) || (lang==="fa"?"خطا":"error"); msg.style.color = "var(--bad)"; return; }
     (j.results || []).forEach(function(n){
-      lines.push((n.ok ? "✓ " : "✗ ") + esc(n.name || n.id) + (n.ok ? "" : (" — " + esc(n.error || ""))));
+      lines.push((n.ok ? "✓ " : "✗ ") + (n.name || n.id) + (n.ok ? "" : (" — " + (n.error || ""))));
     });
     if(!lines.length) lines.push(lang==="fa"?"نود ریموت ثبت نشده":"No remote nodes");
     msg.textContent = lines.join("  ·  ");
@@ -2764,7 +2764,7 @@ function updateAllNodes(){
 function updateNode(id, name){
   var msg = document.getElementById("srvUpdateMsg");
   var d = I18N[lang];
-  msg.textContent = (lang==="fa" ? "در حال به‌روزرسانی " : "Updating ") + esc(name) + "…";
+  msg.textContent = (lang==="fa" ? "در حال به‌روزرسانی " : "Updating ") + name + "…";
   msg.style.color = "var(--muted)";
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   var tm = ac ? setTimeout(function(){ ac.abort(); }, 25000) : null;
@@ -2772,8 +2772,8 @@ function updateNode(id, name){
   .then(function(r){ if(tm) clearTimeout(tm); return r.json(); })
   .then(function(j){
     var n = (j && j.results && j.results[0]) || {};
-    if(n.ok){ msg.textContent = esc(name) + " — " + (lang==="fa"?"به‌روز شد":"updated"); msg.style.color = "var(--ok)"; }
-    else { msg.textContent = esc(name) + " — " + (lang==="fa"?"خطا":"failed") + ": " + esc(n.error || ""); msg.style.color = "var(--bad)"; }
+    if(n.ok){ msg.textContent = name + " — " + (lang==="fa"?"به‌روز شد":"updated"); msg.style.color = "var(--ok)"; }
+    else { msg.textContent = name + " — " + (lang==="fa"?"خطا":"failed") + ": " + (n.error || ""); msg.style.color = "var(--bad)"; }
     loadServers();
   }).catch(function(e){ if(tm) clearTimeout(tm); msg.textContent = (e && e.name === "AbortError") ? d.s5Timeout : "error"; msg.style.color = "var(--bad)"; });
 }
@@ -2839,7 +2839,7 @@ try{
   // always fall back to the login view so something is visible.
   showLogin();
 }
-refreshTunnel();
+if(appView && !appView.classList.contains("hidden")) refreshTunnel();
 </script>
 </body>
 </html>
