@@ -1943,7 +1943,7 @@ function loadSniScan(){
     s5.hcaptchaReachable = null;
     var ac = new AbortController();
     var t = setTimeout(function(){ ac.abort(); }, 5000);
-    fetch("https://hcaptcha.com/", {method:"HEAD", signal: ac.signal, credentials:"omit"})
+    fetch("https://hcaptcha.com/", {method:"HEAD", mode:"no-cors", signal: ac.signal, credentials:"omit"})
     .then(function(){ clearTimeout(t); s5.hcaptchaReachable = true; })
     .catch(function(){ clearTimeout(t); s5.hcaptchaReachable = false; });
   }).catch(function(){ s5.sniResults = []; s5.hcaptchaReachable = false; });
