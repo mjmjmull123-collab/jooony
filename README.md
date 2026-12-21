@@ -34,6 +34,20 @@ curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/pane
   PANEL_PORT=7788 SB_DIR=/opt/sb-tunnel bash -
 ```
 
+## Uninstall
+
+```bash
+jooony uninstall            # asks y/N; add -y to skip
+```
+
+Remote 1-line fallback:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash
+```
+
+It removes **only** `jooony-panel`, `sb-tunnel`, `/opt/sb-tunnel`, and `/usr/local/bin/jooony` — nothing else (3x-ui, Marzban, gre-panel, Docker and other folders are untouched).
+
 ## Engines (4 focused transports)
 
 - **VLESS + Reality** — real TLS camouflage, SNI **multi-pick scanner** (primary + backups), **auto-failover** to the next healthy SNI every 10 minutes or on failure.

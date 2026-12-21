@@ -114,6 +114,39 @@ UNIT
 systemctl daemon-reload 2>/dev/null || true
 systemctl enable sb-tunnel.service 2>/dev/null || true
 systemctl enable --now jooony-panel.service 2>/dev/null || true
+
+# jooony CLI wrapper (status / uninstall)
+cat > /usr/local/bin/jooony <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+
+uninstall_panel() {
+  local ans="${1:-}"
+  if [ -z "$ans" ]; then
+    read -r -p "Remove jooony-panel, sb-tunnel and /opt/sb-tunnel? [y/N] " ans || true
+  fi
+  case "${ans:-}" in
+    -y|y|Y|yes|YES) ;;
+    *) echo "aborted"; return 1 ;;
+  esac
+  systemctl stop jooony-panel sb-tunnel 2>/dev/null || true
+  systemctl disable jooony-panel sb-tunnel 2>/dev/null || true
+  rm -f /etc/systemd/system/jooony-panel.service \
+        /etc/systemd/system/sb-tunnel.service \
+        /usr/local/bin/jooony
+  systemctl daemon-reload 2>/dev/null || true
+  rm -rf /opt/sb-tunnel
+  echo "jooony uninstalled: jooony-panel, sb-tunnel, /opt/sb-tunnel removed. Other services untouched."
+}
+
+case "${1:-}" in
+  uninstall) uninstall_panel "${2:-}" ;;
+  status) systemctl status jooony-panel sb-tunnel --no-pager ;;
+  *) echo "Usage: jooony {uninstall [-y]|status}"; exit 1 ;;
+esac
+EOF
+chmod 0755 /usr/local/bin/jooony
+
 # wait for healthy boot
 healthy=0
 for i in $(seq 1 30); do

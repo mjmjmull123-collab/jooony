@@ -34,6 +34,20 @@ curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/pane
   PANEL_PORT=7788 SB_DIR=/opt/sb-tunnel bash -
 ```
 
+## حذف (Uninstall)
+
+```bash
+jooony uninstall            # با تأیید y/N؛ برای رد کردن پرسش -y
+```
+
+اجرای یک‌خطی از راه دور:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash
+```
+
+فقط `jooony-panel`، `sb-tunnel`، `/opt/sb-tunnel` و `/usr/local/bin/jooony` حذف می‌شوند — هیچ چیز دیگری (3x-ui، مرزبان، gre-panel، Docker یا پوشه‌های دیگر) دست نمی‌خورد.
+
 ## موتورها (۴ موتور متمرکز)
 
 - **VLESS + Reality** — استتار واقعی TLS، **اسکنر چندگانهٔ SNI** (اصلی + پشتیبان)، **تعویض خودکار** به SNI سالم بعدی هر ۱۰ دقیقه یا هنگام خطا.
