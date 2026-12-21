@@ -508,11 +508,11 @@ type tunnelReq struct {
 	Ports       string `json:"ports"`
 
 	// Multi-node pairing
-	EntryIP  string `json:"entry_ip"`
-	ExitIP   string `json:"exit_ip"`
-	EntryID  string `json:"entry_id"`
-	ExitID   string `json:"exit_id"`
-	TunName  string `json:"tun_name"`
+	EntryIP string `json:"entry_ip"`
+	ExitIP  string `json:"exit_ip"`
+	EntryID string `json:"entry_id"`
+	ExitID  string `json:"exit_id"`
+	TunName string `json:"tun_name"`
 
 	// BackPack
 	Token     string `json:"token"`
@@ -527,15 +527,18 @@ type tunnelReq struct {
 	Fragment string `json:"fragment"`
 
 	// Hysteria2 / AnyTLS engine-specific hints (stored; applyDirect reads crypto from state.conf)
-	Obfs    string `json:"obfs"`
-	Password string `json:"password"`
-	BW      string `json:"bw"`
-	TLS     string `json:"tls"`
-	Padding bool   `json:"padding"`
+	Obfs      string `json:"obfs"`
+	Password  string `json:"password"`
+	BW        string `json:"bw"`
+	TLS       string `json:"tls"`
+	Padding   bool   `json:"padding"`
 	SpoofPort string `json:"spoof_port"`
 
 	// Forward UDP alongside TCP (port +1 for each forwarded port)
 	FwdUdp bool `json:"fwd_udp"`
+
+	// Auto-failover toggle carried from Step 3
+	AutoSNI bool `json:"auto_sni"`
 
 	// sing-box ws / httpupgrade (Direct: Foreign=Side1, Iran=Side2)
 	WSPath string `json:"ws_path"`
@@ -618,6 +621,23 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 			code = 400
 		}
 		return nil, code, err
+	}
+	// Persist tunnel meta for edit prefill + respect Step-3 auto-failover toggle.
+	meta := map[string]string{}
+	if req.TunName != "" {
+		meta["TUN_NAME"] = req.TunName
+	}
+	if req.EntryIP != "" {
+		meta["ENTRY_IP"] = req.EntryIP
+	}
+	if req.ExitIP != "" {
+		meta["EXIT_IP"] = req.ExitIP
+	}
+	if req.AutoSNI {
+		SetAutoSNI(true)
+	}
+	if len(meta) > 0 {
+		_ = setState(meta)
 	}
 	// 45s auto-rollback timer (same contract as before)
 	rollback.mu.Lock()
@@ -1006,8 +1026,8 @@ WantedBy=multi-user.target
 		"ok": true, "mode": "sni-spoof", "role": "iran", "port": cf["PORT"],
 		"sni": cf["SNI_FIRST"], "fake_sni": fakeSNI, "fragment": fragment,
 		"sgo_port": sgoPort, "connect_code": req.ConnectCode,
-		"files":   []string{sbPath("config.json"), sbPath("sgo.ini"), up},
-		"units":   []string{"sb-tunnel.service", "sb-tunnel-sgo.service"},
+		"files":    []string{sbPath("config.json"), sbPath("sgo.ini"), up},
+		"units":    []string{"sb-tunnel.service", "sb-tunnel-sgo.service"},
 		"rollback": true, "rollback_s": 45,
 	}, nil
 }
@@ -1031,7 +1051,7 @@ func buildWSConfig(isForeign bool, peer, port, uuid, path, host, forwardPorts st
 		path = "/"
 	}
 	cfg := map[string]interface{}{
-		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
+		"log":       map[string]interface{}{"level": "warn", "timestamp": true},
 		"outbounds": []map[string]interface{}{{"type": "direct", "tag": "direct"}},
 	}
 	if isForeign {
@@ -1404,8 +1424,8 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 		return map[string]interface{}{
 			"ok": true, "mode": "backpack", "role": "iran", "port": port, "ip": ip,
 			"token": token, "transport": transport, "connect_code": code,
-			"files":   []string{sbPath("backpack.toml")},
-			"units":   units,
+			"files":    []string{sbPath("backpack.toml")},
+			"units":    units,
 			"rollback": true, "rollback_s": 45,
 		}, nil
 	}
@@ -1475,9 +1495,9 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 		return nil, err
 	}
 	return map[string]interface{}{
-		"ok":           true, "mode": "backpack", "role": "foreign", "port": port,
+		"ok": true, "mode": "backpack", "role": "foreign", "port": port,
 		"connect_code": code, "files": []string{sbPath("backpack.toml")},
-		"units":        units, "rollback": true, "rollback_s": 45,
+		"units": units, "rollback": true, "rollback_s": 45,
 	}, nil
 }
 
@@ -1506,8 +1526,8 @@ func buildAnyTLSForeignConfig(port, uuid, password, obfs, sni string) ([]byte, e
 		},
 	}
 	cfg := map[string]interface{}{
-		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
-		"inbounds": inbounds,
+		"log":       map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds":  inbounds,
 		"outbounds": []map[string]interface{}{{"type": "direct", "tag": "direct"}},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -1533,15 +1553,15 @@ func buildAnyTLSIranConfig(peer, port, uuid, sid, sni, password, obfs, ports str
 			"server_port": portNum,
 			"password":    password,
 			"tls": map[string]interface{}{
-				"enabled":      true,
-				"server_name":  sni,
-				"insecure":     true,
+				"enabled":     true,
+				"server_name": sni,
+				"insecure":    true,
 			},
 		},
 	}
 	cfg := map[string]interface{}{
-		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
-		"inbounds": inbounds,
+		"log":       map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds":  inbounds,
 		"outbounds": outbounds,
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -1675,5 +1695,3 @@ func applyAnyTLS(req *tunnelReq) (map[string]interface{}, error) {
 	return directResult(mode, "iran", cf["PORT"], cf["SNI_FIRST"], req.ConnectCode,
 		[]string{sbPath("config.json")}), nil
 }
-
-

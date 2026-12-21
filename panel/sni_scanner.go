@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -26,24 +27,27 @@ var defaultSNIs = []string{
 }
 
 const (
-	sniScanTimeout     = 8 * time.Second
-	sniWorkerCount     = 8
-	sniFailThreshold   = 3
-	sniAutoInterval    = 10 * time.Minute
-	sniStoreName       = "reality_snis.json"
-	sniEventLogName    = "sni_events.log"
-	sniRoleReality     = "reality"
+	sniScanTimeout   = 8 * time.Second
+	sniWorkerCount   = 8
+	sniFailThreshold = 3
+	sniAutoInterval  = 10 * time.Minute
+	sniStoreName     = "reality_snis.json"
+	sniEventLogName  = "sni_events.log"
+	sniRoleReality   = "reality"
 )
 
 type sniProbe struct {
-	SNI       string    `json:"sni"`
-	TCPTms    float64   `json:"tcp_ms"`
-	TLSTms    float64   `json:"tls_ms"`
-	RTTMs     float64   `json:"rtt_ms"`
-	OK        bool      `json:"ok"`
-	ALPN      string    `json:"alpn"`
-	FailCount int       `json:"fail_count"`
-	LastCheck time.Time `json:"last_check"`
+	SNI        string    `json:"sni"`
+	TCPTms     float64   `json:"tcp_ms"`
+	TLSTms     float64   `json:"tls_ms"`
+	RTTMs      float64   `json:"rtt_ms"`
+	OK         bool      `json:"ok"`
+	ALPN       string    `json:"alpn"`
+	TLS13      bool      `json:"tls13"`
+	H2         bool      `json:"h2"`
+	TLSVersion string    `json:"tls_version"`
+	FailCount  int       `json:"fail_count"`
+	LastCheck  time.Time `json:"last_check"`
 }
 
 type sniStoreT struct {
@@ -58,7 +62,7 @@ var (
 	sniMu    sync.Mutex
 )
 
-func sniDir() string { return sbDir() + "/panel" }
+func sniDir() string       { return sbDir() + "/panel" }
 func sniStorePath() string { return filepath.Join(sniDir(), sniStoreName) }
 func sniEventPath() string { return filepath.Join(sniDir(), sniEventLogName) }
 
@@ -120,7 +124,17 @@ func probeSNI(sni string) sniProbe {
 	p.TLSTms = float64(time.Since(t1).Nanoseconds()) / 1e6
 	p.RTTMs = float64(time.Since(t0).Nanoseconds()) / 1e6
 	p.ALPN = state.NegotiatedProtocol
-	p.OK = state.Version >= tls.VersionTLS13
+	p.TLS13 = state.Version >= tls.VersionTLS13
+	p.H2 = state.NegotiatedProtocol == "h2"
+	switch state.Version {
+	case tls.VersionTLS13:
+		p.TLSVersion = "TLS1.3"
+	case tls.VersionTLS12:
+		p.TLSVersion = "TLS1.2"
+	default:
+		p.TLSVersion = "TLS?"
+	}
+	p.OK = p.TLS13 && p.H2
 	return p
 }
 
@@ -161,8 +175,8 @@ func scanAll() []sniProbe {
 	}
 	sniStore.SNIList = results
 	sniStore.Updated = time.Now()
-	sniMu.Unlock()
 	_ = saveSNIStoreLocked()
+	sniMu.Unlock()
 	return results
 }
 
@@ -232,13 +246,17 @@ func rttFor(sni string) float64 {
 }
 
 // bestHealthySNIExcluding returns the lowest-RTT healthy SNI other than exclude.
-func bestHealthySNIExcluding(exclude string) string {
+// When allowed is non-empty, only SNIs from the user-selected SNI_LIST are eligible.
+func bestHealthySNIExcluding(exclude string, allowed map[string]bool) string {
 	sniMu.Lock()
 	defer sniMu.Unlock()
 	var best string
 	var bestRtt float64
 	for _, p := range sniStore.SNIList {
 		if p.SNI == exclude || !p.OK {
+			continue
+		}
+		if len(allowed) > 0 && !allowed[p.SNI] {
 			continue
 		}
 		if best == "" || p.RTTMs < bestRtt {
@@ -297,8 +315,8 @@ func switchRealitySNI(newSNI string) error {
 	}
 	sniMu.Lock()
 	sniStore.Active = newSNI
-	sniMu.Unlock()
 	_ = saveSNIStoreLocked()
+	sniMu.Unlock()
 	logSNIEvent("failover", newSNI, "active Reality SNI switched")
 	return nil
 }
@@ -342,8 +360,8 @@ func sniAutoTick() {
 		sniStore.SNIList = append(sniStore.SNIList, p)
 	}
 	sniStore.Updated = time.Now()
-	sniMu.Unlock()
 	_ = saveSNIStoreLocked()
+	sniMu.Unlock()
 
 	if p.OK {
 		logSNIEvent("probe", active, "reachable")
@@ -354,7 +372,13 @@ func sniAutoTick() {
 	if fc < sniFailThreshold {
 		return
 	}
-	next := bestHealthySNIExcluding(active)
+	allowed := map[string]bool{}
+	for _, s := range strings.Split(sc["SNI_LIST"], ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			allowed[s] = true
+		}
+	}
+	next := bestHealthySNIExcluding(active, allowed)
 	if next == "" {
 		logSNIEvent("failover", active, "no healthy SNI available")
 		return

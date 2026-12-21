@@ -3,13 +3,14 @@ package main
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/x509"
-	"encoding/pem"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
@@ -66,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "3.0.8"
+const panelVersion = "3.0.9"
 
 func sbDir() string {
 	if sbDirOverride != "" {
@@ -132,12 +133,12 @@ func sslInfo() map[string]interface{} {
 // --- Role / IP detection ---
 
 type RoleInfo struct {
-	Role     string `json:"role"`      // iran | foreign | unknown
-	Source   string `json:"source"`    // geoip | state.conf | manual | unknown
-	IPv4     string `json:"ipv4"`
-	IPv6     string `json:"ipv6"`
-	Country  string `json:"country"`   // ISO-2 or ""
-	City     string `json:"city"`
+	Role    string `json:"role"`   // iran | foreign | unknown
+	Source  string `json:"source"` // geoip | state.conf | manual | unknown
+	IPv4    string `json:"ipv4"`
+	IPv6    string `json:"ipv6"`
+	Country string `json:"country"` // ISO-2 or ""
+	City    string `json:"city"`
 }
 
 // panelConfPath resolves the panel.conf file, honoring SB_DIR for dry-run
@@ -573,7 +574,7 @@ func getUnits() []map[string]interface{} {
 
 func getStateConf() map[string]string {
 	res := map[string]string{}
-	b, err := os.ReadFile(sbDir()+"/state.conf")
+	b, err := os.ReadFile(sbDir() + "/state.conf")
 	if err != nil {
 		return res
 	}
@@ -661,6 +662,7 @@ func requireAuthOrNodeToken(w http.ResponseWriter, r *http.Request) bool {
 
 func writeJSON(w http.ResponseWriter, v interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(v)
 }
 
@@ -884,7 +886,7 @@ func apiUpdateCheckHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]interface{}{
-		"ok":             false,
+		"ok":              false,
 		"current_version": panelVersion,
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
@@ -1389,11 +1391,11 @@ func apiBackupHandler(w http.ResponseWriter, r *http.Request) {
 // --- Tunnel mode & validation ---
 
 var validModes = map[string]bool{
-	"reality":    true,
-	"hysteria2":  true,
-	"anytls":     true,
-	"sni-spoof":  true,
-	"backpack":   true,
+	"reality":   true,
+	"hysteria2": true,
+	"anytls":    true,
+	"sni-spoof": true,
+	"backpack":  true,
 }
 
 var sniRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
@@ -1604,14 +1606,14 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 				"type":        "vless",
 				"tag":         "reality-" + strconv.Itoa(i),
 				"listen":      "::",
-				"listen_port":  lp,
+				"listen_port": lp,
 				"users":       []map[string]interface{}{{"name": "sb", "uuid": uuid}},
 				"tls": map[string]interface{}{
 					"enabled":     true,
 					"server_name": sni,
 					"reality": map[string]interface{}{
 						"enabled":     true,
-						"handshake": map[string]interface{}{"server": sni, "server_port": 443},
+						"handshake":   map[string]interface{}{"server": sni, "server_port": 443},
 						"private_key": priv,
 						"short_id":    []string{sid},
 					},
@@ -1622,13 +1624,13 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 	}
 	// Hysteria2 inbound — listen_port is integer
 	inbounds = append(inbounds, map[string]interface{}{
-		"type":          "hysteria2",
-		"tag":           "hy2-in",
-		"listen":        "::",
-		"listen_port":   portNum,
-		"users":         []map[string]interface{}{{"name": "sb", "password": hypass}},
-		"obfs":          map[string]interface{}{"type": "salamander", "password": obfs},
-		"tls":           map[string]interface{}{
+		"type":        "hysteria2",
+		"tag":         "hy2-in",
+		"listen":      "::",
+		"listen_port": portNum,
+		"users":       []map[string]interface{}{{"name": "sb", "password": hypass}},
+		"obfs":        map[string]interface{}{"type": "salamander", "password": obfs},
+		"tls": map[string]interface{}{
 			"enabled":          true,
 			"alpn":             []string{"h3"},
 			"certificate_path": sbDir() + "/cert.pem",
@@ -1637,8 +1639,8 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 	})
 
 	cfg := map[string]interface{}{
-		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
-		"inbounds": inbounds,
+		"log":       map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds":  inbounds,
 		"outbounds": []map[string]interface{}{{"type": "direct", "tag": "direct"}},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -1667,7 +1669,7 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports,
 			"type":        "hysteria2",
 			"tag":         "tunnel",
 			"server":      peer,
-			"server_port":  portNum,
+			"server_port": portNum,
 			"password":    hypass,
 			"obfs":        map[string]interface{}{"type": "salamander", "password": obfs},
 			"tls": map[string]interface{}{
@@ -1713,8 +1715,8 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports,
 	}
 
 	cfg := map[string]interface{}{
-		"log":      map[string]interface{}{"level": "warn", "timestamp": true},
-		"inbounds": inbounds,
+		"log":       map[string]interface{}{"level": "warn", "timestamp": true},
+		"inbounds":  inbounds,
 		"outbounds": outbounds,
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -1841,11 +1843,49 @@ func apiTunnelViewHandler(w http.ResponseWriter, r *http.Request) {
 	if v := sc[codeKey]; v != "" {
 		connectCode = v
 	}
+	// Edit prefill metadata: saved tunnel meta (state.conf) with fallbacks
+	// derived from role + the other registered node so editing an existing
+	// tunnel always yields non-empty Entry/Exit, ports, name, engine, SNI.
+	name := sc["TUN_NAME"]
+	role := sc["ROLE"]
+	peer := sc["PEER"]
+	if peer == "" {
+		peer = otherNodeIP()
+	}
+	selfIP := sc["IP"]
+	if selfIP == "" {
+		selfIP = localIP()
+	}
+	entryIP := sc["ENTRY_IP"]
+	exitIP := sc["EXIT_IP"]
+	if entryIP == "" || exitIP == "" {
+		if role == "iran" {
+			if entryIP == "" {
+				entryIP = peer
+			}
+			if exitIP == "" {
+				exitIP = selfIP
+			}
+		} else {
+			if entryIP == "" {
+				entryIP = selfIP
+			}
+			if exitIP == "" {
+				exitIP = peer
+			}
+		}
+	}
 	writeJSON(w, map[string]interface{}{
 		"ok":           true,
 		"mode":         mode,
 		"port":         port,
 		"sni":          sni,
+		"name":         name,
+		"peer":         peer,
+		"entry_ip":     entryIP,
+		"exit_ip":      exitIP,
+		"ports":        sc["PORTS"],
+		"sni_list":     sc["SNI_LIST"],
 		"connect_code": connectCode,
 		"config":       readConfigJSON(),
 		"rollback":     rollbackPending(),
@@ -1877,10 +1917,10 @@ func decodeTunnelReq(w http.ResponseWriter, r *http.Request) (*tunnelReq, bool) 
 }
 
 // POST /api/tunnel/create — two entry points:
-//   1) Manual SB2 fallback: {connect_code, ...} → apply locally (standalone server).
-//   2) Real 2-server pairing: {entry_id/entry_ip, exit_id/exit_ip, mode, port, sni, ...}
-//      Side 1 (entry/foreign) creates the SB2 code; Side 2 (exit/iran) applies it.
-//      Honest per-side success/failure is returned (side1_ok, side2_ok).
+//  1. Manual SB2 fallback: {connect_code, ...} → apply locally (standalone server).
+//  2. Real 2-server pairing: {entry_id/entry_ip, exit_id/exit_ip, mode, port, sni, ...}
+//     Side 1 (entry/foreign) creates the SB2 code; Side 2 (exit/iran) applies it.
+//     Honest per-side success/failure is returned (side1_ok, side2_ok).
 func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeTunnelReq(w, r)
 	if !ok {
@@ -1904,6 +1944,51 @@ func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ExitID == "" && req.ExitIP == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit_id or exit_ip required"})
+		return
+	}
+	// Fill entry/exit from state.conf when the UI only knows the current tunnel.
+	if req.EntryIP == "" || req.ExitIP == "" {
+		sc := getStateConf()
+		if req.EntryIP == "" {
+			req.EntryIP = sc["ENTRY_IP"]
+		}
+		if req.ExitIP == "" {
+			req.ExitIP = sc["EXIT_IP"]
+		}
+		if req.EntryIP == "" || req.ExitIP == "" {
+			peer := sc["PEER"]
+			if peer == "" {
+				peer = otherNodeIP()
+			}
+			selfIP := sc["IP"]
+			if selfIP == "" {
+				selfIP = localIP()
+			}
+			if sc["ROLE"] == "iran" {
+				if req.EntryIP == "" {
+					req.EntryIP = peer
+				}
+				if req.ExitIP == "" {
+					req.ExitIP = selfIP
+				}
+			} else {
+				if req.EntryIP == "" {
+					req.EntryIP = selfIP
+				}
+				if req.ExitIP == "" {
+					req.ExitIP = peer
+				}
+			}
+		}
+	}
+	if req.EntryIP == "" && req.EntryID == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "entry_id or entry_ip required"})
+		return
+	}
+	if req.ExitIP == "" && req.ExitID == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit_id or exit_ip required"})
 		return
@@ -1978,6 +2063,145 @@ func apiTunnelRollbackHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "rolled_back": true})
 }
 
+// otherNodeIP returns the first registered non-self node IP (fallback peer
+// when state.conf has no PEER, e.g. legacy single-side meta).
+func otherNodeIP() string {
+	res := readServers()
+	nodes, _ := res["nodes"].([]map[string]interface{})
+	for _, n := range nodes {
+		if isSelfNode(n) {
+			continue
+		}
+		if ip := nodeStr(n, "ip"); ip != "" {
+			return ip
+		}
+	}
+	return ""
+}
+
+// systemdUnitActive reports whether a unit is active (bounded 3s, read-only).
+func systemdUnitActive(unit string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "systemctl", "is-active", unit).Output()
+	return strings.TrimSpace(string(out))
+}
+
+// tcpDialRTT measures a real TCP connect + RTT in ms to host:port.
+func tcpDialRTT(host, port string, timeout time.Duration) (bool, float64, string) {
+	if host == "" || !validPortNum(port) {
+		return false, 0, "invalid host or port"
+	}
+	start := time.Now()
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), timeout)
+	ms := float64(time.Since(start).Nanoseconds()) / 1e6
+	if err != nil {
+		return false, ms, err.Error()
+	}
+	_ = conn.Close()
+	return true, ms, ""
+}
+
+// POST /api/tunnel/ping — honest service + peer TCP reachability + RTT.
+func apiTunnelPingHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	sc := getStateConf()
+	peer := sc["PEER"]
+	if peer == "" {
+		peer = otherNodeIP()
+	}
+	port := sc["PORT"]
+	if port == "" {
+		port = "8443"
+	}
+	unitState := systemdUnitActive("sb-tunnel.service")
+	active := unitState == "active"
+	tcpOK, rttMS, tcpErr := tcpDialRTT(peer, port, 4*time.Second)
+	fwd := []map[string]interface{}{}
+	for _, p := range strings.Fields(sc["PORTS"]) {
+		p = strings.TrimPrefix(p, "=")
+		if i := strings.IndexByte(p, '='); i >= 0 {
+			p = p[:i]
+		}
+		if !validPortNum(p) {
+			continue
+		}
+		ok, ms, e := tcpDialRTT(peer, p, 4*time.Second)
+		item := map[string]interface{}{"port": p, "tcp_ok": ok, "rtt_ms": ms}
+		if e != "" {
+			item["error"] = e
+		}
+		fwd = append(fwd, item)
+	}
+	writeJSON(w, map[string]interface{}{
+		"ok":        true,
+		"mode":      panelMode(sc["MODE"]),
+		"service":   unitState,
+		"active":    active,
+		"peer":      peer,
+		"port":      port,
+		"tcp_ok":    tcpOK,
+		"rtt_ms":    rttMS,
+		"tcp_error": tcpErr,
+		"forwarded": fwd,
+	})
+}
+
+// POST /api/tunnel/delete — stop & disable sb-tunnel.service and clear tunnel
+// state/config. Never touches panel.conf, servers.json, or other panels.
+func apiTunnelDeleteHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	rollback.mu.Lock()
+	if rollback.timer != nil {
+		rollback.timer.Stop()
+		rollback.timer = nil
+	}
+	rollback.pending = false
+	rollback.mu.Unlock()
+	unitMsgs := []string{}
+	if isLiveServer() {
+		for _, action := range []string{"stop", "disable"} {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			out, err := exec.CommandContext(ctx, "systemctl", action, "sb-tunnel.service").CombinedOutput()
+			cancel()
+			if err != nil && !strings.Contains(string(out), "not loaded") {
+				unitMsgs = append(unitMsgs, action+": "+strings.TrimSpace(string(out))+": "+err.Error())
+			} else {
+				unitMsgs = append(unitMsgs, action+": ok")
+			}
+		}
+	}
+	removed := []string{}
+	for _, f := range []string{"/config.json", "/state.conf"} {
+		p := sbDir() + f
+		if err := os.Remove(p); err == nil {
+			removed = append(removed, f)
+		} else if !os.IsNotExist(err) {
+			w.WriteHeader(http.StatusInternalServerError)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "remove " + f + ": " + err.Error()})
+			return
+		}
+	}
+	writeJSON(w, map[string]interface{}{
+		"ok":      true,
+		"deleted": true,
+		"units":   unitMsgs,
+		"removed": removed,
+	})
+}
+
 // -------- Reality Smart SNI scanner + auto-failover API --------
 
 // GET /api/sni/status — active Reality SNI, RTT, auto-toggle for the UI badge
@@ -1994,15 +2218,15 @@ func apiSNIStatusHandler(w http.ResponseWriter, r *http.Request) {
 	snis := sniStore.SNIList
 	sniMu.Unlock()
 	writeJSON(w, map[string]interface{}{
-		"ok":           true,
-		"mode":         mode,
-		"active":       active,
+		"ok":            true,
+		"mode":          mode,
+		"active":        active,
 		"active_rtt_ms": rttMs,
-		"active_ok":    ok,
-		"auto":         auto,
-		"count":        count,
-		"snis":         snis,
-		"updated":      updated.Format(time.RFC3339),
+		"active_ok":     ok,
+		"auto":          auto,
+		"count":         count,
+		"snis":          snis,
+		"updated":       updated.Format(time.RFC3339),
 	})
 }
 
@@ -2019,13 +2243,16 @@ func apiSNIScanHandler(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]interface{}, 0, len(res))
 	for _, p := range res {
 		out = append(out, map[string]interface{}{
-			"sni":        p.SNI,
-			"tcp_ms":     p.TCPTms,
-			"tls_ms":     p.TLSTms,
-			"rtt_ms":     p.RTTMs,
-			"ok":         p.OK,
-			"alpn":       p.ALPN,
-			"fail_count": p.FailCount,
+			"sni":         p.SNI,
+			"tcp_ms":      p.TCPTms,
+			"tls_ms":      p.TLSTms,
+			"rtt_ms":      p.RTTMs,
+			"ok":          p.OK,
+			"alpn":        p.ALPN,
+			"tls13":       p.TLS13,
+			"h2":          p.H2,
+			"tls_version": p.TLSVersion,
+			"fail_count":  p.FailCount,
 		})
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "count": len(res), "results": out})
@@ -2113,12 +2340,21 @@ func apiServersHandler(w http.ResponseWriter, r *http.Request) {
 	if node["id"] == nil {
 		node["id"] = fmt.Sprintf("n%d", time.Now().UnixNano())
 	}
-	if _, err := addServerNodeWithHealth(node); err != nil {
+	id, err := addServerNodeWithHealth(node)
+	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "node": node})
+	installCmd := buildNodeInstallCmd("http://"+r.Host, nodeTokenValue(), nodeStr(node, "port"), nodeStr(node, "role"))
+	writeJSON(w, map[string]interface{}{
+		"ok":              true,
+		"id":              id,
+		"node":            node,
+		"online":          nodeBool(node, "online"),
+		"pending":         nodeBool(node, "pending"),
+		"install_command": installCmd,
+	})
 }
 
 func addServerNode(node map[string]interface{}) (string, error) {
@@ -2353,6 +2589,8 @@ func main() {
 	mux.HandleFunc("/api/tunnel/create", apiTunnelCreateHandler)
 	mux.HandleFunc("/api/tunnel/confirm", apiTunnelConfirmHandler)
 	mux.HandleFunc("/api/tunnel/rollback", apiTunnelRollbackHandler)
+	mux.HandleFunc("/api/tunnel/delete", apiTunnelDeleteHandler)
+	mux.HandleFunc("/api/tunnel/ping", apiTunnelPingHandler)
 
 	// Existing API routes
 	mux.HandleFunc("/api/status", apiStatusHandler)
@@ -2472,6 +2710,10 @@ func main() {
 					apiTunnelConfirmHandler(w, r)
 				case "api/tunnel/rollback":
 					apiTunnelRollbackHandler(w, r)
+				case "api/tunnel/delete":
+					apiTunnelDeleteHandler(w, r)
+				case "api/tunnel/ping":
+					apiTunnelPingHandler(w, r)
 				case "logout":
 					logoutHandler(w, r)
 				default:

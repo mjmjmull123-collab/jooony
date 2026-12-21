@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	nodeTokenKey   = "NODE_TOKEN"
-	selfNodeID     = "self"
+	nodeTokenKey    = "NODE_TOKEN"
+	selfNodeID      = "self"
 	nodeInstallPath = "/install-node.sh"
 )
 
@@ -29,7 +29,6 @@ var (
 	tokenMu   sync.RWMutex
 	nodeToken string // loaded from panel.conf on boot
 )
-
 
 // loadOrCreateNodeToken returns (and persists at 0600) a shared node API token.
 // Auto-generated on first boot — no installer required on the panel server.
@@ -92,7 +91,6 @@ func requireNodeToken(w http.ResponseWriter, r *http.Request) bool {
 
 // -------- self node (this panel) --------
 
-
 func selfNode() map[string]interface{} {
 	ri := getRoleInfo()
 	ip := ri.IPv4
@@ -147,23 +145,24 @@ func isSelfNode(node map[string]interface{}) bool {
 
 func nodeSummary(node map[string]interface{}) map[string]interface{} {
 	return map[string]interface{}{
-		"id":      nodeID(node),
-		"name":    nodeStr(node, "name"),
-		"ip":      nodeStr(node, "ip"),
-		"port":    nodeStr(node, "port"),
-		"role":    nodeStr(node, "role"),
-		"token":   nodeStr(node, "token"),
-		"is_self": isSelfNode(node),
+		"id":        nodeID(node),
+		"name":      nodeStr(node, "name"),
+		"ip":        nodeStr(node, "ip"),
+		"port":      nodeStr(node, "port"),
+		"role":      nodeStr(node, "role"),
+		"token":     nodeStr(node, "token"),
+		"is_self":   isSelfNode(node),
 		"online":    nodeBool(node, "online"),
+		"pending":   nodeBool(node, "pending"),
 		"rtt_ms":    nodeInt(node, "rtt_ms"),
 		"last_seen": nodeStr(node, "last_seen"),
 	}
 }
 
-func nodeID(node map[string]interface{}) string { v, _ := node["id"].(string); return v }
+func nodeID(node map[string]interface{}) string            { v, _ := node["id"].(string); return v }
 func nodeStr(node map[string]interface{}, k string) string { v, _ := node[k].(string); return v }
-func nodeBool(node map[string]interface{}, k string) bool { v, _ := node[k].(bool); return v }
-func nodeInt(node map[string]interface{}, k string) int { v, _ := node[k].(float64); return int(v) }
+func nodeBool(node map[string]interface{}, k string) bool  { v, _ := node[k].(bool); return v }
+func nodeInt(node map[string]interface{}, k string) int    { v, _ := node[k].(float64); return int(v) }
 
 // -------- peer health check --------
 
@@ -214,11 +213,11 @@ func apiHealthHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ri := getRoleInfo()
 	writeJSON(w, map[string]interface{}{
-		"ok":           true,
-		"role":         ri.Role,
-		"ip":           ri.IPv4,
-		"panel_port":   getPanelPort(),
-		"hostname":     getHostname(),
+		"ok":         true,
+		"role":       ri.Role,
+		"ip":         ri.IPv4,
+		"panel_port": getPanelPort(),
+		"hostname":   getHostname(),
 	})
 }
 
@@ -233,14 +232,18 @@ func apiTunnelApplyCodeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Mode      string `json:"mode"`
-		Role      string `json:"role"`
-		Port      string `json:"port"`
-		SNI       string `json:"sni"`
-		Ports     string `json:"ports"`
-		Peer      string `json:"peer"`
+		Mode        string `json:"mode"`
+		Role        string `json:"role"`
+		Port        string `json:"port"`
+		SNI         string `json:"sni"`
+		SNIList     string `json:"sni_list"`
+		Ports       string `json:"ports"`
+		Peer        string `json:"peer"`
 		ConnectCode string `json:"connect_code"`
-		TunName   string `json:"tun_name"`
+		TunName     string `json:"tun_name"`
+		EntryIP     string `json:"entry_ip"`
+		ExitIP      string `json:"exit_ip"`
+		AutoSNI     bool   `json:"auto_sni"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -248,14 +251,18 @@ func apiTunnelApplyCodeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := &tunnelReq{
-		Mode:      body.Mode,
-		Role:      body.Role,
-		Port:      body.Port,
-		SNI:       body.SNI,
-		Ports:     body.Ports,
-		Peer:      body.Peer,
+		Mode:        body.Mode,
+		Role:        body.Role,
+		Port:        body.Port,
+		SNI:         body.SNI,
+		SNIList:     body.SNIList,
+		Ports:       body.Ports,
+		Peer:        body.Peer,
 		ConnectCode: body.ConnectCode,
-		TunName:   body.TunName,
+		TunName:     body.TunName,
+		EntryIP:     body.EntryIP,
+		ExitIP:      body.ExitIP,
+		AutoSNI:     body.AutoSNI,
 	}
 	res, st, err := applyTunnel(req)
 	if err != nil {
@@ -292,6 +299,25 @@ func apiTunnelStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 // -------- API: GET /api/nodes/install-cmd --------
 
+// buildNodeInstallCmd returns the tailored one-line node join command.
+func buildNodeInstallCmd(motherURL, token, port, role string) string {
+	motherURL = strings.TrimRight(strings.TrimSpace(motherURL), "/")
+	if motherURL == "" {
+		motherURL = "http://" + getPanelPort()
+	}
+	if !strings.Contains(motherURL, "://") {
+		motherURL = "http://" + motherURL
+	}
+	if role != "iran" && role != "foreign" {
+		role = "foreign"
+	}
+	if port == "" {
+		port = getPanelPort()
+	}
+	return fmt.Sprintf("curl -fsSL %s/install-node.sh | MOTHER_URL=%s NODE_TOKEN=%s PANEL_PORT=%s ROLE=%s bash -",
+		motherURL, motherURL, token, port, role)
+}
+
 // GET /api/nodes/install-cmd — returns a ready-to-copy 1-line node join command.
 func apiNodesInstallCmdHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -304,20 +330,28 @@ func apiNodesInstallCmdHandler(w http.ResponseWriter, r *http.Request) {
 	mother := r.URL.Query().Get("mother")
 	if mother == "" {
 		mother = r.Host
-		if !strings.Contains(mother, "://") {
-			mother = "http://" + mother
-		}
 	}
 	token := nodeTokenValue()
-	port := getPanelPort()
-	cmd := fmt.Sprintf("curl -fsSL %s/install-node.sh | MOTHER_URL=%s NODE_TOKEN=%s PANEL_PORT=%s bash -",
-		mother, mother, token, port)
+	port := r.URL.Query().Get("port")
+	if port == "" {
+		port = getPanelPort()
+	}
+	role := r.URL.Query().Get("role")
+	if role == "" {
+		role = "foreign"
+	}
+	cmd := buildNodeInstallCmd(mother, token, port, role)
+	if !strings.Contains(mother, "://") {
+		mother = "http://" + mother
+	}
+	mother = strings.TrimRight(mother, "/")
 	writeJSON(w, map[string]interface{}{
 		"ok":          true,
 		"command":     cmd,
 		"mother":      mother,
 		"node_token":  token,
 		"panel_port":  port,
+		"role":        role,
 		"install_url": mother + nodeInstallPath,
 		"note":        "Avoids busy ports (7777/7788/8443); installs sing-box + jooony-panel, starts jooony-panel.service; add node on mother panel via سرورها tab.",
 	})
@@ -504,6 +538,7 @@ func addServerNodeWithHealth(node map[string]interface{}) (string, error) {
 			n["role"] = role
 			online, rtt := pingNode(n)
 			n["online"] = online
+			n["pending"] = !online
 			n["rtt_ms"] = rtt
 			if err := saveServers(nodes); err != nil {
 				return "", err
@@ -515,6 +550,7 @@ func addServerNodeWithHealth(node map[string]interface{}) (string, error) {
 	// Real peer health check before marking online.
 	online, rtt := pingNode(node)
 	node["online"] = online
+	node["pending"] = !online
 	node["rtt_ms"] = rtt
 
 	nodes = append(nodes, node)
@@ -525,12 +561,14 @@ func addServerNodeWithHealth(node map[string]interface{}) (string, error) {
 }
 
 // refreshAllNodes pings every non-self node in parallel (bounded 5s) and
-// returns live online/offline status. nodeMu is never held while pinging so
-// /api/servers cannot block other node operations.
+// returns live online/offline status. nodeMu is held for the full refresh so a
+// concurrent add/delete cannot be clobbered by a stale servers.json write.
 func refreshAllNodes() []map[string]interface{} {
+	// Hold nodeMu for the whole refresh: concurrent add/delete must not be
+	// clobbered by a stale read-modify-write of servers.json.
 	nodeMu.Lock()
+	defer nodeMu.Unlock()
 	res := readServers()
-	nodeMu.Unlock()
 	nodes := res["nodes"].([]map[string]interface{})
 	now := time.Now().UTC().Format(time.RFC3339)
 	var wg sync.WaitGroup
@@ -544,17 +582,14 @@ func refreshAllNodes() []map[string]interface{} {
 		go func(node map[string]interface{}) {
 			defer wg.Done()
 			online, rtt := pingNode(node)
-			nodeMu.Lock()
 			node["online"] = online
+			node["pending"] = !online
 			node["rtt_ms"] = rtt
 			node["last_seen"] = now
-			nodeMu.Unlock()
 		}(n)
 	}
 	wg.Wait()
-	nodeMu.Lock()
 	_ = saveServers(nodes)
-	nodeMu.Unlock()
 	updated := make([]map[string]interface{}, 0, len(nodes))
 	for _, n := range nodes {
 		updated = append(updated, nodeSummary(n))
@@ -585,6 +620,7 @@ func findNode(nodes []map[string]interface{}, id, ip string) (map[string]interfa
 // createPairedTunnel orchestrates a tunnel across two registered nodes:
 //   - Side 1 = entry node (role foreign): creates the SB2 connect code locally/remotely.
 //   - Side 2 = exit node (role iran): applies the connect code locally/remotely.
+//
 // Returns honest per-side success/failure (side1_ok, side2_ok).
 func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	nodeMu.Lock()
@@ -602,11 +638,11 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	}
 
 	out := map[string]interface{}{
-		"ok":      true,
-		"mode":    req.Mode,
+		"ok":       true,
+		"mode":     req.Mode,
 		"tun_name": req.TunName,
-		"side1":   nodeSummary(side1),
-		"side2":   nodeSummary(side2),
+		"side1":    nodeSummary(side1),
+		"side2":    nodeSummary(side2),
 	}
 
 	// Side 1 (entry/foreign) creates the SB2 connect code.
@@ -637,7 +673,6 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	return out, 200, nil
 }
 
-
 // /api/tunnel/apply-code with its NODE_TOKEN. Returns (code-or-empty, ok, error).
 func applySide(node map[string]interface{}, req *tunnelReq, label string) (interface{}, bool, string) {
 	if isSelfNode(node) {
@@ -658,14 +693,18 @@ func applySide(node map[string]interface{}, req *tunnelReq, label string) (inter
 	}
 	target := "http://" + net.JoinHostPort(ip, port) + "/api/tunnel/apply-code"
 	body := map[string]interface{}{
-		"mode":        req.Mode,
-		"role":        req.Role,
-		"port":        req.Port,
-		"sni":         req.SNI,
-		"ports":       req.Ports,
-		"peer":        req.Peer,
+		"mode":         req.Mode,
+		"role":         req.Role,
+		"port":         req.Port,
+		"sni":          req.SNI,
+		"sni_list":     req.SNIList,
+		"ports":        req.Ports,
+		"peer":         req.Peer,
 		"connect_code": req.ConnectCode,
-		"tun_name":    req.TunName,
+		"tun_name":     req.TunName,
+		"entry_ip":     req.EntryIP,
+		"exit_ip":      req.ExitIP,
+		"auto_sni":     req.AutoSNI,
 	}
 	b, _ := json.Marshal(body)
 	httpReq, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(b))

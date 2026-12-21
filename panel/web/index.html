@@ -848,6 +848,13 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="addServer()" data-i18n="srvAdd">اضافه کردن نود</button>
           <span id="srvMsg" style="font-size:12px;color:var(--muted);margin-left:8px;align-self:center"></span>
         </div>
+        <div id="srvInstallBox" style="display:none;margin-top:12px;padding:12px;border-radius:11px;border:1px solid rgba(45,212,191,.35);background:rgba(45,212,191,.06)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <div style="font-size:13px;font-weight:700;color:var(--accent)" data-i18n="srvInstallTitle">دستور نصب یک‌خطی این نود</div>
+            <button class="btn" style="width:auto;margin-top:0;height:34px;font-size:12px" onclick="copySrvInstallCmd(this)" data-i18n="srvCopyInstall">کپی دستور نصب</button>
+          </div>
+          <div id="srvInstallCmdText" dir="ltr" style="font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.35);border:1px solid var(--stroke2);border-radius:8px;padding:9px 10px;text-align:left"></div>
+        </div>
       </div>
     </section>
 
@@ -1003,6 +1010,11 @@ var I18N = {
     stUpdateInstalling:"در حال نصب…", stUpdateNone:"بدون یادداشت", stUpdateUpToDate:"به‌روز هستید",
     stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
     tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ افزودن تانل",
+    tunDelete:"حذف تانل", tunDeleteConfirm:"این تانل حذف شود؟ سرویس sb-tunnel متوقف و غیرفعال می‌شود و کانفیگ/استیت پاک می‌شود. سایر پنل‌ها و تنظیمات دست‌نخورده می‌مانند.", tunDeleted:"تانل حذف شد ✓",
+    tunPing:"تست پینگ", tunPingChecking:"در حال تست…", tunPingOk:"فعال", tunPingInactive:"سرویس غیرفعال", tunPingServiceActive:"سرویس فعال", tunPingNoPeer:"پیرو مشخص نیست",
+    confirmYes:"تایید", confirmNo:"انصراف",
+    srvPending:"در انتظار اتصال", srvAdded:"نود ذخیره شد", srvAddedPending:"نود ذخیره شد — در انتظار اتصال", srvInstallTitle:"دستور نصب یک‌خطی این نود", srvCopyInstall:"کپی دستور نصب",
+    s5SniPickerHint:"برای دیدن لیست SNIهای سالم، دکمه «پیدا کردن سایت سالم» را بزنید.", s5SniPrimary:"اصلی", s5SniBackups:"پشتیبان", s5SniListPreview:"sni_list (پشتیبان‌ها برای تعویض خودکار)", s5SniNoHealthy:"SNI سالمی پیدا نشد", btnScanning:"در حال اسکن…",
     diagIran:"ایران", diagForeign:"خارج", diagPeer:"پیرو", diagLocal:"محلی",
     refTitle:"تازه‌سازی لحظه‌ای", refOff:"خاموش", ref5s:"۵ ثانیه", ref10s:"۱۰ ثانیه",
     tunColName:"نام / حالت", tunColRoute:"نقش / مسیر", tunColPort:"پورت", tunColStatus:"وضعیت", tunColAction:"عملیات",
@@ -1093,6 +1105,11 @@ var I18N = {
     stUpdateInstalling:"Installing…", stUpdateNone:"No changelog", stUpdateUpToDate:"Up to date",
     stUpdateAvail:"Update available", stUpdateSuccess:"Panel restarting…",
     tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel", tunAdd:"+ Add Tunnel",
+    tunDelete:"Delete Tunnel", tunDeleteConfirm:"Delete this tunnel? sb-tunnel.service will be stopped and disabled, and config/state cleared. Other panels and settings stay untouched.", tunDeleted:"Tunnel deleted ✓",
+    tunPing:"Ping Test", tunPingChecking:"Testing…", tunPingOk:"Active", tunPingInactive:"Service inactive", tunPingServiceActive:"Service active", tunPingNoPeer:"Peer unknown",
+    confirmYes:"Confirm", confirmNo:"Cancel",
+    srvPending:"Pending connection", srvAdded:"Node saved", srvAddedPending:"Node saved — pending connection", srvInstallTitle:"One-line install command for this node", srvCopyInstall:"Copy install command",
+    s5SniPickerHint:"Press “Find healthy SNI” to list healthy SNIs with real RTT.", s5SniPrimary:"Primary", s5SniBackups:"Backup", s5SniListPreview:"sni_list (backups for auto-failover)", s5SniNoHealthy:"No healthy SNI found", btnScanning:"Scanning…",
     diagIran:"Iran", diagForeign:"Foreign", diagPeer:"Peer", diagLocal:"Local",
     refTitle:"Live refresh", refOff:"Off", ref5s:"5s", ref10s:"10s",
     tunColName:"Name / Mode", tunColRoute:"Role / Route", tunColPort:"Port", tunColStatus:"Status", tunColAction:"Actions",
@@ -1689,6 +1706,7 @@ var _rollbackEnd = 0;
 var _setupMode = "reality";
 var _setupRole = ""; // iran | foreign
 var _prefill = {};
+var _s5Edit = false;
 function pv(k){ return (_prefill && _prefill[k] !== undefined) ? String(_prefill[k]) : ""; }
 
 var REVERSE_MODES = {backpack: true};
@@ -1743,7 +1761,8 @@ var s5 = {
   engine: "", sni: "", port: "8443", fwdPorts: "", tunName: "",
   obfs: "", password: "", bw: "", tls: "", padding: "", fakeSni: "", spoofPort: "",
   sniList: "", fragment: "", connectCode: "",
-  sniResults: [], hcaptchaReachable: null
+  sniResults: [], hcaptchaReachable: null,
+  backupSnis: [], autoSni: false
 };
 var s5Servers = [];
 
@@ -1760,6 +1779,7 @@ function s5Reset(){
   s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = "";
   s5.sniList = ""; s5.fragment = "";
   s5.fwdUdp = false; s5.sniResults = []; s5.hcaptchaReachable = null; s5.sniScanTime = "";
+  s5.backupSnis = []; s5.autoSni = (_sniAuto === true);
   s5.connectCode = "";
   document.getElementById("s5EntryIp").value = "";
   document.getElementById("s5ExitIp").value = "";
@@ -1785,7 +1805,16 @@ function s5Reset(){
   var arrow = document.getElementById("s5AdvArrow3"); if(arrow) arrow.textContent = "▼";
   var chips = document.getElementById("s5EngineChips"); if(chips) chips.innerHTML = "";
   renderEngineChips();
+  _s5Edit = false;
   s5Go(1);
+}
+
+function s5SetSelect(id, val){
+  var el = document.getElementById(id);
+  if(!el || !val) return;
+  for(var i = 0; i < el.options.length; i++){
+    if(el.options[i].value === val){ el.selectedIndex = i; return; }
+  }
 }
 
 function s5Go(step){
@@ -1816,7 +1845,7 @@ function loadServersSelects(){
   var e2 = document.getElementById("s5ExitSrv");
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   var tm = ac ? setTimeout(function(){ ac.abort(); }, 20000) : null;
-  fetch("/api/servers", {credentials:"same-origin", signal: ac ? ac.signal : undefined})
+  return fetch("/api/servers", {credentials:"same-origin", cache:"no-store", signal: ac ? ac.signal : undefined})
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(tm) clearTimeout(tm);
@@ -1832,7 +1861,13 @@ function loadServersSelects(){
     });
     if(e1){ e1.innerHTML = opt1; e1.disabled = (s5Servers.length === 0); }
     if(e2){ e2.innerHTML = opt2; e2.disabled = (s5Servers.length === 0); }
+    // Preserve current Entry/Exit (edit prefill may land while this fetch resolves).
+    var curEntry = (document.getElementById("s5EntryIp") || {}).value || s5.entryIp || "";
+    var curExit = (document.getElementById("s5ExitIp") || {}).value || s5.exitIp || "";
+    s5SetSelect("s5EntrySrv", curEntry);
+    s5SetSelect("s5ExitSrv", curExit);
     if(!s5Servers.length) s5Msg("s5Msg1", (j && j.error) || d.srvNone, true);
+    return j;
   }).catch(function(e){
     if(tm) clearTimeout(tm);
     var msg = (e && e.name === "AbortError") ? d.s5Timeout : ("error: " + e);
@@ -1936,7 +1971,7 @@ function renderProbeResult(engines, bestMatch){
 }
 
 function loadSniScan(){
-  fetch("/api/sni/status", {credentials:"same-origin"})
+  return fetch("/api/sni/status", {credentials:"same-origin", cache:"no-store"})
   .then(function(r){ return r.json(); }).then(function(j){
     s5.sniResults = (j && j.ok && j.snis) || [];
     s5.sniScanTime = new Date().toLocaleString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
@@ -1944,7 +1979,15 @@ function loadSniScan(){
     // in plain-HTTP panels and produced a failed-request/noise entry. Fake SNI
     // default stays hcaptcha.com and remains editable in Step 3.
     s5.hcaptchaReachable = null;
-  }).catch(function(){ s5.sniResults = []; s5.hcaptchaReachable = false; });
+    if(s5.step === 3 && s5.engine === "reality"){
+      if(!s5.sni || !(s5.sniResults||[]).some(function(x){ return x && x.ok && x.sni === s5.sni; })){
+        var b = s5BestSni(); if(b) s5.sni = b;
+      }
+      if(!s5.backupSnis || !s5.backupSnis.length) s5AutoBackups();
+      renderProtoFields5();
+    }
+    return s5.sniResults;
+  }).catch(function(){ s5.sniResults = []; s5.hcaptchaReachable = false; return []; });
 }
 
 function s5BestSni(){
@@ -1955,19 +1998,121 @@ function s5BestSni(){
   return "";
 }
 
-function s5ApplyBestSni(btn){
-  var best = s5BestSni();
-  var d = I18N[lang];
-  if(!best){
-    var el = document.getElementById("s5Msg3");
-    if(el){ el.textContent = (d.benchBad||"سندی سالم یافت نشد"); el.style.color = "var(--bad)"; }
-    return;
-  }
-  s5.sni = best;
-  var inp = document.getElementById("s5Sni"); if(inp) inp.value = best;
-  var el = document.getElementById("s5Msg3");
-  if(el){ el.textContent = (d.s5BestMatch||"بهترین")+": "+best; el.style.color = "var(--ok)"; }
+function s5HealthySorted(){
+  return (s5.sniResults || []).filter(function(x){ return x && x.ok; }).slice().sort(function(a, b){
+    return Number(a.rtt_ms||0) - Number(b.rtt_ms||0);
+  });
+}
+
+function s5PickPrimary(val){
+  if(!val) return;
+  s5.sni = val;
+  var inp = document.getElementById("s5Sni");
+  if(inp) inp.value = val;
+  s5.backupSnis = (s5.backupSnis || []).filter(function(x){ return x !== val; });
+  if(s5.backupSnis.length < 4) s5AutoBackups();
+  s5SyncSniList();
   renderProtoFields5();
+}
+
+function s5ToggleBackup(val, checked){
+  var arr = (s5.backupSnis || []).slice();
+  if(checked){ if(arr.indexOf(val) < 0) arr.push(val); }
+  else { arr = arr.filter(function(x){ return x !== val; }); }
+  s5.backupSnis = arr;
+  s5SyncSniList();
+}
+
+function s5AutoBackups(){
+  var healthy = s5HealthySorted();
+  var primary = s5.sni;
+  var backups = [];
+  for(var i = 0; i < healthy.length && backups.length < 4; i++){
+    if(healthy[i].sni !== primary) backups.push(healthy[i].sni);
+  }
+  s5.backupSnis = backups;
+}
+
+function s5SyncSniList(){
+  var primary = s5.sni || s5BestSni() || "";
+  var list = [];
+  if(primary) list.push(primary);
+  (s5.backupSnis || []).forEach(function(s){ if(s && s !== primary && list.indexOf(s) < 0) list.push(s); });
+  s5.sniList = list.join(",");
+  var inp = document.getElementById("s5SniList"); if(inp) inp.value = s5.sniList;
+  var txt = document.getElementById("s5SniListText"); if(txt) txt.textContent = s5.sniList || "—";
+}
+
+function renderSniPickerHTML(){
+  var d = I18N[lang];
+  var healthy = s5HealthySorted().slice(0, 10);
+  if(!healthy.length){
+    return '<div style="font-size:12px;color:var(--muted);margin:6px 0">' + esc(d.s5SniPickerHint) + '</div>';
+  }
+  var primary = s5.sni;
+  if(!primary || !healthy.some(function(p){ return p.sni === primary; })) primary = healthy[0].sni;
+  var backups = s5.backupSnis || [];
+  var html = '<div style="margin:10px 0 6px;font-size:12px;color:var(--muted);font-weight:600">' +
+    esc(d.s5SniPrimary) + ' / ' + esc(d.s5SniBackups) + '</div>';
+  html += '<div style="display:flex;flex-direction:column;gap:6px">';
+  healthy.forEach(function(p){
+    var isP = (p.sni === primary);
+    var isB = backups.indexOf(p.sni) >= 0;
+    var rtt = (p.rtt_ms != null) ? (Math.round(Number(p.rtt_ms)*10)/10).toFixed(1) + " ms" : "— ms";
+    var tlsOk = p.tls13 === true || p.tls_version === "TLS1.3";
+    var h2Ok = p.h2 === true || p.alpn === "h2";
+    html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;border-radius:9px;border:1px solid ' + (isP ? 'rgba(45,212,191,.45)' : 'var(--stroke2, rgba(255,255,255,.12))') + ';background:rgba(255,255,255,.02)">' +
+      '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:12px;color:var(--accent)">' +
+      '<input type="radio" name="s5SniPrimary" value="' + esc(p.sni) + '" style="width:auto" ' + (isP ? 'checked' : '') + ' onchange="s5PickPrimary(\'' + esc(p.sni) + '\')">' + esc(d.s5SniPrimary) + '</label>' +
+      '<span class="mono ltr-num" style="font-size:12.5px;flex:1;min-width:140px;direction:ltr;text-align:left">' + esc(p.sni) + '</span>' +
+      '<span class="badge ltr-num" style="font-size:11px;background:rgba(52,211,153,.12);color:var(--ok)">' + esc(rtt) + '</span>' +
+      '<span class="badge" style="font-size:11px;background:' + (tlsOk ? 'rgba(52,211,153,.12);color:var(--ok)' : 'rgba(248,113,113,.12);color:var(--bad)') + '">' + esc(tlsOk ? 'TLS1.3' : (p.tls_version || 'TLS?')) + '</span>' +
+      '<span class="badge" style="font-size:11px;background:' + (h2Ok ? 'rgba(52,211,153,.12);color:var(--ok)' : 'rgba(248,113,113,.12);color:var(--bad)') + '">' + esc(h2Ok ? 'h2' : 'no-h2') + '</span>' +
+      '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;font-size:11.5px;color:var(--muted)">' +
+      '<input type="checkbox" class="s5SniBackupChk" style="width:auto" value="' + esc(p.sni) + '"' + (isP ? ' disabled' : (isB ? ' checked' : '')) + ' onchange="s5ToggleBackup(this.value, this.checked)">' + esc(d.s5SniBackups) + '</label>' +
+      '</div>';
+  });
+  html += '</div>';
+  html += '<div style="margin-top:8px;font-size:11.5px;color:var(--muted)">' + esc(d.s5SniListPreview) + ': ' +
+    '<span id="s5SniListText" class="mono ltr-num" dir="ltr" style="color:var(--fg);word-break:break-all">' + esc(s5.sniList || primary || "—") + '</span></div>';
+  return html;
+}
+
+function findHealthySni(btn){
+  var d = I18N[lang];
+  var msg = document.getElementById("s5Msg3");
+  if(btn){ btn.disabled = true; btn.textContent = d.btnScanning || "…"; }
+  if(msg){ msg.textContent = d.btnScanning || "…"; msg.style.color = "var(--muted)"; }
+  fetch("/api/sni/scan", {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:"{}"
+  })
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn){ btn.disabled = false; btn.textContent = d.btnFindSni; }
+    if(!j || !j.ok){
+      if(msg){ msg.textContent = (j && j.error) || d.s5SniNoHealthy; msg.style.color = "var(--bad)"; }
+      return;
+    }
+    s5.sniResults = j.results || [];
+    s5.sniScanTime = new Date().toLocaleString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    var healthy = s5HealthySorted();
+    if(!healthy.length){
+      if(msg){ msg.textContent = d.s5SniNoHealthy; msg.style.color = "var(--bad)"; }
+      renderProtoFields5();
+      return;
+    }
+    var cur = (document.getElementById("s5Sni") && document.getElementById("s5Sni").value.trim()) || s5.sni;
+    if(!cur || !healthy.some(function(p){ return p.sni === cur; })) cur = healthy[0].sni;
+    s5.sni = cur;
+    s5AutoBackups();
+    s5SyncSniList();
+    if(msg){ msg.textContent = (d.s5BestMatch || "") + " " + cur + " · " + healthy.length + " healthy"; msg.style.color = "var(--ok)"; }
+    renderProtoFields5();
+  })
+  .catch(function(e){
+    if(btn){ btn.disabled = false; btn.textContent = d.btnFindSni; }
+    if(msg){ msg.textContent = "error: " + e; msg.style.color = "var(--bad)"; }
+  });
 }
 
 var S5_ENGINES = ["reality", "hysteria2", "anytls", "sni-spoof"];
@@ -2020,17 +2165,21 @@ function renderProtoFields5(){
     var best = s5BestSni();
     var sniVal = s5.sni || best || "www.bing.com";
     var r = (s5.sniResults||[]).find(function(x){ return x && x.sni === sniVal; });
+    if(!r) r = s5HealthySorted()[0];
     var rttMs = (r && r.rtt_ms != null) ? Number(r.rtt_ms).toFixed(1) : null;
+    var autoOn = (s5.autoSni !== undefined) ? !!s5.autoSni : !!_sniAuto;
     html += pfInputS5("s5Sni", d.s5FieldSni, sniVal);
-    html += '<button type="button" class="btn" style="width:auto;height:36px" onclick="s5ApplyBestSni(this)" data-i18n="btnFindSni">'+esc(d.btnFindSni)+'</button>';
+    html += '<button type="button" class="btn" style="width:auto;height:36px" onclick="findHealthySni(this)" data-i18n="btnFindSni">'+esc(d.btnFindSni)+'</button>';
     html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">'+
       '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
-      '<input type="checkbox" id="s5AutoSni" style="width:auto" dir="ltr"' + (_sniAuto ? " checked" : "") + '> <span id="s5AutoLabel">' + esc(_sniAuto ? d.afOn : d.afOff) + '</span>'+
+      '<input type="checkbox" id="s5AutoSni" style="width:auto" dir="ltr"' + (autoOn ? " checked" : "") + '> <span id="s5AutoLabel">' + esc(autoOn ? d.afOn : d.afOff) + '</span>'+
       '</label>'+
       '<span id="s5Rtt" class="badge ltr-num" style="font-size:12px">'+(rttMs?d.benchRtt+": "+rttMs+" ms":"RTT: — ms")+'</span>'+
       '<span style="font-size:11.5px;color:var(--muted);margin-left:8px">'+esc(d.stpUpdated)+': <span dir="ltr" id="s5UpdatedAt">'+(s5.sniScanTime||"—")+'</span></span>'+
       '</div>';
+    html += '<div id="s5SniPicker">' + renderSniPickerHTML() + '</div>';
     adv = pfInputS5("s5SniList", d.setupFieldSniList, s5.sniList);
+    adv += '<div style="font-size:11.5px;color:var(--muted);margin-top:4px">' + esc(d.s5SniListPreview) + '</div>';
   } else if(m === "hysteria2"){
     html += pfInputS5("s5Obfs", "obfs", s5.obfs || "");
     html += pfInputS5("s5Password", d.tunCode || "رمز", s5.password || "");
@@ -2061,12 +2210,13 @@ function renderProtoFields5(){
     autoChk.addEventListener("change", function(){
       var lbl = document.getElementById("s5AutoLabel");
       var on = !!this.checked;
+      s5.autoSni = on;
       fetch("/api/sni/auto", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({enabled: on})})
       .then(function(r){ return r.json(); })
       .then(function(j){
-        if(j && j.ok){ _sniAuto = j.auto === true; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; }
-        else { autoChk.checked = _sniAuto; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; s5Msg("s5Msg3", (j && j.error) || "error", true); }
-      }).catch(function(){ autoChk.checked = _sniAuto; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; s5Msg("s5Msg3", "error", true); });
+        if(j && j.ok){ _sniAuto = j.auto === true; s5.autoSni = _sniAuto; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; }
+        else { autoChk.checked = _sniAuto; s5.autoSni = _sniAuto; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; s5Msg("s5Msg3", (j && j.error) || "error", true); }
+      }).catch(function(){ autoChk.checked = _sniAuto; s5.autoSni = _sniAuto; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; s5Msg("s5Msg3", "error", true); });
     });
   }
   var fud = document.getElementById("s5FwdUdpLabel"); if(fud) fud.textContent = d.s5FwdUdp;
@@ -2094,7 +2244,15 @@ document.getElementById("s5Next3").addEventListener("click", function(){
   s5.padding = !!(document.getElementById("s5Padding") && document.getElementById("s5Padding").checked);
   s5.fakeSni = valS5("s5FakeSni");
   s5.spoofPort = valS5("s5SpoofPort");
-  s5.sniList = valS5("s5SniList");
+  s5.sniList = "";
+  if(m === "reality"){
+    var typedSni = valS5("s5Sni");
+    if(typedSni){ s5.sni = typedSni; }
+    s5SyncSniList();
+    s5.sniList = valS5("s5SniList") || s5.sniList;
+  } else {
+    s5.sniList = valS5("s5SniList");
+  }
   s5.fragment = valS5("s5Fragment") || s5.fragment;
   s5Go(4);
 });
@@ -2128,8 +2286,8 @@ function checkPorts(){
     if(!j || !j.ok){ s5Msg("s5PortMsg", (j && j.error) || "خطا", true); return; }
     renderPortResult(j.results || []);
     var allFree = (j.results || []).every(function(x){ return x.free; });
-    document.getElementById("s5Next4").disabled = !allFree;
-    s5Msg("s5PortMsg", allFree ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید", !allFree);
+    document.getElementById("s5Next4").disabled = _s5Edit ? false : !allFree;
+    s5Msg("s5PortMsg", _s5Edit ? (lang === "fa" ? "حالت ویرایش — می‌توانید ادامه دهید" : "Edit mode — you may continue") : (allFree ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید"), _s5Edit ? false : !allFree);
   }).catch(function(e){ if(tmb) clearTimeout(tmb); s5Msg("s5PortMsg", "error: " + e, true); });
 }
 
@@ -2159,6 +2317,8 @@ function renderS5Summary(){
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Name:</span><span>' + esc(s5.tunName) + '</span></div>'+
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Ports:</span><span>' + esc(s5.port) + (s5.fwdPorts ? " + " + esc(s5.fwdPorts) : "") + '</span></div>'+
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">SNI:</span><span>' + esc(s5.sni || "—") + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">sni_list:</span><span dir="ltr" style="word-break:break-all">' + esc(s5.sniList || "—") + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Auto SNI:</span><span>' + esc(s5.autoSni ? d.afOn : d.afOff) + '</span></div>'+
     '</div>';
 }
 
@@ -2191,7 +2351,8 @@ async function s5Create(){
     tls: s5.tls, padding: s5.padding,
     fake_sni: s5.fakeSni, spoof_port: s5.spoofPort, sgo_port: s5.spoofPort,
     fragment: s5.fragment,
-    fwd_udp: !!s5.fwdUdp
+    fwd_udp: !!s5.fwdUdp,
+    auto_sni: !!s5.autoSni
   };
   if(manualCode) body.connect_code = manualCode;
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
@@ -2303,17 +2464,38 @@ function openSetup5Edit(){
   if(tunnelTab) tunnelTab.classList.add("active");
   if(panelT) panelT.classList.add("active");
   openSetup5();
+  _s5Edit = true;
+  var sm = (lastData && lastData.summary) || {};
+  var role = (lastData && lastData.role && lastData.role.role) || sm.ROLE || _setupRole || "foreign";
+  var selfIp = sm.IP || ((lastData && lastData.role && (lastData.role.ipv4 || lastData.role.ip)) || "");
+  var peer = j.peer || sm.PEER || _prefill.peer || "";
   s5.engine = normMode(j.mode);
-  s5.entryIp = j.peer || "";
-  s5.exitIp = "";
-  s5.port = j.port || "8443";
-  s5.sni = j.sni || "";
-  s5.tunName = j.name || "";
-  s5.fwdPorts = "";
+  // Entry/Exit: backend sends saved meta; fall back to role + self/peer.
+  var entry = j.entry_ip || _prefill.entry_ip || "";
+  var exit = j.exit_ip || _prefill.exit_ip || "";
+  if(!entry || !exit){
+    if(role === "iran"){ entry = entry || peer; exit = exit || selfIp; }
+    else { entry = entry || selfIp; exit = exit || peer; }
+  }
+  s5.entryIp = entry || "";
+  s5.exitIp = exit || "";
+  s5.port = j.port || _prefill.port || "8443";
+  s5.fwdPorts = j.ports || _prefill.ports || "";
+  s5.sni = j.sni || _prefill.sni || "";
+  s5.tunName = j.name || sm.TUN_NAME || _prefill.name || (s5.engine + "-tunnel");
+  s5.sniList = j.sni_list || _prefill.sni_list || sm.SNI_LIST || "";
+  s5.autoSni = (_sniAuto === true);
   var ep = document.getElementById("s5EntryIp"); if(ep) ep.value = s5.entryIp;
+  var xp = document.getElementById("s5ExitIp"); if(xp) xp.value = s5.exitIp;
   var tp = document.getElementById("s5TunPort"); if(tp) tp.value = s5.port;
+  var fp = document.getElementById("s5FwdPorts"); if(fp) fp.value = s5.fwdPorts;
   var tn = document.getElementById("s5TunName"); if(tn) tn.value = s5.tunName;
-  loadServersSelects();
+  loadServersSelects().then(function(){
+    s5SetSelect("s5EntrySrv", s5.entryIp);
+    s5SetSelect("s5ExitSrv", s5.exitIp);
+    s5.entrySrv = s5.entryIp; s5.exitSrv = s5.exitIp;
+  });
+  var n4 = document.getElementById("s5Next4"); if(n4) n4.disabled = false;
   s5Go(3);
   renderProtoFields5();
 }
@@ -2394,7 +2576,7 @@ function tunRollback(){
 }
 
 function refreshTunnel(){
-  fetch("/api/tunnel",{credentials:"same-origin"})
+  fetch("/api/tunnel",{credentials:"same-origin", cache:"no-store"})
   .then(function(r){return r.json();})
   .then(function(j){
     if(!j.ok) return;
@@ -2439,12 +2621,15 @@ function renderActiveTunnels(j){
       '<div class="desc" style="font-size:12px;color:var(--muted)">' + esc(uname) + '</div></div></td>' +
       '<td class="ltr-num" style="font-size:12.5px">' + esc(route) + '</td>' +
       '<td class="ltr-num" style="font-size:12.5px">' + esc(j.port || "—") + '</td>' +
-      '<td><span class="badge ' + cls + '"><span class="dot"></span>' + esc(lbl) + (sub ? " · " + esc(sub) : "") + '</span></td>' +
+      '<td><span class="badge ' + cls + '"><span class="dot"></span>' + esc(lbl) + (sub ? " · " + esc(sub) : "") + '</span>' +
+      '<div id="tunPingResult" style="margin-top:6px;font-size:11.5px;line-height:1.5"></div></td>' +
       '<td style="text-align:center"><div class="tun-act">' +
+      '<button class="svc-btn" onclick="pingTunnel(this)" style="border-color:var(--accent);color:var(--accent)">' + d.tunPing + '</button>' +
       svcBtn(uname, "start", d.start) +
       svcBtn(uname, "stop", d.stop, "stop") +
       svcBtn(uname, "restart", d.restart) +
       '<button class="svc-btn" onclick="editTunnel()" style="border-color:var(--accent2);color:var(--accent2)">' + d.tunEdit + '</button>' +
+      '<button class="svc-btn" onclick="askDeleteTunnel()" style="border-color:var(--bad);color:var(--bad)">' + d.tunDelete + '</button>' +
       '</div></td>' +
       '</tr>';
   }
@@ -2479,6 +2664,76 @@ function editTunnel(){
     ports: sm.PORTS || ""
   };
   openSetup5Edit();
+}
+
+/* ---- active tunnel: ping / delete ---- */
+function pingTunnel(btn){
+  var d = I18N[lang];
+  var box = document.getElementById("tunPingResult");
+  if(box){ box.textContent = d.tunPingChecking; box.style.color = "var(--muted)"; }
+  if(btn) btn.disabled = true;
+  fetch("/api/tunnel/ping", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:"{}"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || !j.ok){ if(box){ box.textContent = (j && j.error) || "error"; box.style.color = "var(--bad)"; } return; }
+    var ms = (j.rtt_ms != null) ? (Math.round(Number(j.rtt_ms)*10)/10).toFixed(1) + " ms" : "";
+    var html = "";
+    if(j.active && j.tcp_ok){
+      html = '<span style="color:var(--ok);font-weight:700">✓ ' + esc(d.tunPingOk) + (ms ? " · " + ms : "") + '</span>';
+    } else if(!j.active){
+      html = '<span style="color:var(--bad);font-weight:700">✗ ' + esc(d.tunPingInactive) + (j.service ? " (" + esc(j.service) + ")" : "") + '</span>';
+    } else {
+      var err = j.tcp_error || (d.tunPingTcpFail || "tcp error");
+      html = '<span style="color:var(--bad);font-weight:700">✗ ' + esc(d.tunPingServiceActive) + " · " + esc((j.peer||"?") + ":" + (j.port||"?")) + " — " + esc(err) + (ms ? " · " + ms : "") + '</span>';
+    }
+    if(box) box.innerHTML = html;
+  })
+  .catch(function(e){ if(btn) btn.disabled = false; if(box){ box.textContent = "error: " + e; box.style.color = "var(--bad)"; } });
+}
+
+function confirmDialog(msg, onYes){
+  var d = I18N[lang];
+  var old = document.getElementById("jpConfirmOverlay");
+  if(old) old.remove();
+  var ov = document.createElement("div");
+  ov.id = "jpConfirmOverlay";
+  ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px";
+  ov.innerHTML = '<div style="background:var(--card,#151a22);border:1px solid var(--stroke2,rgba(255,255,255,.14));border-radius:14px;padding:18px;max-width:420px;width:100%;box-shadow:0 18px 50px rgba(0,0,0,.45)">' +
+    '<div style="font-size:14px;line-height:1.8;color:var(--fg);margin-bottom:14px">' + esc(msg) + '</div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+    '<button type="button" class="btn-ghost" id="jpConfirmNo" style="height:38px;padding:0 14px">' + esc(d.confirmNo || "Cancel") + '</button>' +
+    '<button type="button" class="svc-btn" id="jpConfirmYes" style="height:38px;padding:0 16px;border-color:var(--bad);color:var(--bad);font-weight:700">' + esc(d.confirmYes || "Confirm") + '</button>' +
+    '</div></div>';
+  document.body.appendChild(ov);
+  document.getElementById("jpConfirmNo").onclick = function(){ ov.remove(); };
+  ov.onclick = function(e){ if(e.target === ov) ov.remove(); };
+  document.getElementById("jpConfirmYes").onclick = function(){ ov.remove(); onYes(); };
+}
+
+function askDeleteTunnel(){
+  var d = I18N[lang];
+  confirmDialog(d.tunDeleteConfirm, deleteTunnel);
+}
+
+function deleteTunnel(){
+  var d = I18N[lang];
+  var box = document.getElementById("tunPingResult");
+  if(box){ box.textContent = "…"; box.style.color = "var(--muted)"; }
+  fetch("/api/tunnel/delete", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:"{}"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(j && j.ok){
+      stopRollbackCountdown();
+      lastTunnel = null;
+      refreshTunnel();
+      if(typeof loadStatus === "function") loadStatus();
+      if(box){ box.textContent = d.tunDeleted || "deleted ✓"; box.style.color = "var(--ok)"; }
+    } else if(box){
+      box.textContent = (j && j.error) || "error";
+      box.style.color = "var(--bad)";
+    }
+  }).catch(function(e){ if(box){ box.textContent = "error: " + e; box.style.color = "var(--bad)"; } });
 }
 
 function renderTunnelCards(j){
@@ -2648,7 +2903,7 @@ function loadServers(){
   var el = document.getElementById("serversList");
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   var tm = ac ? setTimeout(function(){ ac.abort(); }, 20000) : null;
-  fetch("/api/servers", {credentials:"same-origin", signal: ac ? ac.signal : undefined})
+  fetch("/api/servers", {credentials:"same-origin", cache:"no-store", signal: ac ? ac.signal : undefined})
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(tm) clearTimeout(tm);
@@ -2680,7 +2935,7 @@ function renderServers(nodes){
     var isOnline = n.online === true;
     var statusCls = isOnline ? "up" : "down";
     var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : d.roleUnknown);
-    var statusTxt = isOnline ? (d.active||"فعال") : (d.inactive||"غیرفعال");
+    var statusTxt = isOnline ? (d.active||"فعال") : ((n.pending === true) ? (d.srvPending||d.inactive||"pending") : (d.inactive||"غیرفعال"));
     var rttTxt = (isOnline && n.rtt_ms != null) ? " · " + n.rtt_ms + " ms" : "";
     html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div>' + delBtn + updBtn + '</div>';
     html += '<div class="kv">';
@@ -2705,6 +2960,8 @@ function addServer(){
     sni: gval("srvSni"),
     mode: gval("srvMode")
   };
+  msg.textContent = (lang === "fa" ? "در حال ذخیره…" : "Saving…");
+  msg.style.color = "var(--muted)";
   fetch("/api/servers", {
     method:"POST",
     headers:{"Content-Type":"application/json"},
@@ -2714,9 +2971,15 @@ function addServer(){
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(j.ok){
-      msg.textContent = "نود اضافه شد";
-      if(lang === "en") msg.textContent = "Node added";
-      msg.style.color = "var(--ok)";
+      msg.textContent = (j.pending === true) ? (I18N[lang].srvAddedPending || "saved (pending)") : (I18N[lang].srvAdded || "saved");
+      msg.style.color = (j.pending === true) ? "var(--warn)" : "var(--ok)";
+      var box = document.getElementById("srvInstallBox");
+      var txt = document.getElementById("srvInstallCmdText");
+      if(box && txt && j.install_command){
+        txt.textContent = j.install_command;
+        box.style.display = "block";
+        box.scrollIntoView({behavior:"smooth", block:"nearest"});
+      }
       loadServers();
     } else {
       msg.textContent = j.error || "خطا";
@@ -2724,6 +2987,13 @@ function addServer(){
     }
   })
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+}
+
+function copySrvInstallCmd(btn){
+  var txt = document.getElementById("srvInstallCmdText");
+  var text = txt ? txt.textContent.trim() : "";
+  if(!text) return;
+  copyText(text, btn);
 }
 
 function deleteServer(id){
