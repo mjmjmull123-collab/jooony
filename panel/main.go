@@ -66,7 +66,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "3.0.6"
+const panelVersion = "3.0.7"
 
 func sbDir() string {
 	if sbDirOverride != "" {
@@ -2094,6 +2094,9 @@ func apiServersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
+		if err := ensureSelfRegistered(); err != nil {
+			fmt.Printf("[nodes] self-registration failed: %v\n", err)
+		}
 		writeJSON(w, map[string]interface{}{"ok": true, "nodes": refreshAllNodes()})
 		return
 	case http.MethodPost:

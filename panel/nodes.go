@@ -25,7 +25,8 @@ const (
 )
 
 var (
-	nodeMu    sync.Mutex
+	nodeMu    sync.Mutex // guards servers.json read/modify/write only
+	tokenMu   sync.RWMutex
 	nodeToken string // loaded from panel.conf on boot
 )
 
@@ -40,7 +41,9 @@ func loadOrCreateNodeToken() error {
 	prefix := nodeTokenKey + "="
 	for _, line := range lines {
 		if strings.HasPrefix(line, prefix) {
+			tokenMu.Lock()
 			nodeToken = strings.TrimPrefix(line, prefix)
+			tokenMu.Unlock()
 			return nil
 		}
 	}
@@ -48,8 +51,11 @@ func loadOrCreateNodeToken() error {
 	if _, err := rand.Read(b); err != nil {
 		return err
 	}
-	nodeToken = base64.RawURLEncoding.EncodeToString(b)
-	lines = panelConfSet(lines, nodeTokenKey, nodeToken)
+	tok := base64.RawURLEncoding.EncodeToString(b)
+	tokenMu.Lock()
+	nodeToken = tok
+	tokenMu.Unlock()
+	lines = panelConfSet(lines, nodeTokenKey, tok)
 	if err := writePanelConf(lines); err != nil {
 		return err
 	}
@@ -59,8 +65,8 @@ func loadOrCreateNodeToken() error {
 
 // nodeTokenValue returns the in-memory NODE_TOKEN.
 func nodeTokenValue() string {
-	nodeMu.Lock()
-	defer nodeMu.Unlock()
+	tokenMu.RLock()
+	defer tokenMu.RUnlock()
 	return nodeToken
 }
 
@@ -483,7 +489,7 @@ func addServerNodeWithHealth(node map[string]interface{}) (string, error) {
 	// panel's NODE_TOKEN so remote calls (health, update-all, apply-code)
 	// authenticate against the shared node token.
 	if node["token"] == nil || node["token"] == "" {
-		node["token"] = nodeToken
+		node["token"] = nodeTokenValue()
 	}
 
 	// Dedupe by ip:port — never register the same remote twice.
@@ -515,26 +521,41 @@ func addServerNodeWithHealth(node map[string]interface{}) (string, error) {
 	return nodeID(node), nil
 }
 
-// refreshAllNodes pings every non-self node and returns live online/offline status.
+// refreshAllNodes pings every non-self node in parallel (bounded 5s) and
+// returns live online/offline status. nodeMu is never held while pinging so
+// /api/servers cannot block other node operations.
 func refreshAllNodes() []map[string]interface{} {
 	nodeMu.Lock()
-	defer nodeMu.Unlock()
 	res := readServers()
+	nodeMu.Unlock()
 	nodes := res["nodes"].([]map[string]interface{})
-	updated := make([]map[string]interface{}, 0, len(nodes))
+	now := time.Now().UTC().Format(time.RFC3339)
+	var wg sync.WaitGroup
 	for _, n := range nodes {
 		if isSelfNode(n) {
 			n["online"] = true
 			n["rtt_ms"] = 0
-			updated = append(updated, nodeSummary(n))
 			continue
 		}
-		online, rtt := pingNode(n)
-		n["online"] = online
-		n["rtt_ms"] = rtt
+		wg.Add(1)
+		go func(node map[string]interface{}) {
+			defer wg.Done()
+			online, rtt := pingNode(node)
+			nodeMu.Lock()
+			node["online"] = online
+			node["rtt_ms"] = rtt
+			node["last_seen"] = now
+			nodeMu.Unlock()
+		}(n)
+	}
+	wg.Wait()
+	nodeMu.Lock()
+	_ = saveServers(nodes)
+	nodeMu.Unlock()
+	updated := make([]map[string]interface{}, 0, len(nodes))
+	for _, n := range nodes {
 		updated = append(updated, nodeSummary(n))
 	}
-	_ = saveServers(updated)
 	return updated
 }
 
@@ -586,36 +607,22 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	}
 
 	// Side 1 (entry/foreign) creates the SB2 connect code.
-	s1Req := &tunnelReq{
-		Mode:     req.Mode,
-		Role:     "foreign",
-		Port:     req.Port,
-		SNI:      req.SNI,
-		Ports:    req.Ports,
-		Peer:     nodeStr(side1, "ip"),
-		TunName:  req.TunName,
-		FwdUdp:   req.FwdUdp,
-	}
+	s1Req := *req
+	s1Req.Role = "foreign"
+	s1Req.Peer = nodeStr(side1, "ip")
 	var code interface{}
-	code, out["side1_ok"], out["side1_error"] = applySide(side1, s1Req, "entry/foreign (creates code)")
+	code, out["side1_ok"], out["side1_error"] = applySide(side1, &s1Req, "entry/foreign (creates code)")
 	if !nodeBool(out, "side1_ok") {
 		out["ok"] = false
 		return out, 200, nil
 	}
 	if c, ok := code.(string); ok {
 		out["connect_code"] = c
-		s2Req := &tunnelReq{
-			Mode:         req.Mode,
-			Role:         "iran",
-			Port:         req.Port,
-			SNI:          req.SNI,
-			Ports:        req.Ports,
-			Peer:         nodeStr(side2, "ip"),
-			ConnectCode:  c,
-			TunName:      req.TunName,
-			FwdUdp:       req.FwdUdp,
-		}
-		out["side2_ok"], out["side2_error"] = applySideBool(side2, s2Req, "exit/iran (applies code)")
+		s2Req := *req
+		s2Req.Role = "iran"
+		s2Req.Peer = nodeStr(side2, "ip")
+		s2Req.ConnectCode = c
+		out["side2_ok"], out["side2_error"] = applySideBool(side2, &s2Req, "exit/iran (applies code)")
 		if !nodeBool(out, "side2_ok") {
 			out["ok"] = false
 		}
@@ -727,7 +734,7 @@ func apiNodesUpdateAllHandler(w http.ResponseWriter, r *http.Request) {
 		Ok    bool   `json:"ok"`
 		Error string `json:"error,omitempty"`
 	}
-	var out []nodeOut
+	out := []nodeOut{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, n := range nodes {
@@ -778,7 +785,7 @@ func postUpdateApply(node map[string]interface{}) (bool, string) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return false, err.Error()

@@ -1030,6 +1030,7 @@ var I18N = {
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
     s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
+    s5AdvNone:"گزینه پیشرفته‌ای برای این موتور نیست", s5FragLabel:"Fragment", s5Timeout:"زمان انتظار تمام شد", s5PortUdpNote:"UDP (پورت +1)",
   },
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
@@ -1119,6 +1120,7 @@ var I18N = {
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
     s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
+    s5AdvNone:"No advanced options for this engine", s5FragLabel:"Fragment", s5Timeout:"Request timed out", s5PortUdpNote:"UDP (port +1)",
   }
 };
 var lang = localStorage.getItem("jp_lang") || "fa";
@@ -1404,7 +1406,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "3.0.2";
+var panelVersion = "3.0.7";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -1740,7 +1742,7 @@ var s5 = {
   entryIp: "", exitIp: "", entrySrv: "", exitSrv: "",
   engine: "", sni: "", port: "8443", fwdPorts: "", tunName: "",
   obfs: "", password: "", bw: "", tls: "", padding: "", fakeSni: "", spoofPort: "",
-  connectCode: "",
+  sniList: "", fragment: "", connectCode: "",
   sniResults: [], hcaptchaReachable: null
 };
 var s5Servers = [];
@@ -1756,6 +1758,7 @@ function s5Reset(){
   s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = "";
   s5.engine = ""; s5.sni = ""; s5.port = "8443"; s5.fwdPorts = ""; s5.tunName = "";
   s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = "";
+  s5.sniList = ""; s5.fragment = "";
   s5.fwdUdp = false; s5.sniResults = []; s5.hcaptchaReachable = null; s5.sniScanTime = "";
   s5.connectCode = "";
   document.getElementById("s5EntryIp").value = "";
@@ -1777,6 +1780,11 @@ function s5Reset(){
   document.getElementById("s5Next2").disabled = true;
   document.getElementById("s5Next4").disabled = true;
   document.getElementById("s5CreatedBox").style.display = "none";
+  var adv = document.getElementById("s5AdvFields3");
+  if(adv){ adv.innerHTML = ""; adv.classList.add("advance-hidden"); }
+  var arrow = document.getElementById("s5AdvArrow3"); if(arrow) arrow.textContent = "▼";
+  var chips = document.getElementById("s5EngineChips"); if(chips) chips.innerHTML = "";
+  renderEngineChips();
   s5Go(1);
 }
 
@@ -1803,21 +1811,33 @@ function s5Msg(id, txt, bad){
 }
 
 function loadServersSelects(){
-  fetch("/api/servers", {credentials:"same-origin"}).then(function(r){ return r.json(); }).then(function(j){
+  var d = I18N[lang];
+  var e1 = document.getElementById("s5EntrySrv");
+  var e2 = document.getElementById("s5ExitSrv");
+  var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tm = ac ? setTimeout(function(){ ac.abort(); }, 20000) : null;
+  fetch("/api/servers", {credentials:"same-origin", signal: ac ? ac.signal : undefined})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(tm) clearTimeout(tm);
     s5Servers = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
-    var e1 = document.getElementById("s5EntrySrv");
-    var e2 = document.getElementById("s5ExitSrv");
-    var opt1 = '<option value="">' + esc(I18N[lang].s5PickSrv) + '</option>';
-    var opt2 = '<option value="">' + esc(I18N[lang].s5PickSrv) + '</option>';
+    var opt1 = '<option value="">' + esc(d.s5PickSrv) + '</option>';
+    var opt2 = opt1;
     s5Servers.forEach(function(s){
       var ip = s.ip || s.addr || "";
+      if(!ip) return;
       var name = s.name || ip;
       var o = '<option value="' + esc(ip) + '">' + esc(name) + " (" + esc(ip) + ")</option>";
       opt1 += o; opt2 += o;
     });
-    if(e1) e1.innerHTML = opt1;
-    if(e2) e2.innerHTML = opt2;
-  }).catch(function(){});
+    if(e1){ e1.innerHTML = opt1; e1.disabled = (s5Servers.length === 0); }
+    if(e2){ e2.innerHTML = opt2; e2.disabled = (s5Servers.length === 0); }
+    if(!s5Servers.length) s5Msg("s5Msg1", (j && j.error) || d.srvNone, true);
+  }).catch(function(e){
+    if(tm) clearTimeout(tm);
+    var msg = (e && e.name === "AbortError") ? d.s5Timeout : ("error: " + e);
+    s5Msg("s5Msg1", msg, true);
+  });
 }
 
 function valS5(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
@@ -1889,9 +1909,9 @@ function renderProbeResult(engines, bestMatch){
     card.setAttribute("data-engine", e.engine);
     card.className = "engine-card5" + (isBest ? " best" : "") + (s5.engine === e.engine ? " selected" : "");
     card.onclick = function(){ selectS5Engine(e.engine); };
-    var rtt = e.reachable ? (e.rtt_ms ? e.rtt_ms.toFixed(1) : "—") : "—";
-    var loss = e.reachable ? e.loss_pct.toFixed(1) : "—";
-    var jit = e.reachable ? e.jitter_ms.toFixed(1) : "—";
+    var rtt = e.reachable ? (e.rtt_ms != null ? Number(e.rtt_ms).toFixed(1) : "—") : "—";
+    var loss = e.reachable ? Number(e.loss_pct || 0).toFixed(1) : "—";
+    var jit = e.reachable ? Number(e.jitter_ms || 0).toFixed(1) : "—";
     var protoTag = e.proto === "udp" ? "UDP" : "TCP:" + e.port;
     var score = '<span style="font-weight:800;color:var(--accent2)">'+ (d.s5Score||"امتیاز: %s/۱۰۰").replace("%s", e.score) +'</span>';
     card.innerHTML =
@@ -1952,9 +1972,23 @@ function s5ApplyBestSni(btn){
   renderProtoFields5();
 }
 
+var S5_ENGINES = ["reality", "hysteria2", "anytls", "sni-spoof"];
+function renderEngineChips(){
+  var box = document.getElementById("s5EngineChips");
+  if(!box) return;
+  var d = I18N[lang];
+  var names = {reality: d.engReality, hysteria2: d.engHy2, anytls: d.engAnyTLS, "sni-spoof": d.engSniSpoof};
+  box.innerHTML = S5_ENGINES.map(function(e){
+    return '<button type="button" class="engine-chip' + (s5.engine === e ? " selected" : "") + '" data-engine="' + e + '" onclick="selectS5Engine(\'' + e + '\')">' + esc(names[e] || e) + '</button>';
+  }).join("");
+}
+
 function selectS5Engine(eng){
   s5.engine = eng;
   document.querySelectorAll(".engine-card5").forEach(function(c){
+    c.classList.toggle("selected", c.getAttribute("data-engine") === eng);
+  });
+  document.querySelectorAll(".engine-chip").forEach(function(c){
     c.classList.toggle("selected", c.getAttribute("data-engine") === eng);
   });
   document.getElementById("s5Next2").disabled = false;
@@ -1966,6 +2000,7 @@ document.getElementById("s5Next1").addEventListener("click", function(){ runProb
 document.getElementById("s5ProbeBtn2").addEventListener("click", function(){ runProbe(); });
 document.getElementById("s5ManualLink").addEventListener("click", function(e){
   e.preventDefault();
+  renderEngineChips();
   document.getElementById("s5ManualPick").style.display = "block";
 });
 
@@ -1977,32 +2012,38 @@ document.getElementById("s5Back5").addEventListener("click", function(){ s5Go(4)
 function renderProtoFields5(){
   var d = I18N[lang];
   var box = document.getElementById("s5ProtoFields");
+  var advBox = document.getElementById("s5AdvFields3");
   box.innerHTML = "";
+  if(advBox) advBox.innerHTML = "";
   var m = s5.engine;
   var html = "";
+  var adv = "";
   if(m === "reality"){
     var best = s5BestSni();
     var sniVal = s5.sni || best || "www.bing.com";
     var r = (s5.sniResults||[]).find(function(x){ return x && x.sni === sniVal; });
-    var rttMs = (r && r.rtt_ms != null) ? r.rtt_ms.toFixed(1) : null;
+    var rttMs = (r && r.rtt_ms != null) ? Number(r.rtt_ms).toFixed(1) : null;
     html += pfInputS5("s5Sni", d.s5FieldSni, sniVal);
     html += '<button type="button" class="btn" style="width:auto;height:36px" onclick="s5ApplyBestSni(this)" data-i18n="btnFindSni">'+esc(d.btnFindSni)+'</button>';
     html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">'+
       '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
-      '<input type="checkbox" id="s5AutoSni" style="width:auto" dir="ltr"> <span id="s5AutoLabel"></span>'+
+      '<input type="checkbox" id="s5AutoSni" style="width:auto" dir="ltr"' + (_sniAuto ? " checked" : "") + '> <span id="s5AutoLabel">' + esc(_sniAuto ? d.afOn : d.afOff) + '</span>'+
       '</label>'+
       '<span id="s5Rtt" class="badge ltr-num" style="font-size:12px">'+(rttMs?d.benchRtt+": "+rttMs+" ms":"RTT: — ms")+'</span>'+
       '<span style="font-size:11.5px;color:var(--muted);margin-left:8px">'+esc(d.stpUpdated)+': <span dir="ltr" id="s5UpdatedAt">'+(s5.sniScanTime||"—")+'</span></span>'+
       '</div>';
+    adv = pfInputS5("s5SniList", d.setupFieldSniList, s5.sniList);
   } else if(m === "hysteria2"){
     html += pfInputS5("s5Obfs", "obfs", s5.obfs || "");
     html += pfInputS5("s5Password", d.tunCode || "رمز", s5.password || "");
     html += pfInputS5("s5Bw", "Bandwidth hint (e.g. 50Mbps)", s5.bw || "");
+    adv = '<div style="font-size:12px;color:var(--muted)">' + esc(d.s5AdvNone) + '</div>';
   } else if(m === "anytls"){
     html += pfInputS5("s5AnySni", d.s5FieldSni, s5.sni || s5BestSni() || "");
     html += pfInputS5("s5Tls", "TLS target", s5.tls || "");
     html += '<div class="proto-field"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px">'+
-      '<input type="checkbox" id="s5Padding" style="width:auto" dir="ltr">padding</label></div>';
+      '<input type="checkbox" id="s5Padding" style="width:auto" dir="ltr"' + (s5.padding ? " checked" : "") + '>padding</label></div>';
+    adv = pfInputS5("s5SniList", d.setupFieldSniList, s5.sniList);
   } else if(m === "sni-spoof"){
     var fakeDefault = "hcaptcha.com";
     if(s5.hcaptchaReachable === false){
@@ -2011,10 +2052,27 @@ function renderProtoFields5(){
     }
     html += pfInputS5("s5FakeSni", "SNI جعلی / Fake SNI", s5.fakeSni || fakeDefault);
     html += pfInputS5("s5SpoofPort", "Spoof port", s5.spoofPort || "443");
+    adv = '<div class="proto-field"><label>' + esc(d.s5FragLabel || "Fragment") + '</label><select id="s5Fragment" dir="ltr">' +
+      '<option value="true"' + (s5.fragment !== "false" ? " selected" : "") + '>' + esc(d.fragTrue) + '</option>' +
+      '<option value="false"' + (s5.fragment === "false" ? " selected" : "") + '>' + esc(d.fragFalse) + '</option></select></div>';
   }
   box.innerHTML = html;
-  document.getElementById("s5AutoLabel").textContent = d.afOn;
+  if(advBox) advBox.innerHTML = adv;
+  var autoChk = document.getElementById("s5AutoSni");
+  if(autoChk){
+    autoChk.addEventListener("change", function(){
+      var lbl = document.getElementById("s5AutoLabel");
+      var on = !!this.checked;
+      fetch("/api/sni/auto", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({enabled: on})})
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if(j && j.ok){ _sniAuto = j.auto === true; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; }
+        else { autoChk.checked = _sniAuto; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; s5Msg("s5Msg3", (j && j.error) || "error", true); }
+      }).catch(function(){ autoChk.checked = _sniAuto; if(lbl) lbl.textContent = _sniAuto ? d.afOn : d.afOff; s5Msg("s5Msg3", "error", true); });
+    });
+  }
   var fud = document.getElementById("s5FwdUdpLabel"); if(fud) fud.textContent = d.s5FwdUdp;
+  var fu = document.getElementById("s5FwdUdp"); if(fu) fu.checked = !!s5.fwdUdp;
 }
 
 function pfInputS5(id, label, val){
@@ -2028,40 +2086,53 @@ document.getElementById("s5Next2").addEventListener("click", function(){
 });
 
 document.getElementById("s5Next3").addEventListener("click", function(){
-  // collect protocol fields
-  s5.sni = valS5("s5Sni");
+  // collect protocol fields per engine (no cross-engine field bleed)
+  var m = s5.engine;
+  if(m === "reality") s5.sni = valS5("s5Sni");
+  if(m === "anytls"){ s5.sni = valS5("s5AnySni"); s5.tls = valS5("s5Tls"); }
   s5.obfs = valS5("s5Obfs");
   s5.password = valS5("s5Password");
   s5.bw = valS5("s5Bw");
-  s5.tls = valS5("s5AnySni");
   s5.padding = !!(document.getElementById("s5Padding") && document.getElementById("s5Padding").checked);
   s5.fakeSni = valS5("s5FakeSni");
   s5.spoofPort = valS5("s5SpoofPort");
+  s5.sniList = valS5("s5SniList");
+  s5.fragment = valS5("s5Fragment") || s5.fragment;
   s5Go(4);
 });
 
 function checkPorts(){
   var ports = [valS5("s5TunPort")];
   var fwd = valS5("s5FwdPorts");
+  var udpOn = !!(document.getElementById("s5FwdUdp") && document.getElementById("s5FwdUdp").checked);
   if(fwd){
     fwd.split(/\s+/).forEach(function(p){ p = p.replace(/\/.*$/,""); if(p && !ports.includes(p)) ports.push(p); });
   }
-  if(ports.length === 0 || !ports.every(function(p){ return /^\d+$/.test(p); })){
+  if(udpOn){
+    ports.slice().forEach(function(p){
+      if(!/^\d+$/.test(p)) return;
+      var u = String(Number(p) + 1);
+      if(!ports.includes(u + "/udp")) ports.push(u + "/udp");
+    });
+  }
+  if(ports.length === 0 || !ports.every(function(p){ return /^\d+(\/udp)?$/.test(p); })){
     s5Msg("s5PortMsg", "پورت‌ها نامعتبرند", true); return;
   }
   s5Msg("s5PortMsg", "در حال بررسی…", false);
   document.getElementById("s5PortResult").innerHTML = "";
   document.getElementById("s5Next4").disabled = true;
+  var acab = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tmb = acab ? setTimeout(function(){ acab.abort(); }, 15000) : null;
   fetch("/api/probe/ports", {
     method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
-    body: JSON.stringify({ports: ports})
-  }).then(function(r){ return r.json(); }).then(function(j){
+    body: JSON.stringify({ports: ports}), signal: acab ? acab.signal : undefined
+  }).then(function(r){ if(tmb) clearTimeout(tmb); return r.json(); }).then(function(j){
     if(!j || !j.ok){ s5Msg("s5PortMsg", (j && j.error) || "خطا", true); return; }
     renderPortResult(j.results || []);
     var allFree = (j.results || []).every(function(x){ return x.free; });
     document.getElementById("s5Next4").disabled = !allFree;
     s5Msg("s5PortMsg", allFree ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید", !allFree);
-  }).catch(function(e){ s5Msg("s5PortMsg", "error: " + e, true); });
+  }).catch(function(e){ if(tmb) clearTimeout(tmb); s5Msg("s5PortMsg", "error: " + e, true); });
 }
 
 function renderPortResult(results){
@@ -2108,40 +2179,54 @@ async function s5Create(){
   var d = I18N[lang];
   var msg = document.getElementById("s5CreateMsg");
   var sideBox = document.getElementById("s5SideStatus");
+  var btn = document.getElementById("s5CreateBtn");
   msg.textContent = "…"; msg.style.color = "var(--muted)";
   if(sideBox) sideBox.innerHTML = "";
+  var manualCode = valS5("s5ConnectCode");
   var body = {
     mode: s5.engine, role: "foreign",
     entry_ip: s5.entryIp, exit_ip: s5.exitIp,
-    sni: s5.sni, port: s5.port, ports: s5.fwdPorts,
+    sni: s5.sni, sni_list: s5.sniList, port: s5.port, ports: s5.fwdPorts,
     tun_name: s5.tunName,
     obfs: s5.obfs, password: s5.password, bw: s5.bw,
     tls: s5.tls, padding: s5.padding,
-    fake_sni: s5.fakeSni, spoof_port: s5.spoofPort,
+    fake_sni: s5.fakeSni, spoof_port: s5.spoofPort, sgo_port: s5.spoofPort,
+    fragment: s5.fragment,
     fwd_udp: !!s5.fwdUdp
   };
+  if(manualCode) body.connect_code = manualCode;
+  var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tm = ac ? setTimeout(function(){ ac.abort(); }, 25000) : null;
+  if(btn) btn.disabled = true;
   try{
     var r = await fetch("/api/tunnel/create", {
       method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
-      body: JSON.stringify(body)
+      body: JSON.stringify(body), signal: ac ? ac.signal : undefined
     });
-    var j = await r.json();
+    if(tm) clearTimeout(tm);
+    var j = null;
+    try{ j = await r.json(); }catch(pe){ j = null; }
+    if(!j){
+      msg.textContent = (lang === "fa" ? "پاسخ نامعتبر از سرور (HTTP " : "Invalid server response (HTTP ") + r.status + ")";
+      msg.style.color = "var(--bad)";
+      return;
+    }
+    // Honest per-side status whenever the response carries it (partial or full).
+    if(sideBox && (j.side1_ok !== undefined || j.side2_ok !== undefined)){
+      var s1 = j.side1_ok === true, s2 = j.side2_ok === true;
+      sideBox.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+esc(d.s5SideStatus||"وضعیت طرفین")+'</div>'+
+        '<div style="display:flex;gap:10px;flex-wrap:wrap">'+
+        '<span data-side="1" style="padding:2px 8px;border-radius:8px;background:'+(s1?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s1?'var(--ok)':'var(--bad)')+';font-size:12px">Side 1: '+(s1?'✓ ok':'✗ '+esc(j.side1_error||''))+'</span>'+
+        '<span data-side="2" style="padding:2px 8px;border-radius:8px;background:'+(s2?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s2?'var(--ok)':'var(--bad)')+';font-size:12px">Side 2: '+(s2?'✓ ok':'✗ '+esc(j.side2_error||''))+'</span>'+
+        '</div>';
+    }
     if(j.ok){
-      s5.connectCode = j.connect_code || "";
+      s5.connectCode = j.connect_code || manualCode || "";
       var box = document.getElementById("s5ConnectCodeBox");
       if(box) box.textContent = s5.connectCode || "—";
       document.getElementById("s5CodeRow").style.display = s5.connectCode ? "block" : "none";
       document.getElementById("s5CreatedBox").style.display = "block";
       msg.textContent = d.s5Created; msg.style.color = "var(--ok)";
-      // Honest per-side status (side1_ok / side2_ok + real error detail if any).
-      if(sideBox){
-        var s1 = j.side1_ok === true, s2 = j.side2_ok === true;
-        sideBox.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+esc(d.s5SideStatus||"وضعیت طرفین")+'</div>'+
-          '<div style="display:flex;gap:10px;flex-wrap:wrap">'+
-          '<span style="padding:2px 8px;border-radius:8px;background:'+(s1?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s1?'var(--ok)':'var(--bad)')+';font-size:12px">Side 1: '+(s1?'✓ ok':'✗ '+esc(j.side1_error||''))+'</span>'+
-          '<span style="padding:2px 8px;border-radius:8px;background:'+(s2?'rgba(52,211,153,.15)':'rgba(240,80,80,.15)')+';color:'+(s2?'var(--ok)':'var(--bad)')+';font-size:12px">Side 2: '+(s2?'✓ ok':'✗ '+esc(j.side2_error||''))+'</span>'+
-          '</div>';
-      }
       startRollbackCountdown(j.rollback_s || 45);
       refreshTunnel();
     } else if(j.cli){
@@ -2150,7 +2235,12 @@ async function s5Create(){
       msg.textContent = (j.error || j.side1_error || j.side2_error || r.statusText || String(r.status)); msg.style.color = "var(--bad)";
     }
   }catch(e){
-    msg.textContent = "error: " + e; msg.style.color = "var(--bad)";
+    if(tm) clearTimeout(tm);
+    var isAbort = e && e.name === "AbortError";
+    msg.textContent = isAbort ? d.s5Timeout : ("error: " + e);
+    msg.style.color = "var(--bad)";
+  }finally{
+    if(btn) btn.disabled = false;
   }
 }
 
@@ -2211,6 +2301,7 @@ function openSetup5Edit(){
   var panelT = document.getElementById("panel-tunnels");
   if(tunnelTab) tunnelTab.classList.add("active");
   if(panelT) panelT.classList.add("active");
+  openSetup5();
   s5.engine = normMode(j.mode);
   s5.entryIp = j.peer || "";
   s5.exitIp = "";
@@ -2218,7 +2309,10 @@ function openSetup5Edit(){
   s5.sni = j.sni || "";
   s5.tunName = j.name || "";
   s5.fwdPorts = "";
-  openSetup5();
+  var ep = document.getElementById("s5EntryIp"); if(ep) ep.value = s5.entryIp;
+  var tp = document.getElementById("s5TunPort"); if(tp) tp.value = s5.port;
+  var tn = document.getElementById("s5TunName"); if(tn) tn.value = s5.tunName;
+  loadServersSelects();
   s5Go(3);
   renderProtoFields5();
 }
@@ -2550,16 +2644,22 @@ function gval(id){
 }
 
 function loadServers(){
-  fetch("/api/servers", {credentials:"same-origin"})
+  var el = document.getElementById("serversList");
+  var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tm = ac ? setTimeout(function(){ ac.abort(); }, 20000) : null;
+  fetch("/api/servers", {credentials:"same-origin", signal: ac ? ac.signal : undefined})
   .then(function(r){ return r.json(); })
   .then(function(j){
-    var el = document.getElementById("serversList");
-    if(!j.ok){
-      el.innerHTML = '<div class="empty">' + esc(j.error || "error") + '</div>';
+    if(tm) clearTimeout(tm);
+    if(!j || !j.ok){
+      if(el) el.innerHTML = '<div class="empty">' + esc((j && j.error) || "error") + '</div>';
       return;
     }
     renderServers(j.nodes || []);
-  }).catch(function(){});
+  }).catch(function(e){
+    if(tm) clearTimeout(tm);
+    if(el) el.innerHTML = '<div class="empty">' + esc((e && e.name === "AbortError") ? I18N[lang].s5Timeout : ("error: " + e)) + '</div>';
+  });
 }
 
 function renderServers(nodes){
@@ -2574,13 +2674,14 @@ function renderServers(nodes){
     var safeId = String(n.id || "").replace(/'/g, "\\'");
     var safeName = String(n.name || n.id).replace(/'/g, "\\'");
     var updBtn = !n.is_self ? '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="updateNode(\'' + safeId + '\',\'' + safeName + '\')">' + d.srvUpdateNode + '</button>' : '';
+    var delBtn = !n.is_self ? '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button>' : '';
     var roleCls = (n.role === "iran") ? "iran" : (n.role === "foreign") ? "foreign" : "";
     var isOnline = n.online === true;
     var statusCls = isOnline ? "up" : "down";
     var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : d.roleUnknown);
     var statusTxt = isOnline ? (d.active||"فعال") : (d.inactive||"غیرفعال");
     var rttTxt = (isOnline && n.rtt_ms != null) ? " · " + n.rtt_ms + " ms" : "";
-    html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div><button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button>' + updBtn + '</div>';
+    html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div>' + delBtn + updBtn + '</div>';
     html += '<div class="kv">';
     html += '<div class="row"><span class="k">' + d.srvRole + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
     html += '<div class="row"><span class="k">' + d.srvIp + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
@@ -2633,11 +2734,17 @@ function deleteServer(id){
 function updateAllNodes(){
   var msg = document.getElementById("srvUpdateMsg");
   var d = I18N[lang];
+  var btns = document.querySelectorAll("button[onclick=\"updateAllNodes()\"]");
+  btns.forEach(function(b){ b.disabled = true; });
   msg.textContent = lang==="fa" ? "در حال به‌روزرسانی همه نودها…" : "Updating all nodes…";
   msg.style.color = "var(--muted)";
-  fetch("/api/nodes/update-all", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:"{}"})
+  var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tm = ac ? setTimeout(function(){ ac.abort(); }, 25000) : null;
+  function done(){ if(tm) clearTimeout(tm); btns.forEach(function(b){ b.disabled = false; }); }
+  fetch("/api/nodes/update-all", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:"{}", signal: ac ? ac.signal : undefined})
   .then(function(r){ return r.json(); })
   .then(function(j){
+    done();
     var lines = [];
     if(!j || !j.ok){ msg.textContent = (j && j.error) || (lang==="fa"?"خطا":"error"); msg.style.color = "var(--bad)"; return; }
     (j.results || []).forEach(function(n){
@@ -2645,8 +2752,13 @@ function updateAllNodes(){
     });
     if(!lines.length) lines.push(lang==="fa"?"نود ریموت ثبت نشده":"No remote nodes");
     msg.textContent = lines.join("  ·  ");
-    msg.style.color = j.results && j.results.every(function(n){ return n.ok === true; }) ? "var(--ok)" : "var(--bad)";
-  }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+    msg.style.color = (j.results && j.results.length && j.results.every(function(n){ return n.ok === true; })) ? "var(--ok)" : "var(--bad)";
+    loadServers();
+  }).catch(function(e){
+    done();
+    msg.textContent = (e && e.name === "AbortError") ? d.s5Timeout : ("error: " + e);
+    msg.style.color = "var(--bad)";
+  });
 }
 
 function updateNode(id, name){
@@ -2654,14 +2766,16 @@ function updateNode(id, name){
   var d = I18N[lang];
   msg.textContent = (lang==="fa" ? "در حال به‌روزرسانی " : "Updating ") + esc(name) + "…";
   msg.style.color = "var(--muted)";
-  fetch("/api/nodes/update-all", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:JSON.stringify({node_id:id})})
-  .then(function(r){ return r.json(); })
+  var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  var tm = ac ? setTimeout(function(){ ac.abort(); }, 25000) : null;
+  fetch("/api/nodes/update-all", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body:JSON.stringify({node_id:id}), signal: ac ? ac.signal : undefined})
+  .then(function(r){ if(tm) clearTimeout(tm); return r.json(); })
   .then(function(j){
     var n = (j && j.results && j.results[0]) || {};
     if(n.ok){ msg.textContent = esc(name) + " — " + (lang==="fa"?"به‌روز شد":"updated"); msg.style.color = "var(--ok)"; }
     else { msg.textContent = esc(name) + " — " + (lang==="fa"?"خطا":"failed") + ": " + esc(n.error || ""); msg.style.color = "var(--bad)"; }
     loadServers();
-  }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+  }).catch(function(e){ if(tm) clearTimeout(tm); msg.textContent = (e && e.name === "AbortError") ? d.s5Timeout : "error"; msg.style.color = "var(--bad)"; });
 }
 
 function loadJoinCmd(){

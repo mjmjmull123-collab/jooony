@@ -598,8 +598,10 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		err error
 	)
 	switch req.Mode {
-	case "reality", "hysteria2", "anytls":
+	case "reality", "hysteria2":
 		res, err = applyDirect(req)
+	case "anytls":
+		res, err = applyAnyTLS(req)
 	case "sni-spoof":
 		res, err = applySGO(req)
 	case "ws", "httpupgrade":
@@ -701,7 +703,7 @@ func buildForwardInbounds(ports string, fwdUdp bool) ([]map[string]interface{}, 
 				if u > 65535 {
 					return nil, fmt.Errorf("udp forward port %d exceeds 65535", u)
 				}
-				if err := add(ln+1, ln, "127.0.0.1", true); err != nil {
+				if err := add(ln+1, ln+1, "127.0.0.1", true); err != nil {
 					return nil, err
 				}
 			}
@@ -902,6 +904,9 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 		}
 	}
 	sgoPort := req.SGOPort
+	if sgoPort == "" {
+		sgoPort = req.SpoofPort
+	}
 	if sgoPort == "" {
 		sgoPort = sc["SGO_PORT"]
 	}
@@ -1511,12 +1516,12 @@ func buildAnyTLSForeignConfig(port, uuid, password, obfs, sni string) ([]byte, e
 
 // buildAnyTLSIranConfig builds a sing-box anytls outbound (Iran/entry side).
 // Forward inbounds from PORTS; anytls outbound dials the peer.
-func buildAnyTLSIranConfig(peer, port, uuid, sid, sni, password, obfs, ports string) ([]byte, error) {
+func buildAnyTLSIranConfig(peer, port, uuid, sid, sni, password, obfs, ports string, fwdUdp bool) ([]byte, error) {
 	portNum, perr := strconv.Atoi(port)
 	if perr != nil || portNum < 1 || portNum > 65535 {
 		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
 	}
-	inbounds, err := buildForwardInbounds(ports, false)
+	inbounds, err := buildForwardInbounds(ports, fwdUdp)
 	if err != nil {
 		return nil, err
 	}
@@ -1646,7 +1651,7 @@ func applyAnyTLS(req *tunnelReq) (map[string]interface{}, error) {
 		return nil, err
 	}
 	cfg, err := buildAnyTLSIranConfig(cf["IP"], cf["PORT"], cf["UUID"], cf["SID"], cf["SNI_FIRST"],
-		cf["HYPASS"], cf["OBFS"], ports)
+		cf["HYPASS"], cf["OBFS"], ports, req.FwdUdp)
 	if err != nil {
 		return nil, err
 	}
