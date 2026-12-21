@@ -18,3 +18,4 @@ panel/*_test.go
 panel/install-node.sh.bak
 node_modules/
 __pycache__/
+jooony-beta.sh
