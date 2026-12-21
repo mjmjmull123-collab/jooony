@@ -5,7 +5,7 @@
 # uploads binaries + install.sh + install-node.sh + version.json to $PUBLISH_REMOTE:$PUBLISH_REMOTE_DIR
 set -euo pipefail
 
-VERSION="${1:-1.0.1}"
+VERSION="${1:-1.0.2}"
 CHANGELOG="${2:-}"
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

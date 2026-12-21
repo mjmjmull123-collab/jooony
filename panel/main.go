@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "1.0.1"
+const panelVersion = "1.0.2"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -1978,7 +1978,8 @@ func apiTunnelViewHandler(w http.ResponseWriter, r *http.Request) {
 	entryIP := sc["ENTRY_IP"]
 	exitIP := sc["EXIT_IP"]
 	if entryIP == "" || exitIP == "" {
-		if role == "iran" {
+		if role == "foreign" {
+			// Exit (foreign): Entry is the peer, Exit is this host.
 			if entryIP == "" {
 				entryIP = peer
 			}
@@ -2102,7 +2103,8 @@ func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
 			if selfIP == "" {
 				selfIP = localIP()
 			}
-			if sc["ROLE"] == "iran" {
+			if sc["ROLE"] == "foreign" {
+				// Exit (foreign) is this host, Entry (iran) is the peer.
 				if req.EntryIP == "" {
 					req.EntryIP = peer
 				}
@@ -2110,6 +2112,7 @@ func apiTunnelCreateHandler(w http.ResponseWriter, r *http.Request) {
 					req.ExitIP = selfIP
 				}
 			} else {
+				// Entry (iran) is this host, Exit (foreign) is the peer.
 				if req.EntryIP == "" {
 					req.EntryIP = selfIP
 				}

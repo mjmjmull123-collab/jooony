@@ -539,7 +539,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.0.1</span>
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.0.2</span>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
     </div>
@@ -781,8 +781,8 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <div class="step-pane" data-step="4">
         <div class="step-head"><span class="step-num">۴</span><span data-i18n="s5Step4">نام و پورت‌ها</span></div>
         <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunName">نام تانل</label><input id="s5TunName" dir="ltr"></div>
-        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label><input id="s5TunPort" value="8443" dir="ltr"></div>
-        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت‌های فورواردشده (مثلاً 7788 80 443)</label><input id="s5FwdPorts" placeholder="7788 80 443" dir="ltr"></div>
+        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label><input id="s5TunPort" value="8443" placeholder="8443" dir="ltr"></div>
+        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت فوروارد (مثلاً 2340)</label><input id="s5FwdPorts" placeholder="2340" dir="ltr"></div>
         <div style="display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap">
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0">
             <input type="checkbox" id="s5FwdUdp" style="width:auto" dir="ltr"> <span id="s5FwdUdpLabel"></span>
@@ -1036,7 +1036,7 @@ var I18N = {
     s5PickEngineManually:"انتخاب دستی موتور", s5ManualPick:"انتخاب دستی / رد کردن",
     s5Back:"بازگشت", s5Next:"بعدی",
     s5Step3:"تنظیمات پروتکل", s5FieldSni:"SNI", s5FieldPort:"پورت گوش",
-    s5Step4:"نام و پورت‌ها", s5FieldTunName:"نام تانل", s5FieldTunPort:"پورت تانل", s5FieldFwdPorts:"پورت‌های فورواردشده",
+    s5Step4:"نام و پورت‌ها", s5FieldTunName:"نام تانل", s5FieldTunPort:"پورت تانل", s5FieldFwdPorts:"پورت فوروارد (مثلاً 2340)",
     s5BtnCheckPorts:"بررسی پورت‌ها", s5Step5:"مرور و تایید", s5BtnCreate:"تایید و ساخت تانل", s5Creating:"در حال ساخت تانل…",
     s5Created:"تانل ساخته شد ✓", s5CodeNote:"کد اتصال SB2 (فقط از سمت ایران)",
     s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
@@ -1048,7 +1048,7 @@ var I18N = {
     srvMakeCode:"ساخت کد عضویت", srvCopyCmd:"کپی دستور", srvCopyDone:"کپی شد ✓", srvSave:"ذخیره تغییرات", srvEdit:"ویرایش", srvPing:"پینگ",
     srvCpu:"بار CPU", srvRam:"رم", srvUptime:"آپ‌تایم",
     tunName:"نام", tunEngine:"موتور", tunStart:"راه‌اندازی", tunStop:"توقف", tunRestart:"ری‌استارت", tunEditCard:"ویرایش", tunDeleteCard:"حذف",
-    tunIdle:"متوقف", tunPingNow:"پینگ", tunPortsLabel:"پورت‌ها",
+    tunIdle:"متوقف", tunPingNow:"پینگ", tunPortsLabel:"پورت‌ها", tunTunPort:"پورت تانل", tunFwdPort:"پورت فوروارد",
     s5ConnectIp:"آی‌پی اتصال (Cloudflare IP)", s5ConnectIpHint:"اگر SNI دامنه ناموفق یا مسدود بود، می‌توانید یک IP کلادفلر تمیز و قابل‌پینگ را در این فیلد یا فیلد SNI جعلی (یا هر دو) به‌عنوان جایگزین وارد کنید.", s5FakeSniLabel:"SNI جعلی (دامنه یا IP)", tunPingTcpFail:"خطای TCP",
     s5AdvNone:"گزینه پیشرفته‌ای برای این موتور نیست", s5FragLabel:"Fragment", s5Timeout:"زمان انتظار تمام شد", s5PortUdpNote:"UDP (پورت +1)",
     s5Side2Hint:"اگر نود مقصد نسخه قدیمی دارد، از تب سرورها آن را به‌روزرسانی کنید یا اتصال آن را بررسی کنید.",
@@ -1139,7 +1139,7 @@ var I18N = {
     s5PickEngineManually:"Pick engine manually", s5ManualPick:"Pick manually / skip",
     s5Back:"Back", s5Next:"Next",
     s5Step3:"Protocol settings", s5FieldSni:"SNI", s5FieldPort:"Listen port",
-    s5Step4:"Name & ports", s5FieldTunName:"Tunnel name", s5FieldTunPort:"Tunnel port", s5FieldFwdPorts:"Forwarded ports",
+    s5Step4:"Name & ports", s5FieldTunName:"Tunnel name", s5FieldTunPort:"Tunnel port", s5FieldFwdPorts:"Forward port (e.g. 2340)",
     s5BtnCheckPorts:"Check ports", s5Step5:"Review & confirm", s5BtnCreate:"Confirm & create tunnel", s5Creating:"Creating tunnel…",
     s5Created:"Tunnel created ✓", s5CodeNote:"SB2 connect code (Iran side only)",
     s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
@@ -1151,7 +1151,7 @@ var I18N = {
     srvMakeCode:"Generate Join Code", srvCopyCmd:"Copy Command", srvCopyDone:"Copied ✓", srvSave:"Save Changes", srvEdit:"Edit", srvPing:"Ping",
     srvCpu:"CPU Load", srvRam:"RAM", srvUptime:"Uptime",
     tunName:"Name", tunEngine:"Engine", tunStart:"Start", tunStop:"Stop", tunRestart:"Restart", tunEditCard:"Edit", tunDeleteCard:"Delete",
-    tunIdle:"Stopped", tunPingNow:"Ping", tunPortsLabel:"Ports",
+    tunIdle:"Stopped", tunPingNow:"Ping", tunPortsLabel:"Ports", tunTunPort:"Tunnel port", tunFwdPort:"Forward port",
     s5ConnectIp:"Connect IP (Cloudflare IP)", s5ConnectIpHint:"If a domain SNI fails or is blocked, enter a pingable clean Cloudflare IP in this field or the fake SNI field (or both) as a fallback.", s5FakeSniLabel:"Fake SNI (domain or IP)", tunPingTcpFail:"TCP error",
     s5AdvNone:"No advanced options for this engine", s5FragLabel:"Fragment", s5Timeout:"Request timed out", s5PortUdpNote:"UDP (port +1)",
     s5Side2Hint:"If the remote node runs an older version, update it from the Servers tab or check its connectivity.",
@@ -1447,7 +1447,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.0.1";
+var panelVersion = "1.0.2";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2367,7 +2367,8 @@ function renderS5Summary(){
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Exit:</span><span>' + esc(s5.exitIp) + '</span></div>'+
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Engine:</span><span style="color:var(--accent2);font-weight:600">' + esc(s5.engine) + '</span></div>'+
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Name:</span><span>' + esc(s5.tunName) + '</span></div>'+
-    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Ports:</span><span>' + esc(s5.port) + (s5.fwdPorts ? " + " + esc(s5.fwdPorts) : "") + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">' + esc(d.tunTunPort || "Tunnel port") + ':</span><span dir="ltr" style="unicode-bidi:isolate">' + esc(s5.port || "—") + '</span></div>'+
+    '<div style="display:flex;gap:10px"><span style="color:var(--muted)">' + esc(d.tunFwdPort || "Forward port") + ':</span><span dir="ltr" style="unicode-bidi:isolate;word-break:break-all">' + esc(s5.fwdPorts || "—") + '</span></div>'+
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">SNI:</span><span>' + esc(s5.sni || "—") + '</span></div>'+
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">sni_list:</span><span dir="ltr" style="word-break:break-all">' + esc(s5.sniList || "—") + '</span></div>'+
     '<div style="display:flex;gap:10px"><span style="color:var(--muted)">Auto SNI:</span><span>' + esc(s5.autoSni ? d.afOn : d.afOff) + '</span></div>'+
@@ -2533,7 +2534,7 @@ function openSetup5Edit(){
   var entry = j.entry_ip || _prefill.entry_ip || "";
   var exit = j.exit_ip || _prefill.exit_ip || "";
   if(!entry || !exit){
-    if(role === "iran"){ entry = entry || peer; exit = exit || selfIp; }
+    if(role === "foreign"){ entry = entry || peer; exit = exit || selfIp; }
     else { entry = entry || selfIp; exit = exit || peer; }
   }
   s5.entryIp = entry || "";
@@ -2699,8 +2700,10 @@ function renderTunnelList(tunnels){
     var stateTxt = active ? (d.active || "فعال") : (d.tunIdle || d.inactive || "متوقف");
     var roleTxt = t.role === "iran" ? d.roleIran : (t.role === "foreign" ? d.roleForeign : (t.role || "—"));
     var name = t.name || t.id;
-    var ports = t.port || "—";
-    if(t.ports) ports += " + " + t.ports;
+    var ports = "";
+    if(t.port) ports += '<div class="row"><span class="k">' + esc(d.tunTunPort || "Tunnel port") + '</span><span class="v ltr-num">' + esc(t.port) + '</span></div>';
+    if(t.ports) ports += '<div class="row"><span class="k">' + esc(d.tunFwdPort || "Forward port") + '</span><span class="v ltr-num">' + esc(t.ports) + '</span></div>';
+    if(!ports) ports = '<div class="row"><span class="k">' + esc(d.tunPortsLabel || "Ports") + '</span><span class="v ltr-num">—</span></div>';
     html += '<div class="card tun-card" style="margin:0" data-tun="' + esc(id) + '">';
     html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">';
     html += '<div class="tun-name">' + esc(name) + '</div>';
@@ -2708,7 +2711,7 @@ function renderTunnelList(tunnels){
     html += '<div class="kv">';
     html += '<div class="row"><span class="k">' + esc(d.tunEngine || "موتور") + '</span><span class="v ltr-num">' + esc(t.mode || "—") + '</span></div>';
     html += '<div class="row"><span class="k">' + esc(d.srvRole || "نقش") + '</span><span class="v">' + esc(roleTxt) + '</span></div>';
-    html += '<div class="row"><span class="k">' + esc(d.tunPort || "پورت") + '</span><span class="v ltr-num">' + esc(ports) + '</span></div>';
+    html += ports;
     if(t.sni) html += '<div class="row"><span class="k">' + esc(d.tunSni || "SNI") + '</span><span class="v ltr-num tun-sni">' + esc(t.sni) + '</span></div>';
     html += '<div class="row"><span class="k">unit</span><span class="v ltr-num" style="font-size:11px">' + esc(t.unit || "") + '</span></div>';
     if(t.connect_ip) html += '<div class="row"><span class="k">' + esc(d.s5ConnectIp || "Connect IP") + '</span><span class="v ltr-num">' + esc(t.connect_ip) + '</span></div>';
@@ -2764,7 +2767,7 @@ function tunnelPing(id, btn){
   .then(function(j){
     if(btn) btn.disabled = false;
     if(!j || !j.ok){ setTunPingBox(id, (j && j.error) || "error", "var(--bad)"); return; }
-    var ms = (j.rtt_ms != null) ? (" · " + j.rtt_ms + " ms") : "";
+    var ms = (j.rtt_ms != null && j.tcp) ? (" · " + j.rtt_ms + " ms") : "";
     var err = j.tcp_error || "";
     if(j.active && j.tcp){ setTunPingBox(id, "✓ " + (d.tunPingOk || "OK") + ms, "var(--ok)"); }
     else if(!j.active){

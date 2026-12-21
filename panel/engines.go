@@ -875,6 +875,24 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		if !validSNI(sni) {
 			return nil, bad("invalid SNI: %s", sni)
 		}
+		fwdPorts := strings.TrimSpace(req.Ports)
+		if fwdPorts == "" {
+			fwdPorts = sc["PORTS"]
+		}
+		if fwdPorts != "" {
+			var perr error
+			fwdPorts, perr = normPorts(fwdPorts)
+			if perr != nil {
+				return nil, bad("%s", perr.Error())
+			}
+		}
+		ip := strings.TrimSpace(req.ExitIP)
+		if ip == "" {
+			ip = sc["IP"]
+		}
+		if ip == "" {
+			ip = localIP()
+		}
 		uuid, priv, pub, sid, hypass, obfs := credsFrom(sc)
 		if err := ensureCore("sing-box"); err != nil {
 			return nil, err
@@ -895,14 +913,10 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		if err := setState(map[string]string{
 			"MODE": stateMode(mode), "ROLE": "foreign", "PORT": port, "SNI": sni,
 			"SNI_LIST": sniList, "UUID": uuid, "PRIV": priv, "PUB": pub, "SID": sid,
-			"HYPASS": hypass, "OBFS": obfs, "IP": sc["IP"],
+			"HYPASS": hypass, "OBFS": obfs, "IP": ip, "PORTS": fwdPorts,
+			"ENTRY_IP": req.EntryIP, "EXIT_IP": ip,
 		}); err != nil {
 			return nil, err
-		}
-		ip := sc["IP"]
-		if ip == "" {
-			ip = localIP()
-			_ = setState(map[string]string{"IP": ip})
 		}
 		code := buildConnectCode(mode, ip, "", port, uuid, priv, pub, sid, sni, sniList, hypass, obfs,
 			"", "", "", "", "", "", "")
@@ -1731,6 +1745,24 @@ func applyAnyTLS(req *tunnelReq) (map[string]interface{}, error) {
 		if !validSNI(sni) {
 			return nil, bad("invalid SNI: %s", sni)
 		}
+		fwdPorts := strings.TrimSpace(req.Ports)
+		if fwdPorts == "" {
+			fwdPorts = sc["PORTS"]
+		}
+		if fwdPorts != "" {
+			var perr error
+			fwdPorts, perr = normPorts(fwdPorts)
+			if perr != nil {
+				return nil, bad("%s", perr.Error())
+			}
+		}
+		ip := strings.TrimSpace(req.ExitIP)
+		if ip == "" {
+			ip = sc["IP"]
+		}
+		if ip == "" {
+			ip = localIP()
+		}
 		_, priv, pub, sid, hypass, obfs := credsFrom(sc)
 		if err := ensureCore("sing-box"); err != nil {
 			return nil, err
@@ -1751,14 +1783,10 @@ func applyAnyTLS(req *tunnelReq) (map[string]interface{}, error) {
 		if err := setState(map[string]string{
 			"MODE": stateMode(mode), "ROLE": "foreign", "PORT": port, "SNI": sni,
 			"SNI_LIST": sniList, "UUID": "", "PRIV": priv, "PUB": pub, "SID": sid,
-			"HYPASS": hypass, "OBFS": obfs, "IP": sc["IP"],
+			"HYPASS": hypass, "OBFS": obfs, "IP": ip, "PORTS": fwdPorts,
+			"ENTRY_IP": req.EntryIP, "EXIT_IP": ip,
 		}); err != nil {
 			return nil, err
-		}
-		ip := sc["IP"]
-		if ip == "" {
-			ip = localIP()
-			_ = setState(map[string]string{"IP": ip})
 		}
 		code := buildConnectCode(mode, ip, "", port, "", priv, pub, sid, sni, sniList, hypass, obfs,
 			"", "", "", "", "", "", "")

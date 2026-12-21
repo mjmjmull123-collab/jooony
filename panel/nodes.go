@@ -630,56 +630,76 @@ func findNode(nodes []map[string]interface{}, id, ip string) (map[string]interfa
 // -------- real 2-server tunnel pairing --------
 
 // createPairedTunnel orchestrates a tunnel across two registered nodes:
-//   - Side 1 = entry node (role foreign): creates the SB2 connect code locally/remotely.
-//   - Side 2 = exit node (role iran): applies the connect code locally/remotely.
+//   - Exit node (role foreign): tunnel engine listens on tunnel_port and creates the SB2 code.
+//   - Entry node (role iran): direct inbounds listen on fwd_ports and dial ExitIP:tunnel_port.
 //
-// Returns honest per-side success/failure (side1_ok, side2_ok).
+// Contract: tunnel_port is the tunnel engine port on Exit; fwd_ports are the
+// local forwarded ports on Entry (which exit to Exit's 127.0.0.1:fwd_port).
+// Returns honest per-side success/failure (side1_ok=entry, side2_ok=exit).
 func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	nodeMu.Lock()
 	res := readServers()
 	nodes := res["nodes"].([]map[string]interface{})
 	nodeMu.Unlock()
 
-	side1, ok1 := findNode(nodes, req.EntryID, req.EntryIP)
-	side2, ok2 := findNode(nodes, req.ExitID, req.ExitIP)
+	entryNode, ok1 := findNode(nodes, req.EntryID, req.EntryIP)
+	exitNode, ok2 := findNode(nodes, req.ExitID, req.ExitIP)
 	if !ok1 {
 		return map[string]interface{}{"ok": false, "error": "entry node not registered: " + req.EntryID + " / " + req.EntryIP}, 400, nil
 	}
 	if !ok2 {
 		return map[string]interface{}{"ok": false, "error": "exit node not registered: " + req.ExitID + " / " + req.ExitIP}, 400, nil
 	}
+	entryIP := nodeStr(entryNode, "ip")
+	if entryIP == "" {
+		entryIP = req.EntryIP
+	}
+	exitIP := nodeStr(exitNode, "ip")
+	if exitIP == "" {
+		exitIP = req.ExitIP
+	}
 
 	out := map[string]interface{}{
 		"ok":       true,
 		"mode":     req.Mode,
 		"tun_name": req.TunName,
-		"side1":    nodeSummary(side1),
-		"side2":    nodeSummary(side2),
+		"side1":    nodeSummary(entryNode),
+		"side2":    nodeSummary(exitNode),
 	}
 
-	// Side 1 (entry/foreign) creates the SB2 connect code.
-	s1Req := *req
-	s1Req.Role = "foreign"
-	s1Req.Peer = nodeStr(side1, "ip")
+	// Exit (foreign) FIRST: listens on tunnel_port (req.Port) and emits SB2
+	// code containing ExitIP:tunnel_port.
+	exitReq := *req
+	exitReq.Role = "foreign"
+	exitReq.Peer = entryIP
+	exitReq.EntryIP = entryIP
+	exitReq.ExitIP = exitIP
 	var code interface{}
-	code, out["side1_ok"], out["side1_error"] = applySide(side1, &s1Req, "entry/foreign (creates code)")
-	if !nodeBool(out, "side1_ok") {
+	code, out["side2_ok"], out["side2_error"] = applySide(exitNode, &exitReq, "exit/foreign (creates code)")
+	if !nodeBool(out, "side2_ok") {
+		out["side1_ok"] = false
+		out["side1_error"] = "skipped: exit node failed"
 		out["ok"] = false
 		return out, 200, nil
 	}
-	if c, ok := code.(string); ok {
+	if c, ok := code.(string); ok && c != "" {
 		out["connect_code"] = c
-		s2Req := *req
-		s2Req.Role = "iran"
-		s2Req.Peer = nodeStr(side2, "ip")
-		s2Req.ConnectCode = c
-		out["side2_ok"], out["side2_error"] = applySideBool(side2, &s2Req, "exit/iran (applies code)")
-		if !nodeBool(out, "side2_ok") {
+		// Entry (iran): applies code, listens on fwd_ports (req.Ports), dials
+		// ExitIP:tunnel_port from the connect code.
+		entryReq := *req
+		entryReq.Role = "iran"
+		entryReq.Peer = exitIP
+		entryReq.EntryIP = entryIP
+		entryReq.ExitIP = exitIP
+		entryReq.ConnectCode = c
+		out["side1_ok"], out["side1_error"] = applySideBool(entryNode, &entryReq, "entry/iran (applies code)")
+		if !nodeBool(out, "side1_ok") {
 			out["ok"] = false
 		}
 	} else {
+		out["side1_ok"] = false
+		out["side1_error"] = "no connect code from exit node"
 		out["side2_ok"] = false
-		out["side2_error"] = "no connect code from side 1"
 		out["ok"] = false
 	}
 	return out, 200, nil

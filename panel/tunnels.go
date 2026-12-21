@@ -277,11 +277,24 @@ func tunnelListenPorts(port, ports string) map[string]bool {
 
 // checkTunnelPortConflicts compares candidate ports against active tunnels on
 // this server (same role) so a 2nd+ tunnel never collides with an existing one.
+// tunnelListenPortsRole returns the ports actually bound locally by a tunnel:
+// Exit (foreign) binds tunnel_port only; Entry (iran) binds fwd_ports only.
+// Unknown roles keep the conservative union of both.
+func tunnelListenPortsRole(role, port, ports string) map[string]bool {
+	switch role {
+	case "foreign":
+		return tunnelListenPorts(port, "")
+	case "iran":
+		return tunnelListenPorts("", ports)
+	}
+	return tunnelListenPorts(port, ports)
+}
+
 func checkTunnelPortConflicts(excludeID, port, ports, role string) []string {
 	if excludeID == "" && port == "" && ports == "" {
 		return nil
 	}
-	want := tunnelListenPorts(port, ports)
+	want := tunnelListenPortsRole(role, port, ports)
 	if len(want) == 0 {
 		return nil
 	}
@@ -296,7 +309,7 @@ func checkTunnelPortConflicts(excludeID, port, ports, role string) []string {
 		if tunnelActive(m) != "active" {
 			continue
 		}
-		have := tunnelListenPorts(m.Port, m.Ports)
+		have := tunnelListenPortsRole(m.Role, m.Port, m.Ports)
 		var hit []string
 		for p := range want {
 			if have[p] {
@@ -699,23 +712,26 @@ func apiTunnelsPingHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	peer := m.Peer
-	if peer == "" {
-		if m.Role == "foreign" {
-			peer = m.ExitIP
-		} else {
-			peer = m.EntryIP
-		}
+	port := m.Port
+	if m.Role == "foreign" {
+		// Exit (foreign) listens locally on tunnel_port.
+		peer = "127.0.0.1"
+	} else if peer == "" {
+		// Entry (iran) dials the exit's tunnel_port endpoint.
+		peer = m.ExitIP
+	}
+	if peer == "" && m.Role != "foreign" {
+		peer = m.EntryIP
 	}
 	host := peer
-	port := m.Port
 	if h, p, err := net.SplitHostPort(peer); err == nil && p != "" {
 		host, port = h, p
 	}
 	if port == "" {
 		port = "443"
 	}
-	// Probe the real endpoint: remote peer, or the local listener when the
-	// tunnel has no distinct peer (or peer points back at this host).
+	// Probe the real endpoint: Exit -> local tunnel listener; Entry -> exit
+	// endpoint (peer/localIP collapses to 127.0.0.1 for loopback setups).
 	if host == "" || host == localIP() || host == "127.0.0.1" || host == "localhost" {
 		host = "127.0.0.1"
 	}
@@ -742,8 +758,11 @@ func apiTunnelsPingHandler(w http.ResponseWriter, r *http.Request) {
 	state := tunnelActive(m)
 	resp := map[string]interface{}{
 		"ok": true, "id": m.ID, "active": state == "active", "state": state,
-		"tcp": tcpOK, "rtt_ms": rtt, "peer": peer, "port": port,
+		"tcp": tcpOK, "peer": peer, "port": port,
 		"target": net.JoinHostPort(probeHost, port),
+	}
+	if tcpOK {
+		resp["rtt_ms"] = rtt
 	}
 	if tcpErr != "" {
 		resp["tcp_error"] = tcpErr
