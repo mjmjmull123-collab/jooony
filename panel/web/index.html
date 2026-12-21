@@ -213,6 +213,22 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .card{min-width:0;max-width:100%}
 .srv-card{min-width:0}
 .grid > *{min-width:0}
+/* Tunnels list: 1-up on mobile, overflow-safe LTR tokens */
+#tunCards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.tun-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.tun-card{min-width:0;overflow-wrap:anywhere}
+.tun-card .tun-name{font-weight:700;font-size:15px;min-width:0;overflow-wrap:anywhere}
+.tun-card .kv{grid-template-columns:1fr}
+.tun-card .kv .row{min-width:0}
+.tun-card .kv .k{flex:0 0 auto;white-space:nowrap}
+.tun-card .kv .v{min-width:0;text-align:start;word-break:normal;overflow-wrap:anywhere}
+.tun-card .kv .v.ltr-num{direction:ltr;unicode-bidi:isolate;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tun-card .kv .v.tun-sni{white-space:normal;word-break:break-all}
+@media (max-width:900px){
+  #tunCards{grid-template-columns:1fr !important}
+  .tun-head{flex-direction:column;align-items:stretch}
+  .tun-head .btn{width:100%;margin-top:0}
+}
 
 .card-title{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:14px;text-transform:uppercase;letter-spacing:.06em}
 
@@ -523,7 +539,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.0.0</span>
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.0.1</span>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
     </div>
@@ -651,14 +667,14 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
     <!-- Tunnels -->
     <section class="panel" id="panel-tunnels">
       <div class="card" id="tunActiveCard" style="margin-bottom:14px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-          <div class="card-title" data-i18n="tunActiveTitle">تانل‌های فعال</div>
+        <div class="tun-head">
+          <div class="card-title" data-i18n="tunActiveTitle" style="margin-bottom:0">تانل‌های فعال</div>
           <button type="button" class="btn" onclick="openSetup5()" data-i18n="tunAdd">+ افزودن تانل</button>
         </div>
-        <div id="tunCards" class="grid g3" style="gap:10px"></div>
+        <div id="tunCards" class="grid" style="gap:10px"></div>
         <div id="tunEmpty" class="empty" style="display:none;margin-top:10px" data-i18n="tunNoActive">تانل فعال نیست</div>
       </div>
-      <div class="card" style="margin-bottom:14px">
+      <div class="card" id="tunLegacyCard" style="display:none;margin-bottom:14px">
         <div class="card-title" data-i18n="tunCurrent">تانل فعلی</div>
         <div class="grid g3" style="margin-bottom:12px">
           <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunPort">پورت</div><div class="big mono ltr-num" style="font-size:20px" id="tunPortEl">—</div></div>
@@ -672,6 +688,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           </div>
           <button class="btn btn-ghost" style="margin-top:16px;height:38px" onclick="copyTunCode(this)" data-i18n="tunCopy">کپی</button>
         </div>
+      </div>
         <!-- Rollback bar (hidden by default) -->
         <div id="rollbackBar" style="display:none;margin-top:14px;padding:12px 14px;border-radius:11px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25)">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
@@ -803,7 +820,6 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       </div>
     </div>
 
-      </div>
     </section>
 
     <!-- Servers -->
@@ -1431,7 +1447,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.0.0";
+var panelVersion = "1.0.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2646,6 +2662,13 @@ function refreshTunnel(){
 }
 
 var _tunnelsCache = [];
+var _tunPingRes = {};
+
+function setTunPingBox(id, text, color){
+  _tunPingRes[id] = { text: text, color: color || "var(--muted)" };
+  var box = document.getElementById("tunPing_" + id);
+  if(box){ box.textContent = text; box.style.color = _tunPingRes[id].color; }
+}
 
 function loadTunnels(){
   fetch("/api/tunnels", {credentials:"same-origin", cache:"no-store"})
@@ -2678,15 +2701,15 @@ function renderTunnelList(tunnels){
     var name = t.name || t.id;
     var ports = t.port || "—";
     if(t.ports) ports += " + " + t.ports;
-    html += '<div class="card" style="margin:0" data-tun="' + esc(id) + '">';
+    html += '<div class="card tun-card" style="margin:0" data-tun="' + esc(id) + '">';
     html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">';
-    html += '<div style="font-weight:700;font-size:15px;word-break:break-word">' + esc(name) + '</div>';
+    html += '<div class="tun-name">' + esc(name) + '</div>';
     html += '<span class="badge ' + (active ? "ok" : "bad") + '"><span class="dot"></span>' + esc(stateTxt) + '</span></div>';
     html += '<div class="kv">';
     html += '<div class="row"><span class="k">' + esc(d.tunEngine || "موتور") + '</span><span class="v ltr-num">' + esc(t.mode || "—") + '</span></div>';
     html += '<div class="row"><span class="k">' + esc(d.srvRole || "نقش") + '</span><span class="v">' + esc(roleTxt) + '</span></div>';
     html += '<div class="row"><span class="k">' + esc(d.tunPort || "پورت") + '</span><span class="v ltr-num">' + esc(ports) + '</span></div>';
-    if(t.sni) html += '<div class="row"><span class="k">' + esc(d.tunSni || "SNI") + '</span><span class="v ltr-num" style="word-break:break-all">' + esc(t.sni) + '</span></div>';
+    if(t.sni) html += '<div class="row"><span class="k">' + esc(d.tunSni || "SNI") + '</span><span class="v ltr-num tun-sni">' + esc(t.sni) + '</span></div>';
     html += '<div class="row"><span class="k">unit</span><span class="v ltr-num" style="font-size:11px">' + esc(t.unit || "") + '</span></div>';
     if(t.connect_ip) html += '<div class="row"><span class="k">' + esc(d.s5ConnectIp || "Connect IP") + '</span><span class="v ltr-num">' + esc(t.connect_ip) + '</span></div>';
     if(t.fake_sni) html += '<div class="row"><span class="k">Fake SNI</span><span class="v ltr-num">' + esc(t.fake_sni) + '</span></div>';
@@ -2705,7 +2728,8 @@ function renderTunnelList(tunnels){
       html += '<button class="svc-btn" style="border-color:var(--bad);color:var(--bad);font-size:11px;padding:4px 8px" onclick="askDeleteTunnel()">' + esc(d.tunDeleteCard || "Delete") + '</button>';
     }
     html += '</div>';
-    html += '<div id="tunPing_' + esc(id) + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div>';
+    var pr = _tunPingRes[id];
+    html += '<div id="tunPing_' + esc(id) + '" style="margin-top:6px;font-size:11.5px;color:' + (pr ? esc(pr.color) : 'var(--muted)') + '">' + (pr ? esc(pr.text) : '') + '</div>';
     html += '</div>';
   });
   el.innerHTML = html;
@@ -2733,21 +2757,28 @@ function tunnelAction(id, action, btn){
 function tunnelPing(id, btn){
   var box = document.getElementById("tunPing_" + id);
   var d = I18N[lang];
-  if(box){ box.textContent = d.tunPingChecking || "…"; box.style.color = "var(--muted)"; }
+  setTunPingBox(id, d.tunPingChecking || "…", "var(--muted)");
   if(btn) btn.disabled = true;
-  fetch("/api/tunnels/ping", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id})})
+  fetch("/api/tunnels/ping", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id}), cache:"no-store"})
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(btn) btn.disabled = false;
-    if(!box) return;
-    if(!j || !j.ok){ box.textContent = (j && j.error) || "error"; box.style.color = "var(--bad)"; return; }
+    if(!j || !j.ok){ setTunPingBox(id, (j && j.error) || "error", "var(--bad)"); return; }
     var ms = (j.rtt_ms != null) ? (" · " + j.rtt_ms + " ms") : "";
-    if(j.active && j.tcp){ box.textContent = "✓ " + (d.tunPingOk || "OK") + ms; box.style.color = "var(--ok)"; }
-    else if(!j.active){ box.textContent = "✗ " + (d.tunPingInactive || "inactive") + ms; box.style.color = "var(--bad)"; }
-    else { box.textContent = "✗ " + (d.tunPingServiceActive || "service active") + " (" + (j.peer || "?") + ":" + (j.port || "?") + ")" + ms; box.style.color = "var(--bad)"; }
+    var err = j.tcp_error || "";
+    if(j.active && j.tcp){ setTunPingBox(id, "✓ " + (d.tunPingOk || "OK") + ms, "var(--ok)"); }
+    else if(!j.active){
+      var t = "✗ " + (d.tunPingInactive || "inactive");
+      if(err && !j.tcp) t += " — " + err;
+      if(j.tcp) t += ms;
+      setTunPingBox(id, t, "var(--bad)");
+    }
+    else {
+      setTunPingBox(id, "✗ " + (d.tunPingServiceActive || "service active") + " (" + (j.peer || "?") + ":" + (j.port || "?") + ")" + (err ? " — " + err : "") + ms, "var(--bad)");
+    }
   }).catch(function(e){
     if(btn) btn.disabled = false;
-    if(box){ box.textContent = "error: " + e; box.style.color = "var(--bad)"; }
+    setTunPingBox(id, "error: " + e, "var(--bad)");
   });
 }
 

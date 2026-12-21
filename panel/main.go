@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "1.0.0"
+const panelVersion = "1.0.1"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -2307,20 +2307,31 @@ func apiTunnelDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	rollback.pending = false
 	rollback.mu.Unlock()
 	unitMsgs := []string{}
+	legacyUnits := []string{"sb-tunnel.service", "sb-tunnel-sgo.service", "sb-tunnel-udp.service"}
 	if isLiveServer() {
-		for _, action := range []string{"stop", "disable"} {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			out, err := exec.CommandContext(ctx, "systemctl", action, "sb-tunnel.service").CombinedOutput()
-			cancel()
-			if err != nil && !strings.Contains(string(out), "not loaded") {
-				unitMsgs = append(unitMsgs, action+": "+strings.TrimSpace(string(out))+": "+err.Error())
-			} else {
-				unitMsgs = append(unitMsgs, action+": ok")
+		for _, u := range legacyUnits {
+			for _, action := range []string{"stop", "disable"} {
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				out, err := exec.CommandContext(ctx, "systemctl", action, u).CombinedOutput()
+				cancel()
+				if err != nil && !strings.Contains(string(out), "not loaded") && !strings.Contains(string(out), "does not exist") {
+					unitMsgs = append(unitMsgs, action+" "+u+": "+strings.TrimSpace(string(out))+": "+err.Error())
+				} else {
+					unitMsgs = append(unitMsgs, action+" "+u+": ok")
+				}
 			}
+			_ = os.Remove(filepath.Join(unitDir(), u))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_, _ = exec.CommandContext(ctx, "systemctl", "daemon-reload").CombinedOutput()
+		cancel()
+	} else {
+		for _, u := range legacyUnits {
+			_ = os.Remove(filepath.Join(unitDir(), u))
 		}
 	}
 	removed := []string{}
-	for _, f := range []string{"/config.json", "/state.conf"} {
+	for _, f := range []string{"/config.json", "/state.conf", "/sgo.ini", "/backpack.toml", "/backpack-udp.toml"} {
 		p := sbDir() + f
 		if err := os.Remove(p); err == nil {
 			removed = append(removed, f)

@@ -6,7 +6,7 @@ LOG(){ printf '[node-join] %s\n' "$*" >&2; }
 have(){ command -v "$1" >/dev/null 2>&1; }
 : "${MOTHER_URL:?missing MOTHER_URL}"
 : "${NODE_TOKEN:?missing NODE_TOKEN}"
-PANEL_PORT="${PANEL_PORT:-7789}"
+PANEL_PORT="${PANEL_PORT:-7788}"
 ROLE="${ROLE:-foreign}"
 SERVER_NAME="${SERVER_NAME:-}"
 SERVER_IP="${SERVER_IP:-}"
@@ -41,7 +41,18 @@ pick_port(){
   done
   echo 7799
 }
-PANEL_PORT="$(pick_port)"
+# Re-running install-node must reuse the configured port: stop/disable any
+# existing jooony-panel.service BEFORE checking whether $PANEL_PORT is free.
+if have systemctl; then
+  systemctl stop jooony-panel.service 2>/dev/null || true
+  systemctl disable jooony-panel.service 2>/dev/null || true
+fi
+for _ in 1 2 3 4 5; do
+  port_busy "$PANEL_PORT" || break
+  sleep 1
+done
+ACTUAL_PORT="$(pick_port)"
+PANEL_PORT="$ACTUAL_PORT"
 # install jooony-panel binary: mother panel -> Iran mirror -> real GitHub repo
 tmp="$(mktemp)"; ok=0
 for url in "$MOTHER_BIN_URL" "$MIRROR_URL" "$GITHUB_URL"; do
@@ -74,7 +85,7 @@ fi
   echo "$pw"
   if [ -f "$SB_DIR/panel.conf" ]; then grep '=' "$SB_DIR/panel.conf" | grep -v -E '^(NODE_TOKEN|PANEL_PORT|ROLE_OVERRIDE|NODE_NAME|NODE_IP)='; fi
   echo "NODE_TOKEN=$NODE_TOKEN"
-  echo "PANEL_PORT=$PANEL_PORT"
+  echo "PANEL_PORT=$ACTUAL_PORT"
   echo "ROLE_OVERRIDE=$ROLE"
   [ -n "$SERVER_NAME" ] && echo "NODE_NAME=$SERVER_NAME"
   [ -n "$SERVER_IP" ] && echo "NODE_IP=$SERVER_IP"
@@ -107,7 +118,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-Environment=SB_DIR=${SB_DIR} PANEL_PORT=${PANEL_PORT}
+Environment=SB_DIR=${SB_DIR} PANEL_PORT=${ACTUAL_PORT}
 ExecStart=${SB_DIR}/bin/jooony-panel
 Restart=always
 RestartSec=5
@@ -117,7 +128,8 @@ WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload 2>/dev/null || true
 systemctl enable sb-tunnel.service 2>/dev/null || true
-systemctl enable --now jooony-panel.service 2>/dev/null || true
+systemctl enable jooony-panel.service 2>/dev/null || true
+systemctl restart jooony-panel.service 2>/dev/null || true
 
 # jooony CLI wrapper (status / uninstall)
 cat > /usr/local/bin/jooony <<'EOF'
@@ -157,16 +169,19 @@ esac
 EOF
 chmod 0755 /usr/local/bin/jooony
 
-# wait for healthy boot
+# wait for healthy boot — /api/health must actually succeed; never fake online
 healthy=0
 for i in $(seq 1 30); do
-  if port_busy "$PANEL_PORT"; then
-    if have curl && curl -fsS --max-time 3 -H "X-Node-Token: ${NODE_TOKEN}" "http://127.0.0.1:${PANEL_PORT}/api/health" >/dev/null 2>&1; then healthy=1; break; fi
-    if [ "$i" -gt 5 ]; then healthy=1; break; fi
-  fi
+  if have curl && curl -fsS --max-time 3 -H "X-Node-Token: ${NODE_TOKEN}" "http://127.0.0.1:${ACTUAL_PORT}/api/health" >/dev/null 2>&1; then healthy=1; break; fi
+  if have wget && wget -q -T 3 -O /dev/null --header="X-Node-Token: ${NODE_TOKEN}" "http://127.0.0.1:${ACTUAL_PORT}/api/health" 2>/dev/null; then healthy=1; break; fi
   sleep 1
 done
-[ "$healthy" = 1 ] && LOG "panel healthy" || LOG "panel not responding on /api/health yet"
+if [ "$healthy" != 1 ]; then
+  LOG "panel failed /api/health check on port ${ACTUAL_PORT}; last 15 journal lines:"
+  journalctl -u jooony-panel --no-pager -n 15 >&2 2>/dev/null || true
+  exit 1
+fi
+LOG "panel healthy on port ${ACTUAL_PORT}"
 
 # report back to mother panel so the pending card flips online with live stats
 json_esc() { printf '%s' "${1:-}" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n\r'; }
@@ -175,7 +190,7 @@ UP_STR="$(awk '{s=int($1); d=int(s/86400); h=int((s%86400)/3600); m=int((s%3600)
 MEM_STATS="$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{u=t-a; printf "%.1f %d %d", (t>0? u*100/t:0), int(u/1024), int(t/1024)}' /proc/meminfo 2>/dev/null || echo "0 0 0")"
 read -r RAM_PCT RAM_USED_MB RAM_TOTAL_MB <<< "$MEM_STATS"
 PAYLOAD="$(printf '{"name":"%s","ip":"%s","role":"%s","port":"%s","hostname":"%s","cpu_load":%s,"ram_used_pct":%s,"ram_used_mb":%s,"ram_total_mb":%s,"uptime":"%s"}' \
-  "$(json_esc "$SERVER_NAME")" "$(json_esc "$SERVER_IP")" "$ROLE" "$PANEL_PORT" \
+  "$(json_esc "$SERVER_NAME")" "$(json_esc "$SERVER_IP")" "$ROLE" "$ACTUAL_PORT" \
   "$(json_esc "$(hostname 2>/dev/null || echo unknown)")" "${LOAD1:-0}" "${RAM_PCT:-0}" "${RAM_USED_MB:-0}" "${RAM_TOTAL_MB:-0}" "$(json_esc "$UP_STR")")"
 REPORTED=0
 if have curl; then
@@ -187,6 +202,6 @@ fi
 
 HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -n "$HOST" ] || HOST="127.0.0.1"
-echo "Web Panel URL : http://${HOST}:${PANEL_PORT}/"
+echo "Web Panel URL : http://${HOST}:${ACTUAL_PORT}/"
 echo "Password      : ${pw}"
 echo "NODE_TOKEN    : ${NODE_TOKEN}"

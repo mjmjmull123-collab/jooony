@@ -172,6 +172,24 @@ func legacyUnitPresent() bool {
 	return err == nil
 }
 
+// legacyTunnelPresent reports whether a real legacy single-tunnel install is
+// present: sb-tunnel.service exists/is active, or a standalone root state.conf
+// exists with no multi-tunnel records (the root state.conf is otherwise only a
+// mirror of the most recent sb-tun-<id> tunnel and must not show a fake card).
+func legacyTunnelPresent() bool {
+	if legacyUnitPresent() {
+		return true
+	}
+	if isLiveServer() && systemdUnitActive("sb-tunnel.service") == "active" {
+		return true
+	}
+	if len(listTunnelMetas()) > 0 {
+		return false
+	}
+	sc := readStateConf(filepath.Join(sbDir(), "state.conf"))
+	return sc["MODE"] != "" && sc["PORT"] != ""
+}
+
 // mirrorTunnelToRoot keeps the legacy root state/config in sync with the most
 // recent tunnel (old single-tunnel API view) unless a real legacy unit exists.
 func mirrorTunnelToRoot(id string) {
@@ -436,7 +454,7 @@ func apiTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []map[string]interface{}{}
-	if legacyUnitPresent() {
+	if legacyTunnelPresent() {
 		sc := getStateConf()
 		mode := panelMode(sc["MODE"])
 		unit := "sb-tunnel.service"
@@ -490,6 +508,11 @@ func apiTunnelsGetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.URL.Query().Get("id")
 	if id == "legacy" {
+		if !legacyTunnelPresent() {
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "legacy tunnel not found"})
+			return
+		}
 		sc := getStateConf()
 		writeJSON(w, map[string]interface{}{"ok": true, "tunnel": map[string]interface{}{
 			"id": "legacy", "name": sc["TUN_NAME"], "mode": panelMode(sc["MODE"]), "role": sc["ROLE"],
@@ -541,7 +564,7 @@ func apiTunnelsActionHandler(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(body.ID)
 	var units []string
 	if id == "legacy" {
-		if !legacyUnitPresent() {
+		if !legacyTunnelPresent() {
 			w.WriteHeader(http.StatusNotFound)
 			writeJSON(w, map[string]interface{}{"ok": false, "error": "legacy tunnel not found"})
 			return
@@ -691,22 +714,41 @@ func apiTunnelsPingHandler(w http.ResponseWriter, r *http.Request) {
 	if port == "" {
 		port = "443"
 	}
+	// Probe the real endpoint: remote peer, or the local listener when the
+	// tunnel has no distinct peer (or peer points back at this host).
+	if host == "" || host == localIP() || host == "127.0.0.1" || host == "localhost" {
+		host = "127.0.0.1"
+	}
+	probeHost := host
+	if probeHost == "127.0.0.1" {
+		peer = "127.0.0.1"
+	}
 	rtt := 0
 	tcpOK := false
-	if host != "" && validPortNum(port) {
+	tcpErr := ""
+	if validPortNum(port) {
 		start := time.Now()
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 3*time.Second)
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(probeHost, port), 3*time.Second)
 		rtt = int(time.Since(start).Milliseconds())
 		if err == nil {
 			tcpOK = true
 			_ = conn.Close()
+		} else {
+			tcpErr = err.Error()
 		}
+	} else {
+		tcpErr = "invalid port: " + port
 	}
 	state := tunnelActive(m)
-	writeJSON(w, map[string]interface{}{
+	resp := map[string]interface{}{
 		"ok": true, "id": m.ID, "active": state == "active", "state": state,
 		"tcp": tcpOK, "rtt_ms": rtt, "peer": peer, "port": port,
-	})
+		"target": net.JoinHostPort(probeHost, port),
+	}
+	if tcpErr != "" {
+		resp["tcp_error"] = tcpErr
+	}
+	writeJSON(w, resp)
 }
 
 // serviceUnitAllowed reports whether a systemd unit belongs to sb-tunnel.

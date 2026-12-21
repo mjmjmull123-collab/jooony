@@ -148,7 +148,7 @@ func selfNode() map[string]interface{} {
 	if ip == "" {
 		ip = "127.0.0.1"
 	}
-	return map[string]interface{}{
+	n := map[string]interface{}{
 		"id":      selfNodeID,
 		"name":    getHostname(),
 		"ip":      ip,
@@ -158,6 +158,36 @@ func selfNode() map[string]interface{} {
 		"online":  true,
 		"rtt_ms":  0,
 	}
+	applySelfMetrics(n)
+	return n
+}
+
+// selfMetrics returns real local CPU/RAM/uptime values for the mother node.
+func selfMetrics() map[string]interface{} {
+	usedKB, totalKB := getRAM()
+	ramPct := 0.0
+	if totalKB > 0 {
+		ramPct = float64(usedKB) * 100 / float64(totalKB)
+	}
+	return map[string]interface{}{
+		"hostname":     getHostname(),
+		"cpu_load":     parseFloatSafe(getLoadAvg()),
+		"ram_used_pct": ramPct,
+		"ram_used_mb":  float64(usedKB) / 1024,
+		"ram_total_mb": float64(totalKB) / 1024,
+		"uptime":       getUptime(),
+		"last_seen":    time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+func applySelfMetrics(n map[string]interface{}) {
+	for k, v := range selfMetrics() {
+		n[k] = v
+	}
+	n["is_self"] = true
+	n["online"] = true
+	n["pending"] = false
+	n["rtt_ms"] = 0
 }
 
 // ensureSelfRegistered guarantees the self node appears exactly once in
@@ -174,9 +204,7 @@ func ensureSelfRegistered() error {
 			n["ip"] = me["ip"]
 			n["port"] = me["port"]
 			n["role"] = me["role"]
-			n["is_self"] = true
-			n["online"] = true
-			n["rtt_ms"] = 0
+			applySelfMetrics(n)
 			return saveServers(nodes)
 		}
 	}
@@ -559,8 +587,7 @@ func refreshAllNodes() []map[string]interface{} {
 	var wg sync.WaitGroup
 	for _, n := range nodes {
 		if isSelfNode(n) {
-			n["online"] = true
-			n["rtt_ms"] = 0
+			applySelfMetrics(n)
 			continue
 		}
 		wg.Add(1)
