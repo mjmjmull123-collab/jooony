@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,7 +160,14 @@ func stateMode(m string) string {
 
 // ---------- files / units ----------
 
-func sbPath(name string) string { return sbDir() + "/" + name }
+func sbPath(name string) string {
+	// Shared root artifacts stay in $SB_DIR; per-tunnel configs/state go to
+	// $SB_DIR/tunnels/<id>/ while a multi-tunnel apply is in progress.
+	if curTun != nil && name != "cert.pem" && name != "key.pem" && name != "sing-box" {
+		return tunnelDir(curTun.id) + "/" + name
+	}
+	return sbDir() + "/" + name
+}
 
 func binPath(name string) string { return sbDir() + "/bin/" + name }
 
@@ -173,6 +181,10 @@ func unitDir() string {
 }
 
 func writeUnitFile(name, content string) (string, error) {
+	// Isolated tunnels get their own sb-tun-<id>.service written by finalizeTunnel.
+	if curTun != nil {
+		return filepath.Join(tunnelDir(curTun.id), strings.TrimSuffix(name, ".service")+".unit"), nil
+	}
 	if err := os.MkdirAll(sbDir(), 0700); err != nil {
 		return "", err
 	}
@@ -196,6 +208,9 @@ var allUnits = []string{
 // touches systemd. On restart failure the exact stderr plus a journalctl
 // tail is returned so the caller can report an honest per-side error.
 func restartUnits(want ...string) error {
+	if curTun != nil {
+		return nil
+	}
 	if !isLiveServer() {
 		return nil
 	}
@@ -325,7 +340,7 @@ func coreSpecFor(name string) (coreSpec, string, error) {
 		return coreSpec{
 			asset: asset, kind: "tar", inner: "sing-box",
 			url: "https://github.com/SagerNet/sing-box/releases/download/v" + verSB + "/" + asset,
-		}, sbPath("sing-box"), nil
+		}, sbDir() + "/sing-box", nil
 	case "backpack":
 		asset := "backpack_linux_" + a + ".tar.gz"
 		return coreSpec{
@@ -498,6 +513,7 @@ func ensureCert(cn string) error {
 // ---------- request / result ----------
 
 type tunnelReq struct {
+	ID          string `json:"id"`
 	Mode        string `json:"mode"`
 	Role        string `json:"role"`
 	Port        string `json:"port"`
@@ -521,6 +537,7 @@ type tunnelReq struct {
 	BPUDP     bool   `json:"bp_udp"`
 
 	// SNI-Spoofing-Go
+	ConnectIP string `json:"connect_ip"` // clean Cloudflare IP (optional connect target)
 	SGOPort  string `json:"sgo_port"`
 	FakeSNI  string `json:"fake_sni"`
 	SGOList  string `json:"sgo_list"`
@@ -595,6 +612,42 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	if req.Role != "iran" && req.Role != "foreign" {
 		return nil, 400, fmt.Errorf("role must be 'iran' or 'foreign'")
 	}
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	// Multi-tunnel isolation: every apply gets its own id/dir/unit.
+	id := strings.TrimSpace(req.ID)
+	reuse := false
+	if id != "" {
+		if !tunIDRe.MatchString(id) {
+			return nil, 400, bad("invalid tunnel id %q", id)
+		}
+		if _, serr := os.Stat(tunnelDir(id)); serr == nil {
+			reuse = true
+		}
+	} else {
+		id = allocTunID(req.TunName)
+	}
+	if req.TunName != "" || req.ID != "" {
+		if cf := checkTunnelPortConflicts(id, req.Port, normPortsLoose(req.Ports), req.Role); len(cf) > 0 {
+			return nil, 409, bad("%s", strings.Join(cf, "; "))
+		}
+	}
+	var backup map[string][]byte
+	if reuse {
+		backup = backupTunnelDir(id)
+	}
+	if err := os.MkdirAll(tunnelDir(id), 0700); err != nil {
+		return nil, 500, fmt.Errorf("create tunnel dir: %w", err)
+	}
+	curTun = &tunCtx{id: id, mode: req.Mode}
+	restoreOnErr := func() {
+		rollbackRestore()
+		if reuse {
+			restoreTunnelDir(id, backup)
+		} else {
+			_ = os.RemoveAll(tunnelDir(id))
+		}
+	}
 	snapshotFiles()
 	var (
 		res map[string]interface{}
@@ -615,7 +668,8 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		return nil, 400, fmt.Errorf("unsupported mode: %s", req.Mode)
 	}
 	if err != nil {
-		rollbackRestore()
+		restoreOnErr()
+		curTun = nil
 		code := 500
 		if _, ok := err.(badRequest); ok {
 			code = 400
@@ -623,7 +677,7 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		return nil, code, err
 	}
 	// Persist tunnel meta for edit prefill + respect Step-3 auto-failover toggle.
-	meta := map[string]string{}
+	meta := map[string]string{"TUN_ID": id}
 	if req.TunName != "" {
 		meta["TUN_NAME"] = req.TunName
 	}
@@ -636,24 +690,60 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	if req.AutoSNI {
 		SetAutoSNI(true)
 	}
-	if len(meta) > 0 {
-		_ = setState(meta)
+	_ = setState(meta)
+	units, ferr := finalizeTunnel(id, req.Mode)
+	if ferr != nil {
+		restoreOnErr()
+		curTun = nil
+		return nil, 500, ferr
 	}
-	// 45s auto-rollback timer (same contract as before)
-	rollback.mu.Lock()
-	rollback.pending = true
-	if rollback.timer != nil {
-		rollback.timer.Stop()
+	sc := getStateConf()
+	now := time.Now().UTC().Format(time.RFC3339)
+	tm := tunnelMeta{
+		ID: id, Name: req.TunName, Mode: panelMode(req.Mode), Role: sc["ROLE"],
+		Port: sc["PORT"], SNI: sc["SNI"], SNIList: sc["SNI_LIST"], Ports: sc["PORTS"],
+		Peer: sc["PEER"], EntryIP: sc["ENTRY_IP"], ExitIP: sc["EXIT_IP"],
+		FakeSNI: sc["FAKE_SNI"], ConnectIP: sc["CONNECT_IP"], SGOPort: sc["SGO_PORT"],
+		Fragment: sc["FRAGMENT"], ConnectCode: sc["SB2"], Unit: tunUnit(id),
+		Created: now, Updated: now,
 	}
-	rollback.timer = time.AfterFunc(45*time.Second, func() {
-		rollback.mu.Lock()
-		if rollback.pending {
-			rollbackRestore()
-			fmt.Println("[rollback] 45s expired, auto-restored previous config")
+	if old, oerr := readTunnelMeta(id); oerr == nil {
+		tm.Created = old.Created
+		if tm.Name == "" {
+			tm.Name = old.Name
 		}
+	}
+	if tm.Name == "" {
+		tm.Name = id
+	}
+	_ = saveTunnelMeta(tm)
+	mirrorTunnelToRoot(id)
+	res["tunnel_id"] = id
+	res["id"] = id
+	res["unit"] = tunUnit(id)
+	res["units"] = units
+	res["name"] = tm.Name
+	res["rollback"] = false
+	// Legacy unnamed creates keep the 45s auto-rollback contract; isolated
+	// tunnels are never auto-removed (other tunnels must stay untouched).
+	if req.TunName == "" && req.ID == "" {
+		rollback.mu.Lock()
+		rollback.pending = true
+		if rollback.timer != nil {
+			rollback.timer.Stop()
+		}
+		rollback.timer = time.AfterFunc(45*time.Second, func() {
+			rollback.mu.Lock()
+			if rollback.pending {
+				rollbackRestore()
+				fmt.Println("[rollback] 45s expired, auto-restored previous config")
+			}
+			rollback.mu.Unlock()
+		})
 		rollback.mu.Unlock()
-	})
-	rollback.mu.Unlock()
+		res["rollback"] = true
+	}
+	curTun = nil
 	return res, 200, nil
 }
 
@@ -876,10 +966,20 @@ func directResult(mode, role, port, sni, code string, files []string) map[string
 
 // ---------- SNI-Spoofing-Go (Direct: Foreign=Side1, Iran=Side2) ----------
 
+func validSNIOrIP(s string) bool {
+	if s == "" {
+		return false
+	}
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	return validSNI(s)
+}
+
 func buildSGOIni(peer, port, sni, sniList, fakeSNI, fragment, sgoPort string) string {
 	connPort := sniPort(port, sniList, sni)
 	return fmt.Sprintf(`listen = 127.0.0.1:%s
-connect = %s:%s
+connect = %s
 fake-sni = %s
 utls = chrome
 fake-repeat = 1
@@ -889,7 +989,7 @@ injector = active
 enable-fragment = %s
 fragment-delay = 500ms
 sni-chunk = 3
-`, sgoPort, peer, connPort, fakeSNI, fragment)
+`, sgoPort, net.JoinHostPort(peer, connPort), fakeSNI, fragment)
 }
 
 func applySGO(req *tunnelReq) (map[string]interface{}, error) {
@@ -902,7 +1002,9 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := setState(map[string]string{"MODE": "sgo", "FAKE_SNI": ""}); err != nil {
+		if err := setState(map[string]string{
+			"MODE": "sgo", "FAKE_SNI": req.FakeSNI, "CONNECT_IP": req.ConnectIP,
+		}); err != nil {
 			return nil, err
 		}
 		res["mode"] = "sni-spoof"
@@ -949,15 +1051,29 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if sniList == "" {
 		sniList = defaultSGOList
 	}
+	// Only inherit persisted sni-spoof fields when editing this tunnel's own
+	// state; a brand-new tunnel keeps the hcaptcha.com default (never another
+	// tunnel's mirrored legacy state).
+	ownState := curTun != nil && fileExists(tunnelDir(curTun.id)+"/state.conf")
 	fakeSNI := req.FakeSNI
-	if fakeSNI == "" {
+	if fakeSNI == "" && ownState {
 		fakeSNI = sc["FAKE_SNI"]
 	}
 	if fakeSNI == "" {
 		fakeSNI = defaultFakeSNI
 	}
-	if !validSNI(fakeSNI) {
+	if !validSNIOrIP(fakeSNI) {
 		return nil, bad("invalid fake SNI %q", fakeSNI)
+	}
+	connectHost := strings.TrimSpace(req.ConnectIP)
+	if connectHost == "" && ownState {
+		connectHost = sc["CONNECT_IP"]
+	}
+	if connectHost == "" {
+		connectHost = cf["IP"]
+	}
+	if !validSNIOrIP(connectHost) {
+		return nil, bad("invalid connect IP %q", connectHost)
 	}
 	fragment := req.Fragment
 	if fragment == "" {
@@ -986,7 +1102,7 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if err := writeConfigJSON(cfg); err != nil {
 		return nil, fmt.Errorf("failed to write config.json")
 	}
-	ini := buildSGOIni(cf["IP"], cf["PORT"], cf["SNI_FIRST"], sniList, fakeSNI, fragment, sgoPort)
+	ini := buildSGOIni(connectHost, cf["PORT"], cf["SNI_FIRST"], sniList, fakeSNI, fragment, sgoPort)
 	if err := os.WriteFile(sbPath("sgo.ini"), []byte(ini), 0600); err != nil {
 		return nil, fmt.Errorf("failed to write sgo.ini")
 	}
@@ -1016,6 +1132,7 @@ WantedBy=multi-user.target
 		"OBFS": cf["OBFS"], "SNI": cf["SNI_FIRST"], "SNI_LIST": sniList,
 		"SGO_LIST": sniList, "FAKE_SNI": fakeSNI, "FRAGMENT": fragment,
 		"SGO_PORT": sgoPort, "PORTS": ports, "SB2": req.ConnectCode,
+		"CONNECT_IP": connectHost,
 	}); err != nil {
 		return nil, err
 	}
@@ -1024,7 +1141,7 @@ WantedBy=multi-user.target
 	}
 	return map[string]interface{}{
 		"ok": true, "mode": "sni-spoof", "role": "iran", "port": cf["PORT"],
-		"sni": cf["SNI_FIRST"], "fake_sni": fakeSNI, "fragment": fragment,
+		"sni": cf["SNI_FIRST"], "fake_sni": fakeSNI, "fragment": fragment, "connect_ip": connectHost,
 		"sgo_port": sgoPort, "connect_code": req.ConnectCode,
 		"files":    []string{sbPath("config.json"), sbPath("sgo.ini"), up},
 		"units":    []string{"sb-tunnel.service", "sb-tunnel-sgo.service"},

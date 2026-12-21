@@ -84,7 +84,7 @@ func sbDir() string {
 var unitRe = regexp.MustCompile(`^sb-tunnel(-[a-z0-9]+)?\.service$`)
 
 func isAllowedUnit(name string) bool {
-	return unitRe.MatchString(name)
+	return serviceUnitAllowed(name)
 }
 
 func getHostname() string {
@@ -497,7 +497,21 @@ func getDisk() (used, total int64) {
 
 func getUnits() []map[string]interface{} {
 	// Active units from list-units
-	out, err := exec.Command("systemctl", "list-units", "sb-tunnel*", "--all", "--no-pager", "--no-legend", "--plain").Output()
+	if !isLiveServer() {
+		units := []map[string]interface{}{}
+		ents, _ := os.ReadDir(unitDir())
+		for _, e := range ents {
+			if e.IsDir() || !serviceUnitAllowed(e.Name()) {
+				continue
+			}
+			units = append(units, map[string]interface{}{
+				"name": e.Name(), "load": "loaded", "active": "inactive",
+				"sub": "dead", "description": "dry-run",
+			})
+		}
+		return units
+	}
+	out, err := exec.Command("systemctl", "list-units", "sb-tun*", "--all", "--no-pager", "--no-legend", "--plain").Output()
 	byName := map[string]map[string]interface{}{}
 	ordered := []string{}
 	if err == nil {
@@ -522,7 +536,7 @@ func getUnits() []map[string]interface{} {
 		}
 	}
 	// Enabled but stopped units: list-unit-files gives the full set
-	fileOut, err := exec.Command("systemctl", "list-unit-files", "sb-tunnel*.service", "--no-pager", "--no-legend").Output()
+	fileOut, err := exec.Command("systemctl", "list-unit-files", "sb-tun*.service", "--no-pager", "--no-legend").Output()
 	if err == nil {
 		for _, line := range strings.Split(strings.TrimSpace(string(fileOut)), "\n") {
 			f := strings.Fields(line)
@@ -574,8 +588,19 @@ func getUnits() []map[string]interface{} {
 }
 
 func getStateConf() map[string]string {
+	if curTun != nil {
+		p := tunnelDir(curTun.id) + "/state.conf"
+		if _, err := os.Stat(p); err == nil {
+			return readStateConf(p)
+		}
+	}
+	return readStateConf(sbDir() + "/state.conf")
+}
+
+// readStateConf parses a KEY=VALUE state file from an explicit path.
+func readStateConf(path string) map[string]string {
 	res := map[string]string{}
-	b, err := os.ReadFile(sbDir() + "/state.conf")
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return res
 	}
@@ -1541,8 +1566,9 @@ func rollbackRestore() {
 		_ = os.Remove(dir + "/config.json")
 	}
 	rollback.pending = false
-	// On live server: restart the units for the restored MODE
-	if isLiveServer() {
+	// On live server: restart the units for the restored MODE (legacy unit
+	// only — a failed isolated tunnel apply must not touch legacy tunnels).
+	if isLiveServer() && curTun == nil {
 		_ = restartForMode(getStateConf()["MODE"])
 	}
 }
@@ -1550,6 +1576,10 @@ func rollbackRestore() {
 // writeStateConfEntry: upsert a KEY=VALUE line in state.conf
 func writeStateConfEntry(key, val string) error {
 	path := sbDir() + "/state.conf"
+	if curTun != nil {
+		_ = os.MkdirAll(tunnelDir(curTun.id), 0700)
+		path = tunnelDir(curTun.id) + "/state.conf"
+	}
 	var lines []string
 	if b, err := os.ReadFile(path); err == nil {
 		for _, line := range strings.Split(string(b), "\n") {
@@ -1570,7 +1600,12 @@ func writeStateConfEntry(key, val string) error {
 
 // writeConfigJSON replaces config.json fully with the given bytes
 func writeConfigJSON(data []byte) error {
-	return os.WriteFile(sbDir()+"/config.json", data, 0644)
+	p := sbDir() + "/config.json"
+	if curTun != nil {
+		_ = os.MkdirAll(tunnelDir(curTun.id), 0700)
+		p = tunnelDir(curTun.id) + "/config.json"
+	}
+	return os.WriteFile(p, data, 0644)
 }
 
 func readConfigJSON() map[string]interface{} {
@@ -1970,6 +2005,23 @@ func apiTunnelViewHandler(w http.ResponseWriter, r *http.Request) {
 		"exit_ip":      exitIP,
 		"ports":        sc["PORTS"],
 		"sni_list":     sc["SNI_LIST"],
+		"fake_sni":     sc["FAKE_SNI"],
+		"connect_ip":   sc["CONNECT_IP"],
+		"sgo_port":     sc["SGO_PORT"],
+		"sgo_list":     sc["SGO_LIST"],
+		"fragment":     sc["FRAGMENT"],
+		"spoof_port":   sc["SPOOF_PORT"],
+		"fwd_udp":      sc["FWD_UDP"] == "true",
+		"tls":          sc["TLS"],
+		"padding":      sc["PADDING"] == "true",
+		"obfs":         sc["OBFS"],
+		"password":     sc["HYPASS"],
+		"bw":           sc["BW"],
+		"ws_path":      sc["WS_PATH"],
+		"ws_host":      sc["WS_HOST"],
+		"transport":    sc["BP_TRANSPORT"],
+		"bp_sni":       sc["BP_SNI"],
+		"bp_udp":       sc["BP_UDP"] == "true",
 		"connect_code": connectCode,
 		"config":       readConfigJSON(),
 		"rollback":     rollbackPending(),
@@ -2697,6 +2749,16 @@ func main() {
 	mux.HandleFunc("/api/tunnel/status", apiTunnelStatusHandler)
 	mux.HandleFunc("/api/nodes/install-cmd", apiNodesInstallCmdHandler)
 	mux.HandleFunc("/api/nodes/update-all", apiNodesUpdateAllHandler)
+	mux.HandleFunc("/api/nodes/report", apiNodesReportHandler)
+	mux.HandleFunc("/api/servers/provision", apiServersProvisionHandler)
+	mux.HandleFunc("/api/servers/update", apiServersUpdateHandler)
+	mux.HandleFunc("/api/servers/ping", apiServersPingHandler)
+	mux.HandleFunc("/api/tunnels", apiTunnelsHandler)
+	mux.HandleFunc("/api/tunnels/get", apiTunnelsGetHandler)
+	mux.HandleFunc("/api/tunnels/action", apiTunnelsActionHandler)
+	mux.HandleFunc("/api/tunnels/delete", apiTunnelsDeleteHandler)
+	mux.HandleFunc("/api/tunnels/conflict", apiTunnelsConflictHandler)
+	mux.HandleFunc("/api/tunnels/ping", apiTunnelsPingHandler)
 	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
@@ -2771,6 +2833,26 @@ func main() {
 					apiNodesInstallCmdHandler(w, r)
 				case "api/nodes/update-all":
 					apiNodesUpdateAllHandler(w, r)
+				case "api/nodes/report":
+					apiNodesReportHandler(w, r)
+				case "api/servers/provision":
+					apiServersProvisionHandler(w, r)
+				case "api/servers/update":
+					apiServersUpdateHandler(w, r)
+				case "api/servers/ping":
+					apiServersPingHandler(w, r)
+				case "api/tunnels":
+					apiTunnelsHandler(w, r)
+				case "api/tunnels/get":
+					apiTunnelsGetHandler(w, r)
+				case "api/tunnels/action":
+					apiTunnelsActionHandler(w, r)
+				case "api/tunnels/delete":
+					apiTunnelsDeleteHandler(w, r)
+				case "api/tunnels/conflict":
+					apiTunnelsConflictHandler(w, r)
+				case "api/tunnels/ping":
+					apiTunnelsPingHandler(w, r)
 				case "install-node.sh":
 					apiInstallNodeScriptHandler(w, r)
 				case "download/jooony-panel-linux-amd64", "download/jooony-panel-linux-arm64":

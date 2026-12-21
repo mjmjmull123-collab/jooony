@@ -8,6 +8,8 @@ have(){ command -v "$1" >/dev/null 2>&1; }
 : "${NODE_TOKEN:?missing NODE_TOKEN}"
 PANEL_PORT="${PANEL_PORT:-7789}"
 ROLE="${ROLE:-foreign}"
+SERVER_NAME="${SERVER_NAME:-}"
+SERVER_IP="${SERVER_IP:-}"
 SB_DIR="${SB_DIR:-/opt/sb-tunnel}"
 ARCH="$(uname -m)"
 case "$ARCH" in
@@ -70,10 +72,12 @@ fi
 [ -n "$pw" ] || pw="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
 {
   echo "$pw"
-  if [ -f "$SB_DIR/panel.conf" ]; then grep '=' "$SB_DIR/panel.conf" | grep -v -E '^(NODE_TOKEN|PANEL_PORT|ROLE_OVERRIDE)='; fi
+  if [ -f "$SB_DIR/panel.conf" ]; then grep '=' "$SB_DIR/panel.conf" | grep -v -E '^(NODE_TOKEN|PANEL_PORT|ROLE_OVERRIDE|NODE_NAME|NODE_IP)='; fi
   echo "NODE_TOKEN=$NODE_TOKEN"
   echo "PANEL_PORT=$PANEL_PORT"
   echo "ROLE_OVERRIDE=$ROLE"
+  [ -n "$SERVER_NAME" ] && echo "NODE_NAME=$SERVER_NAME"
+  [ -n "$SERVER_IP" ] && echo "NODE_IP=$SERVER_IP"
 } > "$SB_DIR/panel.conf"
 chmod 600 "$SB_DIR/panel.conf"
 # systemd unit
@@ -131,12 +135,18 @@ uninstall_panel() {
   esac
   systemctl stop jooony-panel sb-tunnel 2>/dev/null || true
   systemctl disable jooony-panel sb-tunnel 2>/dev/null || true
+  for u in $(systemctl list-unit-files 'sb-tun-*.service' --no-legend --no-pager 2>/dev/null | awk '{print $1}'); do
+    systemctl stop "$u" 2>/dev/null || true
+    systemctl disable "$u" 2>/dev/null || true
+  done
   rm -f /etc/systemd/system/jooony-panel.service \
         /etc/systemd/system/sb-tunnel.service \
+        /etc/systemd/system/sb-tunnel-*.service \
+        /etc/systemd/system/sb-tun-*.service \
         /usr/local/bin/jooony
   systemctl daemon-reload 2>/dev/null || true
   rm -rf /opt/sb-tunnel
-  echo "jooony uninstalled: jooony-panel, sb-tunnel, /opt/sb-tunnel removed. Other services untouched."
+  echo "jooony uninstalled: jooony-panel, sb-tunnel, sb-tun-*, /opt/sb-tunnel removed. Other services untouched."
 }
 
 case "${1:-}" in
@@ -157,6 +167,24 @@ for i in $(seq 1 30); do
   sleep 1
 done
 [ "$healthy" = 1 ] && LOG "panel healthy" || LOG "panel not responding on /api/health yet"
+
+# report back to mother panel so the pending card flips online with live stats
+json_esc() { printf '%s' "${1:-}" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n\r'; }
+LOAD1="$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo 0)"
+UP_STR="$(awk '{s=int($1); d=int(s/86400); h=int((s%86400)/3600); m=int((s%3600)/60); if(d>0) printf "%d d %02d:%02d", d,h,m; else if(h>0) printf "%02d:%02d:%02d", h,m,s%60; else printf "%d m", int(s/60)}' /proc/uptime 2>/dev/null || echo "")"
+MEM_STATS="$(awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{u=t-a; printf "%.1f %d %d", (t>0? u*100/t:0), int(u/1024), int(t/1024)}' /proc/meminfo 2>/dev/null || echo "0 0 0")"
+read -r RAM_PCT RAM_USED_MB RAM_TOTAL_MB <<< "$MEM_STATS"
+PAYLOAD="$(printf '{"name":"%s","ip":"%s","role":"%s","port":"%s","hostname":"%s","cpu_load":%s,"ram_used_pct":%s,"ram_used_mb":%s,"ram_total_mb":%s,"uptime":"%s"}' \
+  "$(json_esc "$SERVER_NAME")" "$(json_esc "$SERVER_IP")" "$ROLE" "$PANEL_PORT" \
+  "$(json_esc "$(hostname 2>/dev/null || echo unknown)")" "${LOAD1:-0}" "${RAM_PCT:-0}" "${RAM_USED_MB:-0}" "${RAM_TOTAL_MB:-0}" "$(json_esc "$UP_STR")")"
+REPORTED=0
+if have curl; then
+  if curl -fsS --max-time 8 -X POST -H "Content-Type: application/json" -H "X-Node-Token: ${NODE_TOKEN}" -d "$PAYLOAD" "${MOTHER_URL}/api/nodes/report" >/dev/null 2>&1; then REPORTED=1; fi
+elif have wget; then
+  if wget -q -T 8 -O /dev/null --header="Content-Type: application/json" --header="X-Node-Token: ${NODE_TOKEN}" --post-data="$PAYLOAD" "${MOTHER_URL}/api/nodes/report" 2>/dev/null; then REPORTED=1; fi
+fi
+[ "$REPORTED" = 1 ] && LOG "reported online to mother panel" || LOG "report to mother panel deferred (will show online on next poll)"
+
 HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
 [ -n "$HOST" ] || HOST="127.0.0.1"
 echo "Web Panel URL : http://${HOST}:${PANEL_PORT}/"

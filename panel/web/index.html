@@ -655,21 +655,8 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           <div class="card-title" data-i18n="tunActiveTitle">تانل‌های فعال</div>
           <button type="button" class="btn" onclick="openSetup5()" data-i18n="tunAdd">+ افزودن تانل</button>
         </div>
-        <div class="tun-wrap">
-          <table class="tun-table">
-            <thead>
-              <tr>
-                <th data-i18n="tunColName">نام / حالت</th>
-                <th data-i18n="tunColRoute">نقش / مسیر</th>
-                <th data-i18n="tunColPort">پورت</th>
-                <th data-i18n="tunColStatus">وضعیت</th>
-                <th style="width:26%;text-align:center" data-i18n="tunColAction">عملیات</th>
-              </tr>
-            </thead>
-            <tbody id="tunActiveList"></tbody>
-          </table>
-          <div id="tunEmpty" class="empty" style="display:none;margin-top:10px" data-i18n="tunNoActive">تانل فعال نیست</div>
-        </div>
+        <div id="tunCards" class="grid g3" style="gap:10px"></div>
+        <div id="tunEmpty" class="empty" style="display:none;margin-top:10px" data-i18n="tunNoActive">تانل فعال نیست</div>
       </div>
       <div class="card" style="margin-bottom:14px">
         <div class="card-title" data-i18n="tunCurrent">تانل فعلی</div>
@@ -822,39 +809,36 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
     <!-- Servers -->
     <section class="panel" id="panel-servers">
       <div class="card">
-        <div class="card-title" data-i18n="srvTitle">مدیریت نودها</div>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:10px" data-i18n="srvNote">ذخیره‌شده در panel/servers.json — برای نود‌های ایران/خارجی و نود مادر</p>
-        <p style="color:var(--muted);font-size:13px;margin:8px 0 3px" data-i18n="srvInstr1">۱. روی سرور دوم دستور پیوسته را کپی و اجرا کنید</p>
-        <p style="color:var(--muted);font-size:13px;margin:0 0 10px" data-i18n="srvInstr2">۲. نام، نقش، IP، پورت را وارد و «افزودن نود» بزنید</p>
-        <div style="margin:8px 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <button class="btn" onclick="updateAllNodes()" style="width:auto;height:40px" data-i18n="srvUpdateAll">به‌روزرسانی همه نودها</button>
-          <span id="srvUpdateMsg" style="font-size:12px;color:var(--muted);align-self:center;min-width:200px"></span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div class="card-title" data-i18n="srvTitle">مدیریت سرورها</div>
+          <button type="button" class="btn" style="width:auto;height:40px;margin-top:0" onclick="openServerModal()" data-i18n="srvAddServer">+ افزودن سرور</button>
         </div>
-        <div id="serversList"></div>
-        <div class="card" style="margin-top:14px">
-          <div class="card-title" data-i18n="srvJoinTitle">افزودن نود با دستور تک‌خطی</div>
-          <p style="color:var(--muted);font-size:13px;margin:6px 0 10px" data-i18n="srvJoinCmd">دستور اتصال نود</p>
-          <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px">
-            <button class="btn" onclick="loadJoinCmd()" style="width:auto;height:40px" data-i18n="srvJoinFetch">دریافت دستور</button>
-            <button class="btn" onclick="copyJoinCmd(this)" style="width:auto;height:40px" data-i18n="srvJoinCopy">کپی دستور</button>
+        <div style="margin:0 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-ghost" onclick="updateAllNodes()" style="width:auto;height:38px" data-i18n="srvUpdateAll">به‌روزرسانی همه نودها</button>
+          <span id="srvUpdateMsg" style="font-size:12px;color:var(--muted);align-self:center;min-width:180px"></span>
+        </div>
+        <div id="serversList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div>
+      <div id="srvModalOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;align-items:center;justify-content:center;padding:14px" onclick="if(event.target===this)closeServerModal()">
+        <div style="background:var(--card,#151a22);border:1px solid var(--stroke2,rgba(255,255,255,.14));border-radius:14px;padding:16px;max-width:460px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 18px 50px rgba(0,0,0,.45)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div class="card-title" id="srvModalTitle" data-i18n="srvModalTitle" style="margin:0">افزودن سرور</div>
+            <button type="button" class="btn-ghost" onclick="closeServerModal()" style="height:32px;padding:0 10px">✕</button>
           </div>
-          <div id="srvJoinBox" style="background:rgba(0,0,0,.35);border:1px solid var(--stroke2);border-radius:9px;padding:10px 12px;max-width:100%;overflow:auto;word-break:break-all"><div id="srvJoinCmdText" style="font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap">—</div></div>
-          <span id="srvJoinMsg" style="font-size:12px;color:var(--muted);margin-left:8px;display:block;margin-top:6px"></span>
-        </div>
-        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
-          <div class="proto-field" style="flex:1;min-width:150px;margin-bottom:0"><label data-i18n="srvName">نام</label><input id="srvName" dir="ltr"></div>
-          <div class="proto-field" style="flex:1;min-width:120px;margin-bottom:0"><label data-i18n="srvRole">نقش</label><select id="srvRole" dir="ltr"><option value="iran">ایران</option><option value="foreign">خارج</option></select></div>
-          <div class="proto-field" style="flex:1;min-width:150px;margin-bottom:0"><label data-i18n="srvIp">IP</label><input id="srvIp" dir="ltr"></div>
-          <div class="proto-field" style="flex:1;min-width:100px;margin-bottom:0"><label data-i18n="srvPort">پورت</label><input id="srvPort" dir="ltr"></div>
-          <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="addServer()" data-i18n="srvAdd">اضافه کردن نود</button>
-          <span id="srvMsg" style="font-size:12px;color:var(--muted);margin-left:8px;align-self:center"></span>
-        </div>
-        <div id="srvInstallBox" style="display:none;margin-top:12px;padding:12px;border-radius:11px;border:1px solid rgba(45,212,191,.35);background:rgba(45,212,191,.06)">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <div style="font-size:13px;font-weight:700;color:var(--accent)" data-i18n="srvInstallTitle">دستور نصب یک‌خطی این نود</div>
-            <button class="btn" style="width:auto;margin-top:0;height:34px;font-size:12px" onclick="copySrvInstallCmd(this)" data-i18n="srvCopyInstall">کپی دستور نصب</button>
+          <input type="hidden" id="srvEditId">
+          <div class="proto-field"><label data-i18n="srvServerName">نام سرور</label><input id="srvName" dir="rtl"></div>
+          <div class="proto-field"><label data-i18n="srvServerIp">آی‌پی سرور</label><input id="srvIp" dir="ltr" placeholder="1.2.3.4"></div>
+          <div class="proto-field"><label data-i18n="srvRole">نقش</label><select id="srvRole" dir="ltr"><option value="iran">ایران</option><option value="foreign">خارج</option></select></div>
+          <div class="proto-field"><label data-i18n="srvPanelPort">پورت پنل (اختیاری)</label><input id="srvPort" dir="ltr" placeholder="7788"></div>
+          <button type="button" class="btn" id="srvModalSubmit" onclick="submitServerModal()" data-i18n="srvMakeCode">ساخت کد عضویت</button>
+          <div id="srvMsg" style="font-size:12px;margin-top:8px"></div>
+          <div id="srvInstallBox" style="display:none;margin-top:12px;padding:12px;border-radius:11px;border:1px solid rgba(45,212,191,.35);background:rgba(45,212,191,.06)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <div style="font-size:13px;font-weight:700;color:var(--accent)" data-i18n="srvInstallTitle">دستور نصب یک‌خطی این نود</div>
+              <button type="button" class="btn" id="srvCopyBtn" style="width:auto;margin-top:0;height:34px;font-size:12px" onclick="copySrvInstallCmd(this)" data-i18n="srvCopyCmd">کپی دستور</button>
+            </div>
+            <div id="srvInstallCmdText" dir="ltr" style="font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.35);border:1px solid var(--stroke2);border-radius:8px;padding:9px 10px;text-align:left"></div>
           </div>
-          <div id="srvInstallCmdText" dir="ltr" style="font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.35);border:1px solid var(--stroke2);border-radius:8px;padding:9px 10px;text-align:left"></div>
         </div>
       </div>
     </section>
@@ -1044,6 +1028,12 @@ var I18N = {
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
     s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
+    srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی سرور", srvPanelPort:"پورت پنل (اختیاری)",
+    srvMakeCode:"ساخت کد عضویت", srvCopyCmd:"کپی دستور", srvCopyDone:"کپی شد ✓", srvSave:"ذخیره تغییرات", srvEdit:"ویرایش", srvPing:"پینگ",
+    srvCpu:"بار CPU", srvRam:"رم", srvUptime:"آپ‌تایم",
+    tunName:"نام", tunEngine:"موتور", tunStart:"راه‌اندازی", tunStop:"توقف", tunRestart:"ری‌استارت", tunEditCard:"ویرایش", tunDeleteCard:"حذف",
+    tunIdle:"متوقف", tunPingNow:"پینگ", tunPortsLabel:"پورت‌ها",
+    s5ConnectIp:"آی‌پی اتصال (Cloudflare IP)", s5ConnectIpHint:"اگر SNI دامنه ناموفق یا مسدود بود، می‌توانید یک IP کلادفلر تمیز و قابل‌پینگ را در این فیلد یا فیلد SNI جعلی (یا هر دو) به‌عنوان جایگزین وارد کنید.", s5FakeSniLabel:"SNI جعلی (دامنه یا IP)", tunPingTcpFail:"خطای TCP",
     s5AdvNone:"گزینه پیشرفته‌ای برای این موتور نیست", s5FragLabel:"Fragment", s5Timeout:"زمان انتظار تمام شد", s5PortUdpNote:"UDP (پورت +1)",
     s5Side2Hint:"اگر نود مقصد نسخه قدیمی دارد، از تب سرورها آن را به‌روزرسانی کنید یا اتصال آن را بررسی کنید.",
   },
@@ -1141,6 +1131,12 @@ var I18N = {
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
     s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
+    srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP (IPv4/IPv6)", srvPanelPort:"Panel Port (optional)",
+    srvMakeCode:"Generate Join Code", srvCopyCmd:"Copy Command", srvCopyDone:"Copied ✓", srvSave:"Save Changes", srvEdit:"Edit", srvPing:"Ping",
+    srvCpu:"CPU Load", srvRam:"RAM", srvUptime:"Uptime",
+    tunName:"Name", tunEngine:"Engine", tunStart:"Start", tunStop:"Stop", tunRestart:"Restart", tunEditCard:"Edit", tunDeleteCard:"Delete",
+    tunIdle:"Stopped", tunPingNow:"Ping", tunPortsLabel:"Ports",
+    s5ConnectIp:"Connect IP (Cloudflare IP)", s5ConnectIpHint:"If a domain SNI fails or is blocked, enter a pingable clean Cloudflare IP in this field or the fake SNI field (or both) as a fallback.", s5FakeSniLabel:"Fake SNI (domain or IP)", tunPingTcpFail:"TCP error",
     s5AdvNone:"No advanced options for this engine", s5FragLabel:"Fragment", s5Timeout:"Request timed out", s5PortUdpNote:"UDP (port +1)",
     s5Side2Hint:"If the remote node runs an older version, update it from the Servers tab or check its connectivity.",
   }
@@ -1244,7 +1240,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     if(p) p.classList.add("active");
     var tab = t.getAttribute("data-tab");
     if(tab === "logs" || tab === "settings"){ loadLogs(); checkUpdate(); }
-    if(tab === "servers"){ loadServers(); loadJoinCmd(); }
+    if(tab === "servers"){ loadServers(); }
     if(tab === "tunnels"){ loadSNI(); refreshTunnel(); }
   });
 });
@@ -1783,7 +1779,7 @@ var s5 = {
   entryIp: "", exitIp: "", entrySrv: "", exitSrv: "",
   engine: "", sni: "", port: "8443", fwdPorts: "", tunName: "",
   obfs: "", password: "", bw: "", tls: "", padding: "", fakeSni: "", spoofPort: "",
-  sniList: "", fragment: "", connectCode: "",
+  connectIp: "", editId: "", sniList: "", fragment: "", connectCode: "",
   sniResults: [], hcaptchaReachable: null,
   backupSnis: [], autoSni: false
 };
@@ -1799,7 +1795,7 @@ function openSetup5(){
 function s5Reset(){
   s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = "";
   s5.engine = ""; s5.sni = ""; s5.port = "8443"; s5.fwdPorts = ""; s5.tunName = "";
-  s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = "";
+  s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = ""; s5.connectIp = ""; s5.editId = "";
   s5.sniList = ""; s5.fragment = "";
   s5.fwdUdp = false; s5.sniResults = []; s5.hcaptchaReachable = null; s5.sniScanTime = "";
   s5.backupSnis = []; s5.autoSni = (_sniAuto === true);
@@ -2221,7 +2217,10 @@ function renderProtoFields5(){
       var b = s5BestSni();
       if(b) fakeDefault = b;
     }
-    html += pfInputS5("s5FakeSni", "SNI جعلی / Fake SNI", s5.fakeSni || fakeDefault);
+    html += pfInputS5("s5ConnectIp", d.s5ConnectIp || "آی‌پی اتصال (Cloudflare IP)", s5.connectIp || "");
+    html += '<div style="font-size:11.5px;color:var(--muted);margin:-6px 0 10px;line-height:1.7">' + esc(d.s5ConnectIpHint || "") + '</div>';
+    html += pfInputS5("s5FakeSni", d.s5FakeSniLabel || "SNI جعلی (دامنه یا IP)", s5.fakeSni || fakeDefault);
+    html += '<div style="font-size:11.5px;color:var(--muted);margin:-6px 0 10px;line-height:1.7">' + esc(d.s5ConnectIpHint || "") + '</div>';
     html += pfInputS5("s5SpoofPort", "Spoof port", s5.spoofPort || "443");
     adv = '<div class="proto-field"><label>' + esc(d.s5FragLabel || "Fragment") + '</label><select id="s5Fragment" dir="ltr">' +
       '<option value="true"' + (s5.fragment !== "false" ? " selected" : "") + '>' + esc(d.fragTrue) + '</option>' +
@@ -2267,6 +2266,7 @@ document.getElementById("s5Next3").addEventListener("click", function(){
   s5.bw = valS5("s5Bw");
   s5.padding = !!(document.getElementById("s5Padding") && document.getElementById("s5Padding").checked);
   s5.fakeSni = valS5("s5FakeSni");
+  s5.connectIp = valS5("s5ConnectIp");
   s5.spoofPort = valS5("s5SpoofPort");
   s5.sniList = "";
   if(m === "reality"){
@@ -2310,8 +2310,20 @@ function checkPorts(){
     if(!j || !j.ok){ s5Msg("s5PortMsg", (j && j.error) || "خطا", true); return; }
     renderPortResult(j.results || []);
     var allFree = (j.results || []).every(function(x){ return x.free; });
-    document.getElementById("s5Next4").disabled = _s5Edit ? false : !allFree;
-    s5Msg("s5PortMsg", _s5Edit ? (lang === "fa" ? "حالت ویرایش — می‌توانید ادامه دهید" : "Edit mode — you may continue") : (allFree ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید"), _s5Edit ? false : !allFree);
+    // Also check against existing active tunnels on this server (multi-tunnel).
+    fetch("/api/tunnels/conflict", {
+      method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+      body: JSON.stringify({id: s5.editId && s5.editId !== "legacy" ? s5.editId : "", port: valS5("s5TunPort"), ports: fwd})
+    }).then(function(r){ return r.json(); }).then(function(cj){
+      var conflicts = (cj && cj.conflicts) || [];
+      var ok = allFree && conflicts.length === 0;
+      document.getElementById("s5Next4").disabled = _s5Edit ? false : !ok;
+      var cmsg = conflicts.length ? (" — " + conflicts.join("؛ ")) : "";
+      s5Msg("s5PortMsg", _s5Edit ? (lang === "fa" ? "حالت ویرایش — می‌توانید ادامه دهید" : "Edit mode — you may continue") : (ok ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید" + cmsg), _s5Edit ? false : !ok);
+    }).catch(function(){
+      document.getElementById("s5Next4").disabled = _s5Edit ? false : !allFree;
+      s5Msg("s5PortMsg", allFree ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید", !allFree);
+    });
   }).catch(function(e){ if(tmb) clearTimeout(tmb); s5Msg("s5PortMsg", "error: " + e, true); });
 }
 
@@ -2364,7 +2376,11 @@ async function s5Create(){
   var btn = document.getElementById("s5CreateBtn");
   var creatingTxt = d.s5Creating || (lang === "fa" ? "در حال ساخت تانل…" : "Creating tunnel…");
   msg.textContent = creatingTxt; msg.style.color = "var(--muted)";
-  if(sideBox) sideBox.innerHTML = "";
+  if(sideBox) sideBox.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+esc(d.s5SideStatus||"وضعیت طرفین")+'</div>'+
+    '<div style="display:flex;gap:10px;flex-wrap:wrap">'+
+    '<span data-side="1" style="padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.06);color:var(--muted);font-size:12px">Side 1: '+esc(creatingTxt)+'</span>'+
+    '<span data-side="2" style="padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.06);color:var(--muted);font-size:12px">Side 2: '+esc(creatingTxt)+'</span>'+
+    '</div>';
   var manualCode = valS5("s5ConnectCode");
   var body = {
     mode: s5.engine, role: "foreign",
@@ -2373,12 +2389,13 @@ async function s5Create(){
     tun_name: s5.tunName,
     obfs: s5.obfs, password: s5.password, bw: s5.bw,
     tls: s5.tls, padding: s5.padding,
-    fake_sni: s5.fakeSni, spoof_port: s5.spoofPort, sgo_port: s5.spoofPort,
+    fake_sni: s5.fakeSni, connect_ip: s5.connectIp || "", spoof_port: s5.spoofPort, sgo_port: s5.spoofPort,
     fragment: s5.fragment,
     fwd_udp: !!s5.fwdUdp,
     auto_sni: !!s5.autoSni
   };
   if(manualCode) body.connect_code = manualCode;
+  if(s5.editId) body.id = s5.editId;
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   var tm = ac ? setTimeout(function(){ ac.abort(); }, 45000) : null;
   if(btn) btn.disabled = true;
@@ -2412,8 +2429,9 @@ async function s5Create(){
       document.getElementById("s5CodeRow").style.display = s5.connectCode ? "block" : "none";
       document.getElementById("s5CreatedBox").style.display = "block";
       msg.textContent = d.s5Created; msg.style.color = "var(--ok)";
-      startRollbackCountdown(j.rollback_s || 45);
+      if(j.rollback) startRollbackCountdown(j.rollback_s || 45); else stopRollbackCountdown();
       refreshTunnel();
+      if(typeof loadTunnels === "function") loadTunnels();
     } else if(j.cli){
       msg.textContent = j.error || d.setupCliNotWired; msg.style.color = "var(--warn)";
     } else {
@@ -2509,7 +2527,13 @@ function openSetup5Edit(){
   s5.sni = j.sni || _prefill.sni || "";
   s5.tunName = j.name || sm.TUN_NAME || _prefill.name || (s5.engine + "-tunnel");
   s5.sniList = j.sni_list || _prefill.sni_list || sm.SNI_LIST || "";
-  s5.autoSni = (_sniAuto === true);
+  s5.fakeSni = j.fake_sni || sm.FAKE_SNI || "";
+  s5.connectIp = j.connect_ip || sm.CONNECT_IP || "";
+  s5.spoofPort = j.sgo_port || sm.SPOOF_PORT || sm.SGO_PORT || "";
+  s5.fragment = j.fragment || sm.FRAGMENT || "true";
+  s5.fwdUdp = (j.fwd_udp === true) || sm.FWD_UDP === "true";
+  s5.editId = (j.id && j.id !== "legacy") ? j.id : (j.id === "legacy" ? "legacy" : "");
+  s5.autoSni = (j.auto_sni === true) || (_sniAuto === true);
   var ep = document.getElementById("s5EntryIp"); if(ep) ep.value = s5.entryIp;
   var xp = document.getElementById("s5ExitIp"); if(xp) xp.value = s5.exitIp;
   var tp = document.getElementById("s5TunPort"); if(tp) tp.value = s5.port;
@@ -2616,50 +2640,147 @@ function refreshTunnel(){
     }
     lastTunnel = j;
     renderTunnelCards(j);
-    renderActiveTunnels(j);
+    loadTunnels();
   })
   .catch(function(){});
 }
 
-function renderActiveTunnels(j){
-  var d = I18N[lang];
-  var el = document.getElementById("tunActiveList");
+var _tunnelsCache = [];
+
+function loadTunnels(){
+  fetch("/api/tunnels", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j || !j.ok) return;
+    _tunnelsCache = j.tunnels || [];
+    renderTunnelList(_tunnelsCache);
+  }).catch(function(){});
+}
+
+function renderTunnelList(tunnels){
+  var el = document.getElementById("tunCards");
   var empty = document.getElementById("tunEmpty");
-  var units = (lastData && lastData.tunnel && lastData.tunnel.units) || [];
-  var mode = normMode(j && j.mode);
-  var role = (lastData && lastData.role && lastData.role.role) || "unknown";
-  var route = role === "iran" ? d.tunRouteIran : (role === "foreign" ? d.tunRouteForeign : "—");
-  var html = "";
-  if(mode && mode !== "—"){
-    var activeUnit = null;
-    for(var i = 0; i < units.length; i++){
-      if(units[i].active === "active"){ activeUnit = units[i]; break; }
-    }
-    if(!activeUnit && units.length) activeUnit = units[0];
-    var uname = (activeUnit ? activeUnit.name : "sb-tunnel.service");
-    var active = activeUnit ? activeUnit.active === "active" : false;
-    var sub = activeUnit ? (activeUnit.sub || "") : "";
-    var lbl = active ? d.active : d.inactive;
-    var cls = active ? "ok" : "bad";
-    html += '<tr>' +
-      '<td><div class="tun-row"><div class="name ltr-num">' + esc(mode) + '</div>' +
-      '<div class="desc" style="font-size:12px;color:var(--muted)">' + esc(uname) + '</div></div></td>' +
-      '<td class="ltr-num" style="font-size:12.5px">' + esc(route) + '</td>' +
-      '<td class="ltr-num" style="font-size:12.5px">' + esc(j.port || "—") + '</td>' +
-      '<td><span class="badge ' + cls + '"><span class="dot"></span>' + esc(lbl) + (sub ? " · " + esc(sub) : "") + '</span>' +
-      '<div id="tunPingResult" style="margin-top:6px;font-size:11.5px;line-height:1.5"></div></td>' +
-      '<td style="text-align:center"><div class="tun-act">' +
-      '<button class="svc-btn" onclick="pingTunnel(this)" style="border-color:var(--accent);color:var(--accent)">' + d.tunPing + '</button>' +
-      svcBtn(uname, "start", d.start) +
-      svcBtn(uname, "stop", d.stop, "stop") +
-      svcBtn(uname, "restart", d.restart) +
-      '<button class="svc-btn" onclick="editTunnel()" style="border-color:var(--accent2);color:var(--accent2)">' + d.tunEdit + '</button>' +
-      '<button class="svc-btn" onclick="askDeleteTunnel()" style="border-color:var(--bad);color:var(--bad)">' + d.tunDelete + '</button>' +
-      '</div></td>' +
-      '</tr>';
+  if(!el) return;
+  var d = I18N[lang];
+  if(!tunnels.length){
+    el.innerHTML = "";
+    if(empty) empty.style.display = "block";
+    return;
   }
+  if(empty) empty.style.display = "none";
+  var html = "";
+  tunnels.forEach(function(t){
+    var id = String(t.id || "");
+    var safeId = id.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    var active = t.active === true;
+    var stateTxt = active ? (d.active || "فعال") : (d.tunIdle || d.inactive || "متوقف");
+    var roleTxt = t.role === "iran" ? d.roleIran : (t.role === "foreign" ? d.roleForeign : (t.role || "—"));
+    var name = t.name || t.id;
+    var ports = t.port || "—";
+    if(t.ports) ports += " + " + t.ports;
+    html += '<div class="card" style="margin:0" data-tun="' + esc(id) + '">';
+    html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">';
+    html += '<div style="font-weight:700;font-size:15px;word-break:break-word">' + esc(name) + '</div>';
+    html += '<span class="badge ' + (active ? "ok" : "bad") + '"><span class="dot"></span>' + esc(stateTxt) + '</span></div>';
+    html += '<div class="kv">';
+    html += '<div class="row"><span class="k">' + esc(d.tunEngine || "موتور") + '</span><span class="v ltr-num">' + esc(t.mode || "—") + '</span></div>';
+    html += '<div class="row"><span class="k">' + esc(d.srvRole || "نقش") + '</span><span class="v">' + esc(roleTxt) + '</span></div>';
+    html += '<div class="row"><span class="k">' + esc(d.tunPort || "پورت") + '</span><span class="v ltr-num">' + esc(ports) + '</span></div>';
+    if(t.sni) html += '<div class="row"><span class="k">' + esc(d.tunSni || "SNI") + '</span><span class="v ltr-num" style="word-break:break-all">' + esc(t.sni) + '</span></div>';
+    html += '<div class="row"><span class="k">unit</span><span class="v ltr-num" style="font-size:11px">' + esc(t.unit || "") + '</span></div>';
+    if(t.connect_ip) html += '<div class="row"><span class="k">' + esc(d.s5ConnectIp || "Connect IP") + '</span><span class="v ltr-num">' + esc(t.connect_ip) + '</span></div>';
+    if(t.fake_sni) html += '<div class="row"><span class="k">Fake SNI</span><span class="v ltr-num">' + esc(t.fake_sni) + '</span></div>';
+    html += '</div>';
+    html += '<div class="tun-act" style="margin-top:8px;gap:4px">';
+    if(!t.legacy){
+      html += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent);font-size:11px;padding:4px 8px" onclick="tunnelPing(\'' + safeId + '\', this)">' + esc(d.tunPingNow || d.tunPing || "Ping") + '</button>';
+      html += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="tunnelAction(\'' + safeId + '\',\'start\',this)">' + esc(d.tunStart || d.start || "Start") + '</button>';
+      html += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="tunnelAction(\'' + safeId + '\',\'stop\',this)">' + esc(d.tunStop || d.stop || "Stop") + '</button>';
+      html += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="tunnelAction(\'' + safeId + '\',\'restart\',this)">' + esc(d.tunRestart || d.restart || "Restart") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--accent2);color:var(--accent2);font-size:11px;padding:4px 8px" onclick="editTunnelById(\'' + safeId + '\')">' + esc(d.tunEditCard || d.tunEdit || "Edit") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--bad);color:var(--bad);font-size:11px;padding:4px 8px" onclick="askDeleteTunnelById(\'' + safeId + '\')">' + esc(d.tunDeleteCard || "Delete") + '</button>';
+    } else {
+      html += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent);font-size:11px;padding:4px 8px" onclick="pingTunnel(this)">' + esc(d.tunPing || "Ping") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--accent2);color:var(--accent2);font-size:11px;padding:4px 8px" onclick="editTunnel()">' + esc(d.tunEditCard || d.tunEdit || "Edit") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--bad);color:var(--bad);font-size:11px;padding:4px 8px" onclick="askDeleteTunnel()">' + esc(d.tunDeleteCard || "Delete") + '</button>';
+    }
+    html += '</div>';
+    html += '<div id="tunPing_' + esc(id) + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div>';
+    html += '</div>';
+  });
   el.innerHTML = html;
-  if(empty) empty.style.display = (mode && mode !== "—") ? "none" : "block";
+}
+
+function tunnelAction(id, action, btn){
+  if(btn) btn.disabled = true;
+  fetch("/api/tunnels/action", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id, action: action})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || !j.ok){
+      var box = document.getElementById("tunPing_" + id);
+      if(box){ box.textContent = (j && j.error) || "error"; box.style.color = "var(--bad)"; }
+    }
+    loadTunnels();
+    if(typeof loadStatus === "function") loadStatus();
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    var box = document.getElementById("tunPing_" + id);
+    if(box){ box.textContent = "error: " + e; box.style.color = "var(--bad)"; }
+  });
+}
+
+function tunnelPing(id, btn){
+  var box = document.getElementById("tunPing_" + id);
+  var d = I18N[lang];
+  if(box){ box.textContent = d.tunPingChecking || "…"; box.style.color = "var(--muted)"; }
+  if(btn) btn.disabled = true;
+  fetch("/api/tunnels/ping", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!box) return;
+    if(!j || !j.ok){ box.textContent = (j && j.error) || "error"; box.style.color = "var(--bad)"; return; }
+    var ms = (j.rtt_ms != null) ? (" · " + j.rtt_ms + " ms") : "";
+    if(j.active && j.tcp){ box.textContent = "✓ " + (d.tunPingOk || "OK") + ms; box.style.color = "var(--ok)"; }
+    else if(!j.active){ box.textContent = "✗ " + (d.tunPingInactive || "inactive") + ms; box.style.color = "var(--bad)"; }
+    else { box.textContent = "✗ " + (d.tunPingServiceActive || "service active") + " (" + (j.peer || "?") + ":" + (j.port || "?") + ")" + ms; box.style.color = "var(--bad)"; }
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    if(box){ box.textContent = "error: " + e; box.style.color = "var(--bad)"; }
+  });
+}
+
+function editTunnelById(id){
+  fetch("/api/tunnels/get?id=" + encodeURIComponent(id), {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j || !j.ok){ alert((j && j.error) || "error"); return; }
+    var t = j.tunnel || {};
+    t.mode = normMode(t.mode);
+    t.id = t.id || id;
+    t.entry_ip = t.entry_ip || ""; t.exit_ip = t.exit_ip || "";
+    if(!t.entry_ip || !t.exit_ip){
+      var me = _serversCache.find(function(x){ return x.is_self; }) || {};
+      var peer = t.peer || "";
+      if(t.role === "iran"){ t.entry_ip = t.entry_ip || peer; t.exit_ip = t.exit_ip || me.ip || ""; }
+      else { t.entry_ip = t.entry_ip || me.ip || ""; t.exit_ip = t.exit_ip || peer; }
+    }
+    lastTunnel = t;
+    _prefill = {port: t.port || "", sni: t.sni || "", sni_list: t.sni_list || "", peer: t.peer || "", ports: t.ports || ""};
+    _setupMode = t.mode;
+    openSetup5Edit();
+  }).catch(function(e){ alert("error: " + e); });
+}
+
+function askDeleteTunnelById(id){
+  confirmDialog(I18N[lang].tunDeleteConfirm, function(){
+    fetch("/api/tunnels/delete", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id})})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(j && j.ok){ loadTunnels(); refreshTunnel(); if(typeof loadStatus === "function") loadStatus(); }
+    }).catch(function(){});
+  });
 }
 
 function editTunnel(){
@@ -2919,6 +3040,8 @@ function toggleAutoSni(){
 }
 
 /* ---- Servers (JSON node registry) ---- */
+var _serversCache = [];
+var _srvLoading = false;
 function gval(id){
   var el = document.getElementById(id);
   return el ? String(el.value || "").trim() : "";
@@ -2926,19 +3049,20 @@ function gval(id){
 
 function loadServers(){
   var el = document.getElementById("serversList");
-  var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
-  var tm = ac ? setTimeout(function(){ ac.abort(); }, 20000) : null;
-  fetch("/api/servers", {credentials:"same-origin", cache:"no-store", signal: ac ? ac.signal : undefined})
+  if(_srvLoading) return;
+  _srvLoading = true;
+  fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
   .then(function(r){ return r.json(); })
   .then(function(j){
-    if(tm) clearTimeout(tm);
+    _srvLoading = false;
     if(!j || !j.ok){
       if(el) el.innerHTML = '<div class="empty">' + esc((j && j.error) || "error") + '</div>';
       return;
     }
-    renderServers(j.nodes || []);
+    _serversCache = j.nodes || [];
+    renderServers(_serversCache);
   }).catch(function(e){
-    if(tm) clearTimeout(tm);
+    _srvLoading = false;
     if(el) el.innerHTML = '<div class="empty">' + esc((e && e.name === "AbortError") ? I18N[lang].s5Timeout : ("error: " + e)) + '</div>';
   });
 }
@@ -2946,85 +3070,174 @@ function loadServers(){
 function renderServers(nodes){
   var el = document.getElementById("serversList");
   var d = I18N[lang];
+  if(!el) return;
   if(!nodes.length){
-    el.innerHTML = '<div class="empty">' + d.srvNone + '</div>';
+    el.innerHTML = '<div class="empty">' + esc(d.srvNone || "No nodes") + '</div>';
     return;
   }
   var html = '<div class="grid g4 srv-grid">';
   nodes.forEach(function(n){
-    var safeId = String(n.id || "").replace(/'/g, "\\'");
-    var safeName = String(n.name || n.id).replace(/'/g, "\\'");
-    var updBtn = !n.is_self ? '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="updateNode(\'' + safeId + '\',\'' + safeName + '\')">' + d.srvUpdateNode + '</button>' : '';
-    var delBtn = !n.is_self ? '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="deleteServer(\'' + safeId + '\')">' + d.srvDel + '</button>' : '';
+    var safeId = String(n.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    var safeName = String(n.name || n.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    var act = '';
+    act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="serverPing(\'' + safeId + '\', this)">' + esc(d.srvPing || "Ping") + '</button>';
+    if(!n.is_self){
+      act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="openServerModal(\'' + safeId + '\')">' + esc(d.srvEdit || "Edit") + '</button>';
+      act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="updateNode(\'' + safeId + '\',\'' + safeName + '\')">' + esc(d.srvUpdateNode || "Update") + '</button>';
+      act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--bad);color:var(--bad)" onclick="deleteServer(\'' + safeId + '\')">' + esc(d.srvDel || "Delete") + '</button>';
+    }
     var roleCls = (n.role === "iran") ? "iran" : (n.role === "foreign") ? "foreign" : "";
     var isOnline = n.online === true;
     var statusCls = isOnline ? "up" : "down";
     var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : d.roleUnknown);
     var statusTxt = isOnline ? (d.active||"فعال") : ((n.pending === true) ? (d.srvPending||d.inactive||"pending") : (d.inactive||"غیرفعال"));
     var rttTxt = (isOnline && n.rtt_ms != null) ? " · " + n.rtt_ms + " ms" : "";
-    html += '<div class="card srv-card"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div>' + delBtn + updBtn + '</div>';
+    html += '<div class="card srv-card" data-node="' + esc(n.id || "") + '"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div><div class="tun-act" style="margin:0;gap:4px">' + act + '</div></div>';
     html += '<div class="kv">';
-    html += '<div class="row"><span class="k">' + d.srvRole + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
-    html += '<div class="row"><span class="k">' + d.srvIp + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
-    html += '<div class="row"><span class="k">' + d.srvPort + '</span><span class="v ltr-num">' + esc(n.port) + '</span></div>';
-    html += '<div class="row"><span class="k">' + d.srvHStatus + '</span><span class="v ltr-num"><span class="srv-status ' + statusCls + '">' + esc(statusTxt) + '</span>' + esc(rttTxt) + '</span></div>';
-    html += '<div class="row"><span class="k">' + d.srvHLast + '</span><span class="v ltr-num">' + esc(n.last_seen || "—") + '</span></div>';
-    html += '</div></div>';
+    html += '<div class="row"><span class="k">' + esc(d.srvRole) + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
+    html += '<div class="row"><span class="k">' + esc(d.srvIp) + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
+    html += '<div class="row"><span class="k">' + esc(d.srvPort) + '</span><span class="v ltr-num">' + esc(n.port) + '</span></div>';
+    html += '<div class="row"><span class="k">' + esc(d.srvHStatus) + '</span><span class="v ltr-num"><span class="srv-status ' + statusCls + '">' + esc(statusTxt) + '</span>' + esc(rttTxt) + '</span></div>';
+    if(isOnline){
+      var cpu = (n.cpu_load != null) ? Number(n.cpu_load).toFixed(2) : "—";
+      var ramPct = (n.ram_used_pct != null) ? Number(n.ram_used_pct).toFixed(1) + "%" : "—";
+      var ramTxt = ramPct;
+      if(n.ram_used_mb != null && n.ram_total_mb != null && Number(n.ram_total_mb) > 0){
+        ramTxt += " (" + Math.round(Number(n.ram_used_mb)) + "/" + Math.round(Number(n.ram_total_mb)) + " MB)";
+      }
+      html += '<div class="row"><span class="k">' + esc(d.srvCpu || "CPU") + '</span><span class="v ltr-num">' + esc(cpu) + '</span></div>';
+      html += '<div class="row"><span class="k">' + esc(d.srvRam || "RAM") + '</span><span class="v ltr-num">' + esc(ramTxt) + '</span></div>';
+      html += '<div class="row"><span class="k">' + esc(d.srvUptime || "Uptime") + '</span><span class="v ltr-num">' + esc(n.uptime || "—") + '</span></div>';
+    }
+    html += '<div class="row"><span class="k">' + esc(d.srvHLast) + '</span><span class="v ltr-num">' + esc(n.last_seen || "—") + '</span></div>';
+    html += '</div><div id="srvPing_' + esc(n.id || "") + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div></div>';
   });
   html += '</div>';
   el.innerHTML = html;
 }
 
-function addServer(){
+function openServerModal(id){
+  var d = I18N[lang];
+  var ov = document.getElementById("srvModalOverlay");
+  if(!ov) return;
+  document.getElementById("srvEditId").value = id || "";
+  document.getElementById("srvMsg").textContent = "";
+  document.getElementById("srvInstallBox").style.display = "none";
+  document.getElementById("srvInstallCmdText").textContent = "";
+  var title = document.getElementById("srvModalTitle");
+  var btn = document.getElementById("srvModalSubmit");
+  var copyBtn = document.getElementById("srvCopyBtn");
+  if(copyBtn) copyBtn.textContent = d.srvCopyCmd || "کپی دستور";
+  if(id){
+    var n = _serversCache.find(function(x){ return String(x.id) === String(id); }) || {};
+    document.getElementById("srvName").value = n.name || "";
+    document.getElementById("srvIp").value = n.ip || "";
+    document.getElementById("srvRole").value = (n.role === "iran") ? "iran" : "foreign";
+    document.getElementById("srvPort").value = n.port || "7788";
+    if(title) title.textContent = d.srvEditTitle || "ویرایش سرور";
+    if(btn) btn.textContent = d.srvSave || "ذخیره";
+  } else {
+    document.getElementById("srvName").value = "";
+    document.getElementById("srvIp").value = "";
+    document.getElementById("srvRole").value = "foreign";
+    document.getElementById("srvPort").value = "";
+    if(title) title.textContent = d.srvModalTitle || "افزودن سرور";
+    if(btn) btn.textContent = d.srvMakeCode || "ساخت کد عضویت";
+  }
+  ov.style.display = "flex";
+  setTimeout(function(){ var f = document.getElementById("srvName"); if(f) f.focus(); }, 30);
+}
+
+function closeServerModal(){
+  var ov = document.getElementById("srvModalOverlay");
+  if(ov) ov.style.display = "none";
+}
+
+function submitServerModal(){
   var msg = document.getElementById("srvMsg");
+  var d = I18N[lang];
+  var editId = gval("srvEditId");
   var body = {
     name: gval("srvName"),
-    role: gval("srvRole"),
     ip: gval("srvIp"),
-    port: gval("srvPort"),
-    sni: gval("srvSni"),
-    mode: gval("srvMode")
+    role: gval("srvRole"),
+    port: gval("srvPort") || "7788"
   };
+  if(!body.name){ msg.textContent = d.srvServerName + "!"; msg.style.color = "var(--bad)"; return; }
+  if(!body.ip){ msg.textContent = d.srvServerIp + "!"; msg.style.color = "var(--bad)"; return; }
+  var btn = document.getElementById("srvModalSubmit");
+  if(btn) btn.disabled = true;
   msg.textContent = (lang === "fa" ? "در حال ذخیره…" : "Saving…");
   msg.style.color = "var(--muted)";
-  fetch("/api/servers", {
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    credentials:"same-origin",
+  var url = editId ? "/api/servers/update" : "/api/servers/provision";
+  if(editId) body.id = editId;
+  fetch(url, {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
     body: JSON.stringify(body)
   })
   .then(function(r){ return r.json(); })
   .then(function(j){
-    if(j.ok){
-      msg.textContent = (j.pending === true) ? (I18N[lang].srvAddedPending || "saved (pending)") : (I18N[lang].srvAdded || "saved");
-      msg.style.color = (j.pending === true) ? "var(--warn)" : "var(--ok)";
-      var box = document.getElementById("srvInstallBox");
-      var txt = document.getElementById("srvInstallCmdText");
-      if(box && txt && j.install_command){
-        txt.textContent = j.install_command;
-        box.style.display = "block";
-        box.scrollIntoView({behavior:"smooth", block:"nearest"});
+    if(btn) btn.disabled = false;
+    if(j && j.ok){
+      if(editId){
+        msg.textContent = d.srvAdded || "ذخیره شد";
+        msg.style.color = "var(--ok)";
+        loadServers();
+        setTimeout(closeServerModal, 500);
+      } else {
+        msg.textContent = (lang === "fa" ? "کد عضویت ساخته شد — دستور را روی سرور جدید اجرا کنید" : "Join code generated — run the command on the new server");
+        msg.style.color = "var(--ok)";
+        var box = document.getElementById("srvInstallBox");
+        var txt = document.getElementById("srvInstallCmdText");
+        if(box && txt && j.install_command){
+          txt.textContent = j.install_command;
+          box.style.display = "block";
+        }
+        loadServers();
       }
-      loadServers();
     } else {
-      msg.textContent = j.error || "خطا";
+      msg.textContent = (j && j.error) || d.srvJoinErr || "error";
       msg.style.color = "var(--bad)";
     }
   })
-  .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+  .catch(function(e){ if(btn) btn.disabled = false; msg.textContent = "error: " + e; msg.style.color = "var(--bad)"; });
+}
+
+function serverPing(id, btn){
+  var d = I18N[lang];
+  var box = document.getElementById("srvPing_" + id);
+  if(box){ box.textContent = d.srvPing + "…"; box.style.color = "var(--muted)"; }
+  if(btn) btn.disabled = true;
+  fetch("/api/servers/ping", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || !j.ok){ if(box){ box.textContent = (j && j.error) || "error"; box.style.color = "var(--bad)"; } return; }
+    if(box){
+      box.textContent = j.online ? ("✓ " + (d.active || "online") + " · " + (j.rtt_ms || 0) + " ms") : ("✗ " + (d.inactive || "offline"));
+      box.style.color = j.online ? "var(--ok)" : "var(--bad)";
+    }
+    loadServers();
+  })
+  .catch(function(e){ if(btn) btn.disabled = false; if(box){ box.textContent = "error: " + e; box.style.color = "var(--bad)"; } });
 }
 
 function copySrvInstallCmd(btn){
   var txt = document.getElementById("srvInstallCmdText");
   var text = txt ? txt.textContent.trim() : "";
   if(!text) return;
-  copyText(text, btn);
+  var d = I18N[lang] || {};
+  var done = d.srvCopyDone || "کپی شد ✓";
+  function fb(){ if(btn){ btn.textContent = done; setTimeout(function(){ btn.textContent = d.srvCopyCmd || "کپی دستور"; }, 1600); } }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(fb).catch(function(){ copyText(text, btn); });
+  } else { copyText(text, btn); }
 }
 
 function deleteServer(id){
-  fetch("/api/servers/" + id, {method:"DELETE", credentials:"same-origin"})
+  fetch("/api/servers/" + encodeURIComponent(id), {method:"DELETE", credentials:"same-origin"})
   .then(function(r){ return r.json(); })
-  .then(function(j){ if(j.ok) loadServers(); }).catch(function(){});
+  .then(function(j){ if(j && j.ok) loadServers(); }).catch(function(){});
 }
 
 function updateAllNodes(){
@@ -3119,7 +3332,13 @@ function setRefresh(ms){
   if(sel) sel.value = String(ms);
   if(ms > 0){
     _refreshTimer = setInterval(function(){
-      if(appView && !appView.classList.contains("hidden") && !document.hidden) loadStatus();
+      if(appView && !appView.classList.contains("hidden") && !document.hidden){
+        loadStatus();
+        var sp = document.getElementById("panel-servers");
+        if(sp && sp.classList.contains("active")) loadServers();
+        var tp = document.getElementById("panel-tunnels");
+        if(tp && tp.classList.contains("active")) loadTunnels();
+      }
     }, ms);
   }
 }

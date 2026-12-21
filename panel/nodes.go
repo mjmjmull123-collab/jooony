@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,13 @@ func loadOrCreateNodeToken() error {
 	return nil
 }
 
+// genNodeToken creates a unique 24-byte URL-safe per-node registration token.
+func genNodeToken() string {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
 // nodeTokenValue returns the in-memory NODE_TOKEN.
 func nodeTokenValue() string {
 	tokenMu.RLock()
@@ -83,6 +91,9 @@ func publicHost(r *http.Request) string {
 		if ip := nodeStr(selfNode(), "ip"); ip != "" && ip != "127.0.0.1" {
 			return ip + ":" + getPanelPort()
 		}
+		if v4, _ := detectLocalIPs(); v4 != "" {
+			return v4 + ":" + getPanelPort()
+		}
 	}
 	return host
 }
@@ -97,14 +108,36 @@ func requireNodeToken(w http.ResponseWriter, r *http.Request) bool {
 	if tok == "" {
 		tok = r.Header.Get("X-Node-Token")
 	}
-	expected := nodeTokenValue()
-	if tok == "" || expected == "" || subtle.ConstantTimeCompare([]byte(tok), []byte(expected)) != 1 {
+	if tok == "" {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusUnauthorized)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid or missing node token"})
+		return false
+	}
+	if !validNodeToken(tok) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid or missing node token"})
 		return false
 	}
 	return true
+}
+
+// validNodeToken accepts the shared NODE_TOKEN (legacy fallback) or any
+// per-node registration token issued from the Add Server flow.
+func validNodeToken(tok string) bool {
+	if expected := nodeTokenValue(); expected != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(expected)) == 1 {
+		return true
+	}
+	nodeMu.Lock()
+	defer nodeMu.Unlock()
+	res := readServers()
+	for _, n := range res["nodes"].([]map[string]interface{}) {
+		if t := nodeStr(n, "token"); t != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(t)) == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // -------- self node (this panel) --------
@@ -172,8 +205,14 @@ func nodeSummary(node map[string]interface{}) map[string]interface{} {
 		"is_self":   isSelfNode(node),
 		"online":    nodeBool(node, "online"),
 		"pending":   nodeBool(node, "pending"),
-		"rtt_ms":    nodeInt(node, "rtt_ms"),
-		"last_seen": nodeStr(node, "last_seen"),
+		"rtt_ms":        nodeInt(node, "rtt_ms"),
+		"last_seen":     nodeStr(node, "last_seen"),
+		"hostname":      nodeStr(node, "hostname"),
+		"cpu_load":      nodeMetric(node, "cpu_load"),
+		"ram_used_pct":  nodeMetric(node, "ram_used_pct"),
+		"ram_used_mb":   nodeMetric(node, "ram_used_mb"),
+		"ram_total_mb":  nodeMetric(node, "ram_total_mb"),
+		"uptime":        nodeStr(node, "uptime"),
 	}
 }
 
@@ -181,6 +220,38 @@ func nodeID(node map[string]interface{}) string            { v, _ := node["id"].
 func nodeStr(node map[string]interface{}, k string) string { v, _ := node[k].(string); return v }
 func nodeBool(node map[string]interface{}, k string) bool  { v, _ := node[k].(bool); return v }
 func nodeInt(node map[string]interface{}, k string) int    { v, _ := node[k].(float64); return int(v) }
+
+func nodeMetric(node map[string]interface{}, k string) float64 {
+	switch v := node[k].(type) {
+	case float64:
+		return v
+	case int:
+		return float64(v)
+	case string:
+		var f float64
+		fmt.Sscanf(v, "%f", &f)
+		return f
+	}
+	return 0
+}
+
+// storeNodeHealth copies /api/health metrics onto a node record.
+func storeNodeHealth(node map[string]interface{}, body []byte) {
+	var j map[string]interface{}
+	if len(body) == 0 || json.Unmarshal(body, &j) != nil {
+		return
+	}
+	for _, k := range []string{"cpu_load", "ram_used_pct", "ram_used_mb", "ram_total_mb"} {
+		if v, ok := j[k]; ok {
+			node[k] = v
+		}
+	}
+	for _, k := range []string{"uptime", "hostname"} {
+		if v, ok := j[k].(string); ok && v != "" {
+			node[k] = v
+		}
+	}
+}
 
 // -------- peer health check --------
 
@@ -197,6 +268,12 @@ func pingNode(node map[string]interface{}) (online bool, rttMs int) {
 		return false, 0
 	}
 	token = nodeStr(node, "token")
+	// A node entry pointing at this very panel (loopback + own port) must use
+	// the shared token: refreshAllNodes holds nodeMu while pinging, so per-node
+	// token lookup would deadlock on our own handler.
+	if (ip == "127.0.0.1" || ip == "localhost" || ip == "::1") && port == getPanelPort() {
+		token = nodeTokenValue()
+	}
 	if token == "" {
 		// Fall back to the mother panel's NODE_TOKEN so a node registered
 		// without an explicit token still authenticates (shared node token).
@@ -213,8 +290,12 @@ func pingNode(node map[string]interface{}) (online bool, rttMs int) {
 		return false, rttMs
 	}
 	defer resp.Body.Close()
-	io.ReadAll(resp.Body)
-	return resp.StatusCode == http.StatusOK, rttMs
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusOK {
+		storeNodeHealth(node, body)
+		return true, rttMs
+	}
+	return false, rttMs
 }
 
 // -------- API: GET /api/health --------
@@ -230,13 +311,28 @@ func apiHealthHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ri := getRoleInfo()
+	usedKB, totalKB := getRAM()
+	ramPct := 0.0
+	if totalKB > 0 {
+		ramPct = float64(usedKB) * 100 / float64(totalKB)
+	}
 	writeJSON(w, map[string]interface{}{
-		"ok":         true,
-		"role":       ri.Role,
-		"ip":         ri.IPv4,
-		"panel_port": getPanelPort(),
-		"hostname":   getHostname(),
+		"ok":           true,
+		"role":         ri.Role,
+		"ip":           ri.IPv4,
+		"panel_port":   getPanelPort(),
+		"hostname":     getHostname(),
+		"cpu_load":     parseFloatSafe(getLoadAvg()),
+		"ram_used_pct": ramPct,
+		"ram_used_mb":  usedKB / 1024,
+		"ram_total_mb": totalKB / 1024,
+		"uptime":       getUptime(),
 	})
+}
+
+func parseFloatSafe(s string) float64 {
+	f, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	return f
 }
 
 // -------- API: POST /api/tunnel/apply-code --------
@@ -249,39 +345,15 @@ func apiTunnelApplyCodeHandler(w http.ResponseWriter, r *http.Request) {
 	if !requireNodeToken(w, r) {
 		return
 	}
-	var body struct {
-		Mode        string `json:"mode"`
-		Role        string `json:"role"`
-		Port        string `json:"port"`
-		SNI         string `json:"sni"`
-		SNIList     string `json:"sni_list"`
-		Ports       string `json:"ports"`
-		Peer        string `json:"peer"`
-		ConnectCode string `json:"connect_code"`
-		TunName     string `json:"tun_name"`
-		EntryIP     string `json:"entry_ip"`
-		ExitIP      string `json:"exit_ip"`
-		AutoSNI     bool   `json:"auto_sni"`
-	}
+	var body tunnelReq
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
 		return
 	}
-	req := &tunnelReq{
-		Mode:        body.Mode,
-		Role:        body.Role,
-		Port:        body.Port,
-		SNI:         body.SNI,
-		SNIList:     body.SNIList,
-		Ports:       body.Ports,
-		Peer:        body.Peer,
-		ConnectCode: body.ConnectCode,
-		TunName:     body.TunName,
-		EntryIP:     body.EntryIP,
-		ExitIP:      body.ExitIP,
-		AutoSNI:     body.AutoSNI,
-	}
+	// On create ID is empty (each side allocates its own); on edit the mother
+	// passes the tunnel id so the remote updates the same isolated unit.
+	req := &body
 	res, st, err := applyTunnel(req)
 	if err != nil {
 		w.WriteHeader(st)
@@ -317,8 +389,18 @@ func apiTunnelStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 // -------- API: GET /api/nodes/install-cmd --------
 
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
+}
+
 // buildNodeInstallCmd returns the tailored one-line node join command.
 func buildNodeInstallCmd(motherURL, token, port, role string) string {
+	return buildNodeInstallCmdEx(motherURL, token, port, role, "", "")
+}
+
+// buildNodeInstallCmdEx also carries SERVER_NAME / SERVER_IP so the node
+// reports back with its identity from Add Server.
+func buildNodeInstallCmdEx(motherURL, token, port, role, name, ip string) string {
 	motherURL = strings.TrimRight(strings.TrimSpace(motherURL), "/")
 	if motherURL == "" {
 		motherURL = "http://" + getPanelPort()
@@ -332,8 +414,15 @@ func buildNodeInstallCmd(motherURL, token, port, role string) string {
 	if port == "" {
 		port = getPanelPort()
 	}
-	return fmt.Sprintf("curl -fsSL %s/install-node.sh | MOTHER_URL=%s NODE_TOKEN=%s PANEL_PORT=%s ROLE=%s bash -",
+	cmd := fmt.Sprintf("curl -fsSL %s/install-node.sh | MOTHER_URL=%s NODE_TOKEN=%s PANEL_PORT=%s ROLE=%s",
 		motherURL, motherURL, token, port, role)
+	if name != "" {
+		cmd += " SERVER_NAME=" + shQuote(name)
+	}
+	if ip != "" {
+		cmd += " SERVER_IP=" + shQuote(ip)
+	}
+	return cmd + " bash -"
 }
 
 // GET /api/nodes/install-cmd — returns a ready-to-copy 1-line node join command.
@@ -431,6 +520,7 @@ func addServerNodeWithHealth(node map[string]interface{}) (string, error) {
 			n["name"] = nodeStr(node, "name")
 			n["token"] = nodeStr(node, "token")
 			n["role"] = role
+			n["pending"] = false
 			online, rtt := pingNode(n)
 			n["online"] = online
 			n["pending"] = !online
@@ -588,6 +678,7 @@ func applySide(node map[string]interface{}, req *tunnelReq, label string) (inter
 	}
 	target := "http://" + net.JoinHostPort(ip, port) + "/api/tunnel/apply-code"
 	body := map[string]interface{}{
+		"id":           req.ID,
 		"mode":         req.Mode,
 		"role":         req.Role,
 		"port":         req.Port,
@@ -600,6 +691,24 @@ func applySide(node map[string]interface{}, req *tunnelReq, label string) (inter
 		"entry_ip":     req.EntryIP,
 		"exit_ip":      req.ExitIP,
 		"auto_sni":     req.AutoSNI,
+		"connect_ip":   req.ConnectIP,
+		"fake_sni":     req.FakeSNI,
+		"sgo_port":     req.SGOPort,
+		"sgo_list":     req.SGOList,
+		"fragment":     req.Fragment,
+		"spoof_port":   req.SpoofPort,
+		"fwd_udp":      req.FwdUdp,
+		"tls":          req.TLS,
+		"padding":      req.Padding,
+		"obfs":         req.Obfs,
+		"password":     req.Password,
+		"bw":           req.BW,
+		"ws_path":      req.WSPath,
+		"ws_host":      req.WSHost,
+		"token":        req.Token,
+		"transport":    req.Transport,
+		"bp_sni":       req.BPSNI,
+		"bp_udp":       req.BPUDP,
 	}
 	b, _ := json.Marshal(body)
 	httpReq, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(b))
@@ -767,4 +876,277 @@ func postUpdateApply(node map[string]interface{}) (bool, string) {
 		return false, "remote update not ok"
 	}
 	return true, ""
+}
+
+// -------- Kariz-style Add Server: provision per-node token + join command --------
+
+// POST /api/servers/provision {name, ip, role, port}
+// Creates a pending node with a unique registration token (shared NODE_TOKEN
+// auth fallback stays intact) and returns a tailored 1-line install command.
+func apiServersProvisionHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+		IP   string `json:"ip"`
+		Role string `json:"role"`
+		Port string `json:"port"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	ip := strings.TrimSpace(body.IP)
+	role := strings.ToLower(strings.TrimSpace(body.Role))
+	port := strings.TrimSpace(body.Port)
+	if name == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "نام سرور الزامی است"})
+		return
+	}
+	if ip == "" || (net.ParseIP(ip) == nil && !regexpHost(ip)) || strings.ContainsAny(ip, " \t\n'\"") {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "آی‌پی سرور معتبر نیست"})
+		return
+	}
+	if role != "iran" && role != "foreign" {
+		role = "foreign"
+	}
+	if port == "" {
+		port = "7788"
+	}
+	if !validPortNum(port) {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "پورت پنل معتبر نیست"})
+		return
+	}
+	tok := genNodeToken()
+	node := map[string]interface{}{
+		"id": fmt.Sprintf("n%d", time.Now().UnixNano()), "name": name, "ip": ip,
+		"port": port, "role": role, "token": tok, "is_self": false,
+		"online": false, "pending": true, "rtt_ms": 0,
+		"created": time.Now().UTC().Format(time.RFC3339),
+	}
+	nodeMu.Lock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	// Replace an existing pending entry with the same ip:port instead of duplicating.
+	for i, n := range nodes {
+		if !isSelfNode(n) && nodeStr(n, "ip") == ip && nodeStr(n, "port") == port {
+			node["id"] = nodeID(n)
+			nodes[i] = node
+			_ = saveServers(nodes)
+			nodeMu.Unlock()
+			goto built
+		}
+	}
+	nodes = append(nodes, node)
+	_ = saveServers(nodes)
+	nodeMu.Unlock()
+built:
+	cmd := buildNodeInstallCmdEx("http://"+publicHost(r), tok, port, role, name, ip)
+	writeJSON(w, map[string]interface{}{
+		"ok": true, "id": nodeID(node), "node": nodeSummary(node),
+		"token": tok, "install_command": cmd,
+	})
+}
+
+func regexpHost(s string) bool {
+	if len(s) == 0 || len(s) > 253 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == ':') {
+			return false
+		}
+	}
+	return true
+}
+
+// POST /api/servers/update {id, name, ip, role, port}
+func apiServersUpdateHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		IP   string `json:"ip"`
+		Role string `json:"role"`
+		Port string `json:"port"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	if body.ID == "" || body.ID == selfNodeID {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid server id"})
+		return
+	}
+	nodeMu.Lock()
+	defer nodeMu.Unlock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	for _, n := range nodes {
+		if nodeID(n) == body.ID {
+			if strings.TrimSpace(body.Name) != "" {
+				n["name"] = strings.TrimSpace(body.Name)
+			}
+			if ip := strings.TrimSpace(body.IP); ip != "" && (net.ParseIP(ip) != nil || regexpHost(ip)) {
+				n["ip"] = ip
+			}
+			if role := strings.ToLower(strings.TrimSpace(body.Role)); role == "iran" || role == "foreign" {
+				n["role"] = role
+			}
+			if p := strings.TrimSpace(body.Port); validPortNum(p) {
+				n["port"] = p
+			}
+			if err := saveServers(nodes); err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(n)})
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNotFound)
+	writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
+}
+
+// POST /api/servers/ping {id}
+func apiServersPingHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	nodeMu.Lock()
+	defer nodeMu.Unlock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	for _, n := range nodes {
+		if nodeID(n) == body.ID {
+			if isSelfNode(n) {
+				writeJSON(w, map[string]interface{}{"ok": true, "online": true, "rtt_ms": 0, "node": nodeSummary(n)})
+				return
+			}
+			online, rtt := pingNode(n)
+			n["online"] = online
+			n["pending"] = !online
+			n["rtt_ms"] = rtt
+			if online {
+				n["last_seen"] = time.Now().UTC().Format(time.RFC3339)
+			}
+			_ = saveServers(nodes)
+			writeJSON(w, map[string]interface{}{"ok": true, "online": online, "rtt_ms": rtt, "node": nodeSummary(n)})
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNotFound)
+	writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
+}
+
+// POST /api/nodes/report — install-node.sh calls this when join finishes.
+// Auth: shared NODE_TOKEN or this node's per-node token.
+func apiNodesReportHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireNodeToken(w, r) {
+		return
+	}
+	var body struct {
+		Name        string  `json:"name"`
+		IP          string  `json:"ip"`
+		Role        string  `json:"role"`
+		Port        string  `json:"port"`
+		Hostname    string  `json:"hostname"`
+		CPULoad     float64 `json:"cpu_load"`
+		RAMUsedPct  float64 `json:"ram_used_pct"`
+		RAMUsedMB   float64 `json:"ram_used_mb"`
+		RAMTotalMB  float64 `json:"ram_total_mb"`
+		Uptime      string  `json:"uptime"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if tok == "" {
+		tok = r.Header.Get("X-Node-Token")
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	nodeMu.Lock()
+	defer nodeMu.Unlock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	var hit map[string]interface{}
+	for _, n := range nodes {
+		if !isSelfNode(n) && body.Name != "" && nodeStr(n, "name") == body.Name {
+			hit = n
+			break
+		}
+	}
+	if hit == nil {
+		for _, n := range nodes {
+			if !isSelfNode(n) && nodeStr(n, "token") != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(nodeStr(n, "token"))) == 1 {
+				hit = n
+				break
+			}
+		}
+	}
+	if hit == nil {
+		for _, n := range nodes {
+			if !isSelfNode(n) && body.IP != "" && nodeStr(n, "ip") == body.IP {
+				hit = n
+				break
+			}
+		}
+	}
+	if hit == nil {
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not registered on mother panel"})
+		return
+	}
+	hit["online"] = true
+	hit["pending"] = false
+	hit["rtt_ms"] = 0
+	hit["last_seen"] = now
+	if body.Hostname != "" {
+		hit["hostname"] = body.Hostname
+	}
+	if body.Role == "iran" || body.Role == "foreign" {
+		hit["role"] = body.Role
+	}
+	if body.Uptime != "" {
+		hit["uptime"] = body.Uptime
+	}
+	hit["cpu_load"] = body.CPULoad
+	hit["ram_used_pct"] = body.RAMUsedPct
+	hit["ram_used_mb"] = body.RAMUsedMB
+	hit["ram_total_mb"] = body.RAMTotalMB
+	_ = saveServers(nodes)
+	writeJSON(w, map[string]interface{}{"ok": true, "id": nodeID(hit), "online": true})
 }
