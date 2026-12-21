@@ -1940,12 +1940,10 @@ function loadSniScan(){
   .then(function(r){ return r.json(); }).then(function(j){
     s5.sniResults = (j && j.ok && j.snis) || [];
     s5.sniScanTime = new Date().toLocaleString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    // External hcaptcha.com reachability probe removed: cross-origin fetch is blocked
+    // in plain-HTTP panels and produced a failed-request/noise entry. Fake SNI
+    // default stays hcaptcha.com and remains editable in Step 3.
     s5.hcaptchaReachable = null;
-    var ac = new AbortController();
-    var t = setTimeout(function(){ ac.abort(); }, 5000);
-    fetch("https://hcaptcha.com/", {method:"HEAD", mode:"no-cors", signal: ac.signal, credentials:"omit"})
-    .then(function(){ clearTimeout(t); s5.hcaptchaReachable = true; })
-    .catch(function(){ clearTimeout(t); s5.hcaptchaReachable = false; });
   }).catch(function(){ s5.sniResults = []; s5.hcaptchaReachable = false; });
 }
 
