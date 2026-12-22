@@ -1,9 +1,14 @@
-# jooony-panel — v1.2.0
+# jooony-panel — v1.3.0
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)**.
 One command installs the panel, generates a password + `NODE_TOKEN`, and prints the Web Panel URL. No Docker, no bloated dependencies — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
 نسخهٔ فارسی: [README_FA.md](README_FA.md)
+
+## v1.3.0 highlights
+
+- **High-concurrency server optimizer** — reversible RAM-tiered sysctl/limits/systemd tuning via isolated drop-in files (`/etc/sysctl.d/99-jooony-tuning.conf`), with Apply / Status (before→after diff) / Rollback on the main node or any connected Iran/Foreign node. BBR and conntrack keys are detected and skipped gracefully when unsupported; live tunnels are never restarted by tuning.
+- **Smart health watchdog** — opt-in (default OFF) per-tunnel checks (systemd state, TCP/UDP listener, accept-queue pressure, paired peer health) with 3-failure threshold, 4-minute cooldown, 3 restarts/hour cap, and safe Exit-before-Entry paired restart ordering.
 
 ## Install (one line)
 

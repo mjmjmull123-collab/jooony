@@ -178,12 +178,24 @@ func selfMetrics() map[string]interface{} {
 		"ram_total_mb": float64(totalKB) / 1024,
 		"uptime":       getUptime(),
 		"last_seen":    time.Now().UTC().Format(time.RFC3339),
+		"tuning":       tuningQuickStatus(),
 	}
 }
 
 func applySelfMetrics(n map[string]interface{}) {
 	for k, v := range selfMetrics() {
 		n[k] = v
+	}
+	if t, ok := n["tuning"].(map[string]interface{}); ok {
+		if v, ok := t["tuned"].(bool); ok {
+			n["tuning_tuned"] = v
+		}
+		if v, ok := t["tier"].(string); ok {
+			n["tuning_tier"] = v
+		}
+		if v, ok := t["label"].(string); ok {
+			n["tuning_label"] = v
+		}
 	}
 	n["is_self"] = true
 	n["online"] = true
@@ -244,6 +256,9 @@ func nodeSummary(node map[string]interface{}) map[string]interface{} {
 		"ram_used_mb":  nodeMetric(node, "ram_used_mb"),
 		"ram_total_mb": nodeMetric(node, "ram_total_mb"),
 		"uptime":       nodeStr(node, "uptime"),
+		"tuning_tuned": nodeBool(node, "tuning_tuned"),
+		"tuning_tier":  nodeStr(node, "tuning_tier"),
+		"tuning_label": nodeStr(node, "tuning_label"),
 	}
 }
 
@@ -280,6 +295,17 @@ func storeNodeHealth(node map[string]interface{}, body []byte) {
 	for _, k := range []string{"uptime", "hostname", "version"} {
 		if v, ok := j[k].(string); ok && v != "" {
 			node[k] = v
+		}
+	}
+	if t, ok := j["tuning"].(map[string]interface{}); ok {
+		if v, ok := t["tuned"].(bool); ok {
+			node["tuning_tuned"] = v
+		}
+		if v, ok := t["tier"].(string); ok {
+			node["tuning_tier"] = v
+		}
+		if v, ok := t["label"].(string); ok {
+			node["tuning_label"] = v
 		}
 	}
 }
@@ -360,6 +386,7 @@ func apiHealthHandler(w http.ResponseWriter, r *http.Request) {
 		"uptime":        getUptime(),
 		"version":       panelVersion,
 		"panel_version": panelVersion,
+		"tuning":        tuningQuickStatus(),
 	})
 }
 

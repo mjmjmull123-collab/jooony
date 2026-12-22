@@ -186,6 +186,7 @@ type tunnelMeta struct {
 	ConnectCode string `json:"connect_code"`
 	Unit        string `json:"unit"`
 	AutoRestart string `json:"auto_restart,omitempty"`
+	Watchdog    bool   `json:"watchdog,omitempty"`
 	Created     string `json:"created"`
 	Updated     string `json:"updated"`
 
@@ -484,6 +485,9 @@ ExecStart=%s
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=15
+LimitNOFILE=1048576
+TasksMax=infinity
+LimitNPROC=1048576
 
 [Install]
 WantedBy=multi-user.target
@@ -571,6 +575,7 @@ func stopRemoveTunnelUnits(id string) {
 }
 
 func removeTunnel(id string) error {
+	watchdogForget(id)
 	if id == "legacy" {
 		if isLiveServer() {
 			for _, u := range []string{"sb-tunnel.service", "sb-tunnel-sgo.service", "sb-tunnel-udp.service"} {
@@ -660,8 +665,10 @@ func apiTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"connect_ip": m.ConnectIP, "sgo_port": m.SGOPort, "fragment": m.Fragment,
 			"unit": tunUnit(m.ID), "helpers": helpers, "active": act == "active",
 			"state": act, "legacy": false, "connect_code": m.ConnectCode,
-			"auto_restart": m.AutoRestart,
-			"created":      m.Created, "updated": m.Updated,
+			"auto_restart":   m.AutoRestart,
+			"watchdog":       m.Watchdog,
+			"watchdog_state": watchdogStateSnapshot(m.ID),
+			"created":        m.Created, "updated": m.Updated,
 			"remote_node_id": m.RemoteNodeID, "remote_node_ip": m.RemoteNodeIP,
 			"remote_tunnel_id": m.RemoteTunnelID,
 		})
@@ -714,7 +721,7 @@ func apiTunnelsActionHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !authForAPI(w, r) {
+	if !requireAuthOrNodeToken(w, r) {
 		return
 	}
 	var body struct {

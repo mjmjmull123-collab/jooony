@@ -240,6 +240,18 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .tun-kv .v.rtl{direction:rtl;unicode-bidi:isolate}
 .tun-kv .v.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
 .tun-auto-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;flex-wrap:wrap}
+.tun-wd-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.6}
+.wd-chk{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--fg);cursor:pointer}
+.wd-chk input{width:16px;height:16px;accent-color:var(--accent)}
+.tuning-box{margin-top:10px;font-size:12px;line-height:1.7}
+.tuning-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.tuning-diff{margin-top:10px;border-top:1px solid var(--stroke);padding-top:8px;max-height:230px;overflow:auto}
+.tuning-diff-title{font-size:12px;color:var(--muted);margin-bottom:6px}
+.tuning-diff-row{display:grid;grid-template-columns:1fr;gap:2px;padding:6px 0;border-bottom:1px dashed var(--stroke);font-size:11px}
+.tuning-diff-row .tk{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;text-align:left;color:var(--fg);word-break:break-all}
+.tuning-diff-row .tv{direction:ltr;text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);word-break:break-all}
+.tuning-diff-row .ts{font-size:10.5px;color:var(--muted)}
+.tuning-skipped{margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(251,191,36,.09);border:1px solid rgba(251,191,36,.3);color:var(--warn,#fbbf24);font-size:11px;line-height:1.6;word-break:break-word}
 .tun-auto-row select{width:auto;max-width:140px;border-radius:8px;border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);font-size:11.5px;padding:5px 8px;font-family:inherit}
 @media (max-width:390px){
   .tun-row{align-items:flex-start;flex-direction:column}
@@ -565,7 +577,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.2.0</span>
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.3.0</span>
       <button type="button" class="badge" id="updBadge" onclick="gotoUpdate()" style="display:none;cursor:pointer;background:rgba(251,191,36,.16);color:var(--warn,#fbbf24);border:1px solid rgba(251,191,36,.45);font-size:11px;padding:3px 8px;margin-right:6px">نسخه جدید اومده</button>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
@@ -906,6 +918,22 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         </div>
       </div>
 
+      <div class="card" id="tuningCard" style="margin-top:14px">
+        <div class="card-title" data-i18n="tuningTitle">بهینه‌سازی سرور (ظرفیت بالا)</div>
+        <div class="proto-field">
+          <label data-i18n="tuningTarget">هدف</label>
+          <select id="tuningTarget" onchange="loadTuningStatus()">
+            <option value="" data-i18n="tuningMain">سرور اصلی (همین نود)</option>
+          </select>
+        </div>
+        <div id="tuningStatusBox" class="tuning-box"><div class="empty">—</div></div>
+        <div class="btn-row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button class="btn" style="width:auto;height:40px" id="tuningApplyBtn" onclick="tuningAction('apply')" data-i18n="tuningApply">اعمال بهینه‌سازی</button>
+          <button class="btn btn-ghost" style="width:auto;height:40px" id="tuningRollbackBtn" onclick="tuningAction('rollback')" data-i18n="tuningRollback">برگشت به حالت قبل</button>
+        </div>
+        <div id="tuningMsg" style="font-size:12px;margin-top:8px"></div>
+      </div>
+
       <div class="card" style="margin-top:14px">
         <div class="card-title" data-i18n="stSetPassword">تغییر رمز عبور</div>
         <form id="settingsPasswordForm" novalidate>
@@ -1074,6 +1102,19 @@ var I18N = {
     s5PortFree:"در دسترس", s5PortBusy:"بدون پاسخ", s5PortBusyNow:"پورت مشغول است", s5Random:"🎲 تصادفی", s5PingMs:"ping",
     tunRole:"نقش", tunUnit:"unit", tunActions:"عملیات", tunAccordionHint:"برای باز کردن جزئیات بزنید",
     autoRestartTitle:"ری‌استارت خودکار", autoRestartOff:"خاموش", autoRestart1h:"هر ۱ ساعت", autoRestart2h:"هر ۲ ساعت", autoRestart6h:"هر ۶ ساعت", autoRestart12h:"هر ۱۲ ساعت",
+    tuningTitle:"بهینه‌سازی سرور (ظرفیت بالا)", tuningTarget:"هدف", tuningMain:"سرور اصلی (همین نود)", tuningNode:"نود متصل",
+    tuningTier:"پروفایل حافظه", tuningRam:"رم شناسایی‌شده", tuningApply:"اعمال بهینه‌سازی", tuningRollback:"برگشت به حالت قبل",
+    tuningChipTuned:"بهینه", tuningChipDefault:"پیش‌فرض", tuningCurrent:"وضعیت فعلی",
+    tuningConfirmApply:"بهینه‌سازی هسته و لیمیت‌ها روی این هدف اعمال شود؟ تانل‌های فعال ری‌استارت نمی‌شوند و همه‌چیز قابل برگشت است.",
+    tuningConfirmRollback:"بهینه‌سازی برگردانده شود و مقادیر قبلی فایل‌ها و هسته بازگردند؟",
+    tuningApplying:"در حال اعمال…", tuningRollbacking:"در حال برگشت…", tuningLoading:"در حال خواندن وضعیت…",
+    tuningAppliedMsg:"بهینه‌سازی اعمال شد", tuningRolledBackMsg:"بهینه‌سازی برگشت داده شد", tuningErr:"خطا",
+    tuningNoBackup:"هنوز بهینه‌سازی‌ای اعمال نشده", tuningDiffTitle:"تفاوت قبل و بعد", tuningSkipped:"ردشده (پشتیبانی نشد)",
+    tuningNoSkip:"همه کلیدها پشتیبانی شدند", tuningBbr:"BBR", tuningQdisc:"qdisc", tuningSomaxconn:"somaxconn",
+    tuningFileMax:"file-max", tuningLimitNofile:"LimitNOFILE", tuningConntrack:"conntrack", tuningKey:"کلید",
+    wdTitle:"نگهبان هوشمند", wdHealthy:"سالم", wdWaiting:"در انتظار بررسی", wdDegraded:"بررسی مشکل", wdRestarted:"ری‌استارت شد",
+    wdCooldown:"در کول‌داون", wdCap:"سقف ری‌استارت", wdDisabled:"خاموش", wdExitFail:"خارج از دسترس",
+    wdLastCheck:"آخرین بررسی", wdFails:"خطای پیوسته", wdLastAction:"آخرین اقدام", wdOn:"فعال", wdOff:"خاموش",
     s5ConnectIpAdv:"آی‌پی اتصال دستی (پیشرفته/اختیاری)", s5ConnectIpHintAdv:"خالی بگذارید تا به آی‌پی واقعی سرور خروجی وصل شود. فقط در شرایط خاص پر کنید.",
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
     s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
@@ -1180,6 +1221,19 @@ var I18N = {
     s5PortFree:"Available", s5PortBusy:"No response", s5PortBusyNow:"Port is busy", s5Random:"🎲 Random", s5PingMs:"ping",
     tunRole:"Role", tunUnit:"Unit", tunActions:"Actions", tunAccordionHint:"Tap to expand details",
     autoRestartTitle:"Auto-restart", autoRestartOff:"Off", autoRestart1h:"Every 1h", autoRestart2h:"Every 2h", autoRestart6h:"Every 6h", autoRestart12h:"Every 12h",
+    tuningTitle:"Server Optimizer (High Concurrency)", tuningTarget:"Target", tuningMain:"Main server (this node)", tuningNode:"Connected node",
+    tuningTier:"RAM profile", tuningRam:"Detected RAM", tuningApply:"Apply optimization", tuningRollback:"Rollback",
+    tuningChipTuned:"Tuned", tuningChipDefault:"Default", tuningCurrent:"Current status",
+    tuningConfirmApply:"Apply kernel and limits tuning to this target? Live tunnels are NOT restarted and everything is reversible.",
+    tuningConfirmRollback:"Roll back tuning and restore previous kernel and file values?",
+    tuningApplying:"Applying…", tuningRollbacking:"Rolling back…", tuningLoading:"Loading status…",
+    tuningAppliedMsg:"Optimization applied", tuningRolledBackMsg:"Optimization rolled back", tuningErr:"Error",
+    tuningNoBackup:"No optimization applied yet", tuningDiffTitle:"Before / after diff", tuningSkipped:"Skipped (unsupported)",
+    tuningNoSkip:"All keys supported", tuningBbr:"BBR", tuningQdisc:"qdisc", tuningSomaxconn:"somaxconn",
+    tuningFileMax:"file-max", tuningLimitNofile:"LimitNOFILE", tuningConntrack:"conntrack", tuningKey:"Key",
+    wdTitle:"Smart watchdog", wdHealthy:"Healthy", wdWaiting:"Pending check", wdDegraded:"Degraded", wdRestarted:"Restarted",
+    wdCooldown:"Cooldown", wdCap:"Restart cap", wdDisabled:"Off", wdExitFail:"Exit down",
+    wdLastCheck:"Last check", wdFails:"Consecutive fails", wdLastAction:"Last action", wdOn:"On", wdOff:"Off",
     s5ConnectIpAdv:"Manual connect IP (advanced / optional)", s5ConnectIpHintAdv:"Leave empty to connect to the real Exit server IP. Only fill for special cases.",
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
     s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
@@ -1293,7 +1347,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     var p = document.getElementById("panel-" + t.getAttribute("data-tab"));
     if(p) p.classList.add("active");
     var tab = t.getAttribute("data-tab");
-    if(tab === "logs" || tab === "settings"){ loadLogs(); checkUpdate(); }
+    if(tab === "logs" || tab === "settings"){ loadLogs(); checkUpdate(); loadTuningTargets(); }
     if(tab === "servers"){ loadServers(); }
     if(tab === "tunnels"){ loadSNI(); refreshTunnel(); }
   });
@@ -1485,7 +1539,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.2.0";
+var panelVersion = "1.3.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2952,6 +3006,28 @@ function setAutoRestart(id, sel){
   }).catch(function(e){ if(sel) sel.disabled = false; alert("error: " + e); loadTunnels(); });
 }
 
+function setWatchdog(id, el){
+  var enabled = el ? !!el.checked : false;
+  if(el) el.disabled = true;
+  fetch("/api/tunnels/watchdog", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id, enabled: enabled})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(el) el.disabled = false;
+    if(!j || !j.ok){
+      alert((j && j.error) || "watchdog failed");
+      loadTunnels();
+      return;
+    }
+    _tunnelsCache.forEach(function(t){
+      if(String(t.id) === String(id)){
+        t.watchdog = j.watchdog === true;
+        t.watchdog_state = j.state || t.watchdog_state || {};
+      }
+    });
+    renderTunnelList(_tunnelsCache);
+  }).catch(function(e){ if(el) el.disabled = false; alert("error: " + e); loadTunnels(); });
+}
+
 function loadTunnels(){
   fetch("/api/tunnels", {credentials:"same-origin", cache:"no-store"})
   .then(function(r){ return r.json(); })
@@ -3011,6 +3087,25 @@ function renderTunnelList(tunnels){
         html += '<option value="' + o[0] + '"' + (autoVal === o[0] ? ' selected' : '') + '>' + esc(d[o[1]] || o[0]) + '</option>';
       });
       html += '</select></div>';
+      var wdOn = t.watchdog === true;
+      html += '<div class="tun-auto-row"><label for="tunWd_' + esc(id) + '">' + esc(d.wdTitle || "نگهبان هوشمند") + '</label><label class="wd-chk"><input type="checkbox" id="tunWd_' + esc(id) + '"' + (wdOn ? ' checked' : '') + ' onchange="setWatchdog(\'' + safeId + '\',this)"><span>' + esc(wdOn ? (d.wdOn || "فعال") : (d.wdOff || "خاموش")) + '</span></label></div>';
+      var ws = t.watchdog_state || {};
+      if(wdOn){
+        var wh = String(ws.health || "unknown");
+        var wcls = wh === "healthy" ? "ok" : (wh === "disabled" ? "" : "warn");
+        var wlbl = d.wdWaiting || "در انتظار بررسی";
+        if(wh === "healthy") wlbl = d.wdHealthy || "سالم";
+        else if(wh === "unhealthy") wlbl = d.wdDegraded || "بررسی مشکل";
+        else if(wh === "cooldown") wlbl = d.wdCooldown || "کول‌داون";
+        else if(wh === "recovering") wlbl = d.wdRestarted || "ری‌استارت شد";
+        else if(wh === "disabled") wlbl = d.wdDisabled || "خاموش";
+        var wline = '<span class="badge ' + wcls + '"><span class="dot"></span>' + esc(wlbl) + '</span>';
+        if(ws.detail) wline += '<span>' + esc(ws.detail) + '</span>';
+        if(ws.last_check) wline += '<span>' + esc(d.wdLastCheck || "آخرین بررسی") + ': <span class="ltr-num">' + esc(ws.last_check) + '</span></span>';
+        if(ws.consecutive_fails) wline += '<span>' + esc(d.wdFails || "") + ': <span class="ltr-num">' + esc(String(ws.consecutive_fails)) + '</span></span>';
+        if(ws.last_action) wline += '<span>' + esc(d.wdLastAction || "") + ': <span class="ltr-num">' + esc(ws.last_action) + '</span></span>';
+        html += '<div class="tun-wd-line">' + wline + '</div>';
+      }
     }
     html += '<div class="tun-act" style="margin-top:8px;gap:4px">';
     if(!t.legacy){
@@ -3488,11 +3583,137 @@ function renderServers(nodes){
       html += '<div class="row"><span class="k">' + esc(d.srvRam || "RAM") + '</span><span class="v ltr-num">' + esc(ramTxt) + '</span></div>';
       html += '<div class="row"><span class="k">' + esc(d.srvUptime || "Uptime") + '</span><span class="v ltr-num">' + esc(n.uptime || "—") + '</span></div>';
     }
+    html += '<div class="row"><span class="k">' + (lang === "fa" ? "بهینه‌سازی" : "Tuning") + '</span><span class="v"><span class="badge ' + (n.tuning_tuned === true ? "ok" : "") + '">' + esc(n.tuning_tuned === true ? (d.tuningChipTuned || "بهینه") : (d.tuningChipDefault || "پیش‌فرض")) + (n.tuning_tier ? (" · " + esc(String(n.tuning_tier).toUpperCase())) : "") + '</span></span></div>';
     html += '<div class="row"><span class="k">' + esc(d.srvHLast) + '</span><span class="v ltr-num">' + esc(n.last_seen || "—") + '</span></div>';
     html += '</div><div id="srvPing_' + esc(n.id || "") + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div></div>';
   });
   html += '</div>';
   el.innerHTML = html;
+}
+
+var _tuningBusy = false;
+function tuningMsg(text, isErr){
+  var el = document.getElementById("tuningMsg");
+  if(!el) return;
+  el.textContent = text || "";
+  el.style.color = isErr ? "var(--bad)" : "var(--accent)";
+}
+function loadTuningTargets(){
+  var sel = document.getElementById("tuningTarget");
+  var d = I18N[lang];
+  fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!sel) return;
+    var cur = sel.value || "";
+    var opts = '<option value="">' + esc(d.tuningMain || "Main server") + '</option>';
+    ((j && j.nodes) || []).forEach(function(n){
+      if(!n || n.is_self === true || String(n.id) === "self" || !n.id) return;
+      var role = n.role === "iran" ? (d.roleIran || "Iran") : (n.role === "foreign" ? (d.roleForeign || "Foreign") : "");
+      opts += '<option value="' + esc(n.id) + '">' + esc((n.name || n.id) + (role ? " · " + role : "")) + '</option>';
+    });
+    sel.innerHTML = opts;
+    if(cur && sel.querySelector('option[value="' + String(cur).replace(/"/g, '\\\\"') + '"]')) sel.value = cur;
+    loadTuningStatus();
+  }).catch(function(){ loadTuningStatus(); });
+}
+function renderTuningStatus(s){
+  var box = document.getElementById("tuningStatusBox");
+  if(!box) return;
+  var d = I18N[lang];
+  if(!s || !s.ok){
+    box.innerHTML = '<div style="color:var(--bad)">' + esc((s && s.error) || d.tuningErr || "error") + '</div>';
+    return;
+  }
+  var cur = s.current || {};
+  var html = '<div class="tuning-summary">';
+  html += '<span class="badge ' + (s.applied ? "ok" : "") + '">' + esc(s.label || (s.applied ? d.tuningChipTuned : d.tuningChipDefault)) + '</span>';
+  html += '<span class="badge">' + esc(s.tier_label || s.tier || "—") + '</span>';
+  if(s.ram_mb) html += '<span class="ltr-num" style="color:var(--muted)">' + esc(String(s.ram_mb)) + ' MB</span>';
+  if(s.via === "node") html += '<span class="badge">' + esc(d.tuningNode || "node") + '</span>';
+  html += '</div>';
+  html += '<div class="tun-kv" style="margin-top:6px">';
+  html += '<span class="k">' + esc(d.tuningBbr || "BBR") + '</span><span class="v mono">' + esc(String(cur.bbr || "—")) + ' · ' + esc(String(cur.qdisc || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningSomaxconn || "somaxconn") + '</span><span class="v mono">' + esc(String(cur.somaxconn || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningFileMax || "file-max") + '</span><span class="v mono">' + esc(String(cur.file_max || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningLimitNofile || "LimitNOFILE") + '</span><span class="v mono">' + esc(String(s.limit_nofile || cur.limit_nofile || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningConntrack || "conntrack") + '</span><span class="v mono">' + esc(String(cur.conntrack_max || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningRam || "RAM") + '</span><span class="v mono">' + esc(String(s.ram_mb || "—")) + ' MB</span>';
+  html += '</div>';
+  var diff = s.diff || [];
+  if(diff.length){
+    html += '<div class="tuning-diff"><div class="tuning-diff-title">' + esc(d.tuningDiffTitle || "Before / after") + '</div>';
+    diff.forEach(function(r){
+      var st = String(r.status || "");
+      var ic = st === "applied" ? "✓" : (st.indexOf("failed") === 0 ? "✗" : "–");
+      html += '<div class="tuning-diff-row"><div class="tk">' + esc(r.key || "") + '</div>';
+      html += '<div class="tv">' + esc(String(r.before || "—")) + ' → ' + esc(String(r.after || "—")) + '</div>';
+      html += '<div class="ts">' + ic + ' ' + esc(st) + '</div></div>';
+    });
+    html += '</div>';
+  } else if(!s.applied){
+    html += '<div style="margin-top:8px;color:var(--muted)">' + esc(d.tuningNoBackup || "") + '</div>';
+  }
+  var sk = s.skipped || [];
+  if(sk.length){
+    var names = sk.map(function(x){ return (x && x.key ? x.key : String(x)); }).join("، ");
+    html += '<div class="tuning-skipped">' + esc(d.tuningSkipped || "Skipped") + ': <span dir="ltr" style="unicode-bidi:isolate">' + esc(names) + '</span></div>';
+  } else if(s.applied){
+    html += '<div style="margin-top:8px;color:var(--muted)">' + esc(d.tuningNoSkip || "") + '</div>';
+  }
+  box.innerHTML = html;
+}
+function loadTuningStatus(){
+  if(_tuningBusy) return;
+  var sel = document.getElementById("tuningTarget");
+  var box = document.getElementById("tuningStatusBox");
+  var d = I18N[lang];
+  var nodeId = sel ? String(sel.value || "") : "";
+  if(box) box.innerHTML = '<div class="empty">' + esc(d.tuningLoading || "…") + '</div>';
+  fetch("/api/tuning/status", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({node_id: nodeId})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){ renderTuningStatus(j); })
+  .catch(function(e){ if(box) box.innerHTML = '<div style="color:var(--bad)">' + esc((d.tuningErr || "error") + ": " + e) + '</div>'; });
+}
+function tuningAction(action){
+  if(_tuningBusy) return;
+  var d = I18N[lang];
+  var sel = document.getElementById("tuningTarget");
+  var nodeId = sel ? String(sel.value || "") : "";
+  var okMsg = action === "rollback" ? (d.tuningConfirmRollback || "Rollback?") : (d.tuningConfirmApply || "Apply?");
+  if(!window.confirm(okMsg)) return;
+  _tuningBusy = true;
+  var ab = document.getElementById("tuningApplyBtn");
+  var rb = document.getElementById("tuningRollbackBtn");
+  if(ab) ab.disabled = true;
+  if(rb) rb.disabled = true;
+  tuningMsg(action === "rollback" ? (d.tuningRollbacking || "…") : (d.tuningApplying || "…"), false);
+  fetch("/api/tuning/" + action, {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({node_id: nodeId})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    _tuningBusy = false;
+    if(ab) ab.disabled = false;
+    if(rb) rb.disabled = false;
+    renderTuningStatus(j);
+    if(!j || !j.ok){
+      tuningMsg((d.tuningErr || "error") + ": " + ((j && j.error) || "?"), true);
+      return;
+    }
+    var extra = "";
+    if(action === "apply"){
+      var nApplied = (j.applied_keys || []).length;
+      var nSkipped = (j.skipped || []).length;
+      extra = " · " + nApplied + " ✓" + (nSkipped ? (" · " + nSkipped + " " + (d.tuningSkipped || "skipped")) : "");
+    }
+    tuningMsg((action === "rollback" ? (d.tuningRolledBackMsg || "Rolled back") : (d.tuningAppliedMsg || "Applied")) + extra, false);
+    var st = document.querySelector('.tab[data-tab="servers"]');
+    if(st && st.classList.contains("active")) loadServers();
+  }).catch(function(e){
+    _tuningBusy = false;
+    if(ab) ab.disabled = false;
+    if(rb) rb.disabled = false;
+    tuningMsg((d.tuningErr || "error") + ": " + e, true);
+  });
 }
 
 function openServerModal(id){

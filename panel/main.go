@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.2.0"
+const panelVersion = "1.3.0"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -2816,7 +2816,10 @@ func main() {
 	mux.HandleFunc("/api/tunnels/conflict", apiTunnelsConflictHandler)
 	mux.HandleFunc("/api/tunnels/ping", apiTunnelsPingHandler)
 	mux.HandleFunc("/api/tunnels/autorestart", apiTunnelsAutoRestartHandler)
+	mux.HandleFunc("/api/tunnels/watchdog", apiTunnelsWatchdogHandler)
+	mux.HandleFunc("/api/tunnels/health", apiTunnelsHealthHandler)
 	mux.HandleFunc("/api/tunnels/find", apiTunnelsFindHandler)
+	mux.HandleFunc("/api/tuning/", apiTuningHandler)
 	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
@@ -2925,8 +2928,14 @@ func main() {
 					apiTunnelsPingHandler(w, r)
 				case "api/tunnels/autorestart":
 					apiTunnelsAutoRestartHandler(w, r)
+				case "api/tunnels/watchdog":
+					apiTunnelsWatchdogHandler(w, r)
+				case "api/tunnels/health":
+					apiTunnelsHealthHandler(w, r)
 				case "api/tunnels/find":
 					apiTunnelsFindHandler(w, r)
+				case "api/tuning/status", "api/tuning/apply", "api/tuning/rollback":
+					apiTuningHandler(w, r)
 				case "install-node.sh":
 					apiInstallNodeScriptHandler(w, r)
 				case "download/jooony-panel-linux-amd64", "download/jooony-panel-linux-arm64":
@@ -2981,6 +2990,7 @@ func main() {
 	}
 	loadSNIStore()
 	StartSNIAutoLoop()
+	StartWatchdogLoop()
 	fmt.Printf("jooony-panel listening on 0.0.0.0:%s\n", port)
 	_ = http.ListenAndServe("0.0.0.0:"+port, mux)
 }
