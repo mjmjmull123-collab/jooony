@@ -540,7 +540,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.1.2</span>
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.1.3</span>
       <button type="button" class="badge" id="updBadge" onclick="gotoUpdate()" style="display:none;cursor:pointer;background:rgba(251,191,36,.16);color:var(--warn,#fbbf24);border:1px solid rgba(251,191,36,.45);font-size:11px;padding:3px 8px;margin-right:6px">نسخه جدید اومده</button>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
@@ -1450,7 +1450,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.1.2";
+var panelVersion = "1.1.3";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2367,82 +2367,157 @@ document.getElementById("s5Next3").addEventListener("click", function(){
   s5Go(4);
 });
 
-function checkPorts(){
-  var ports = [valS5("s5TunPort")];
-  var fwd = valS5("s5FwdPorts");
-  var udpOn = !!(document.getElementById("s5FwdUdp") && document.getElementById("s5FwdUdp").checked);
-  if(fwd){
-    fwd.split(/\s+/).forEach(function(p){ p = p.replace(/\/.*$/,""); if(p && !ports.includes(p)) ports.push(p); });
+function s5PortTokens(raw){
+  var out = [];
+  String(raw || "").split(/[\s,]+/).forEach(function(t){
+    t = t.replace(/\/.*$/, "").replace(/=.*$/, "").replace(/:.*$/, "");
+    if(/^\d+$/.test(t) && out.indexOf(t) < 0) out.push(t);
+  });
+  return out;
+}
+
+function s5SelfSide(){
+  var entry = valS5("s5EntryIp"), exit = valS5("s5ExitIp"), side = "";
+  (s5Servers || []).forEach(function(s){
+    if(!s || s.is_self !== true) return;
+    var ip = s.ip || s.addr || "";
+    if(ip && ip === exit) side = "exit";
+    else if(ip && ip === entry) side = "entry";
+  });
+  return side;
+}
+
+// Pure verdict for Step 4. Exit contract: tunnel_port must be free (busy blocks);
+// fwd_port listening is GOOD (ready) and idle is neutral — never blocking.
+// Entry contract: fwd_port must be free (listening blocks).
+function s5PortVerdict(o){
+  var rows = [], blocking = [], seen = {};
+  function add(side, port, proto, state, detail){
+    var k = side + "|" + port + "|" + (proto || "tcp");
+    if(seen[k]) return;
+    seen[k] = true;
+    rows.push({side: side, port: String(port), proto: proto || "tcp", state: state, detail: detail || ""});
   }
-  if(udpOn){
-    ports.slice().forEach(function(p){
-      if(!/^\d+$/.test(p)) return;
-      var u = String(Number(p) + 1);
-      if(!ports.includes(u + "/udp")) ports.push(u + "/udp");
+  (o.local || []).forEach(function(x){
+    var proto = x.proto || "tcp", side = o.side || "local";
+    add(side, x.port, proto, x.free ? "free" : "busy", x.detail || "");
+    if(!x.free) blocking.push(side + " " + x.port + "/" + proto);
+  });
+  if(o.exitListening){
+    var tun = String(o.tunPort || "");
+    var tunOn = !!o.exitListening[tun];
+    if(!seen["exit|" + tun + "|tcp"]) add("exit", tun, "tcp", tunOn ? "busy" : "free", "");
+    if(tunOn) blocking.push("exit " + tun + "/tcp");
+    (o.fwdList || []).forEach(function(p){
+      add("exit", p, "tcp", o.exitListening[p] ? "ready" : "empty", "");
     });
   }
-  if(ports.length === 0 || !ports.every(function(p){ return /^\d+(\/udp)?$/.test(p); })){
+  if(o.entryListening){
+    (o.fwdList || []).forEach(function(p){
+      var on = !!o.entryListening[p];
+      add("entry", p, "tcp", on ? "busy" : "free", "");
+      if(on) blocking.push("entry " + p + "/tcp");
+    });
+  }
+  (o.conflicts || []).forEach(function(c){ blocking.push(String(c)); });
+  return {rows: rows, blocking: blocking};
+}
+
+function checkPorts(){
+  var tunPort = valS5("s5TunPort");
+  var fwdList = s5PortTokens(valS5("s5FwdPorts"));
+  var udpOn = !!(document.getElementById("s5FwdUdp") && document.getElementById("s5FwdUdp").checked);
+  if(!/^\d+$/.test(tunPort) || !fwdList.every(function(p){ return /^\d+$/.test(p); })){
     s5Msg("s5PortMsg", "پورت‌ها نامعتبرند", true); return;
   }
+  var side = s5SelfSide();
+  var localPorts = (side === "entry") ? fwdList.slice() : [tunPort];
+  if(side === "entry" && udpOn){
+    fwdList.forEach(function(p){
+      var u = String(Number(p) + 1) + "/udp";
+      if(localPorts.indexOf(u) < 0) localPorts.push(u);
+    });
+  }
+  var exitIp = valS5("s5ExitIp"), entryIp = valS5("s5EntryIp");
   s5Msg("s5PortMsg", "در حال بررسی…", false);
   document.getElementById("s5PortResult").innerHTML = "";
   document.getElementById("s5Next4").disabled = true;
-  var acab = (typeof AbortController !== "undefined") ? new AbortController() : null;
-  var tmb = acab ? setTimeout(function(){ acab.abort(); }, 15000) : null;
-  fetch("/api/probe/ports", {
-    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
-    body: JSON.stringify({ports: ports}), signal: acab ? acab.signal : undefined
-  }).then(function(r){ if(tmb) clearTimeout(tmb); return r.json(); }).then(function(j){
-    if(!j || !j.ok){ s5Msg("s5PortMsg", (j && j.error) || "خطا", true); return; }
-    renderPortResult(j.results || []);
-    (function(){
-      var fwdList = [];
-      (valS5("s5FwdPorts") || "").split(/\s+/).forEach(function(p){ p = p.replace(/\/.*$/, "").replace(/=.*$/, ""); if(p && fwdList.indexOf(p) < 0) fwdList.push(p); });
-      var exitIp = valS5("s5ExitIp");
-      if(!fwdList.length || !exitIp) return;
-      fetch("/api/probe/exit-ports", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({exit_ip: exitIp, ports: fwdList})})
-      .then(function(r){ return r.json(); })
-      .then(function(ej){
-        if(!ej || !ej.ok) return;
-        var bad = (ej.results || []).filter(function(x){ return x && x.listening === false; });
-        if(!bad.length) return;
-        var box = document.getElementById("s5PortResult");
-        if(!box) return;
-        var div = document.createElement("div");
-        div.style.cssText = "margin-top:8px;font-size:12px;color:var(--warn,#fbbf24);line-height:1.7";
-        div.textContent = "⚠ " + (lang === "fa"
-          ? "سرویسی روی این پورت در سرور خارج گوش نمی‌دهد: " : "No service is listening on these ports on the Exit server: ")
-          + bad.map(function(x){ return x.port; }).join(", ")
-          + (lang === "fa" ? " — پورت 3x-ui را بررسی کنید" : " — check the 3x-ui port");
-        box.appendChild(div);
-      }).catch(function(){});
-    })();
-    var allFree = (j.results || []).every(function(x){ return x.free; });
-    // Also check against existing active tunnels on this server (multi-tunnel).
-    fetch("/api/tunnels/conflict", {
+
+  function postJSON(url, body){
+    return fetch(url, {
       method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
-      body: JSON.stringify({id: s5.editId && s5.editId !== "legacy" ? s5.editId : "", port: valS5("s5TunPort"), ports: fwd, mode: s5.engine, sni_list: s5.sniList})
-    }).then(function(r){ return r.json(); }).then(function(cj){
-      var conflicts = (cj && cj.conflicts) || [];
-      var ok = allFree && conflicts.length === 0;
-      document.getElementById("s5Next4").disabled = _s5Edit ? false : !ok;
-      var cmsg = conflicts.length ? (" — " + conflicts.join("؛ ")) : "";
-      s5Msg("s5PortMsg", _s5Edit ? (lang === "fa" ? "حالت ویرایش — می‌توانید ادامه دهید" : "Edit mode — you may continue") : (ok ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید" + cmsg), _s5Edit ? false : !ok);
-    }).catch(function(){
-      document.getElementById("s5Next4").disabled = _s5Edit ? false : !allFree;
-      s5Msg("s5PortMsg", allFree ? "همه پورت‌ها آزاد هستند" : "یک یا چند پورت اشغال است — تغییر دهید", !allFree);
+      body: JSON.stringify(body)
+    }).then(function(r){ return r.json(); }).catch(function(){ return null; });
+  }
+  var pLocal = localPorts.length ? postJSON("/api/probe/ports", {ports: localPorts}) : Promise.resolve(null);
+  var pExit = exitIp ? postJSON("/api/probe/exit-ports", {exit_ip: exitIp, ports: [tunPort].concat(fwdList)}) : Promise.resolve(null);
+  // Entry fwd ports are already bind-checked locally when the mother is the Entry.
+  var pEntry = (side !== "entry" && entryIp && fwdList.length) ? postJSON("/api/probe/exit-ports", {exit_ip: entryIp, ports: fwdList}) : Promise.resolve(null);
+  var pConf = postJSON("/api/tunnels/conflict", {
+    id: s5.editId && s5.editId !== "legacy" ? s5.editId : "",
+    port: tunPort, ports: fwdList.join(" "), mode: s5.engine, sni_list: s5.sniList,
+    role: side === "entry" ? "iran" : (side === "exit" ? "foreign" : "")
+  });
+
+  Promise.all([pLocal, pExit, pEntry, pConf]).then(function(a){
+    var local = a[0], exitJ = a[1], entryJ = a[2], confJ = a[3];
+    function listenMap(j){
+      if(!j || !j.ok) return null;
+      var m = {};
+      (j.results || []).forEach(function(x){ m[String(x.port)] = x.listening === true; });
+      return m;
+    }
+    var exitMap = listenMap(exitJ), entryMap = listenMap(entryJ);
+    var conflicts = (confJ && confJ.conflicts) || [];
+    var v = s5PortVerdict({
+      side: side, tunPort: tunPort, fwdList: fwdList,
+      local: (local && local.results) || [],
+      exitListening: exitMap, entryListening: entryMap, conflicts: conflicts
     });
-  }).catch(function(e){ if(tmb) clearTimeout(tmb); s5Msg("s5PortMsg", "error: " + e, true); });
+    renderPortResult(v.rows);
+    var blocked = v.blocking;
+    document.getElementById("s5Next4").disabled = _s5Edit ? false : blocked.length > 0;
+    var notes = [];
+    if(!exitMap) notes.push(lang === "fa" ? "بررسی سرور خارج انجام نشد" : "Exit check unavailable");
+    if(side !== "entry" && !entryMap && fwdList.length) notes.push(lang === "fa" ? "بررسی سرور ایران انجام نشد" : "Entry check unavailable");
+    var msg;
+    if(blocked.length){
+      msg = (lang === "fa" ? "پورت‌های مسدودکننده: " : "Blocking ports: ") + blocked.join("؛ ");
+    } else {
+      msg = lang === "fa" ? "بررسی انجام شد — پورت تانل آزاد است و بعدی فعال شد" : "Check done — tunnel port is free and Next is enabled";
+    }
+    if(notes.length) msg += " — " + notes.join("؛ ");
+    s5Msg("s5PortMsg", msg, blocked.length > 0);
+  }).catch(function(e){
+    // Never permanently lock Next because a probe failed (especially fwd_port).
+    document.getElementById("s5Next4").disabled = false;
+    s5Msg("s5PortMsg", (lang === "fa" ? "بررسی پورت ناموفق بود — می‌توانید ادامه دهید: " : "Port check failed — you may continue: ") + e, true);
+  });
 }
 
 function renderPortResult(results){
   var box = document.getElementById("s5PortResult");
   box.innerHTML = "";
   results.forEach(function(x){
+    var st = x.state || (x.free ? "free" : "busy");
+    var label, style;
+    if(st === "free"){
+      label = I18N[lang].s5PortFree;
+      style = "background:rgba(52,211,153,.15);color:var(--ok)";
+    } else if(st === "ready"){
+      label = lang === "fa" ? "آماده فوروارد (سرویس فعال)" : "Ready to forward (service active)";
+      style = "background:rgba(52,211,153,.15);color:var(--ok)";
+    } else if(st === "empty"){
+      label = lang === "fa" ? "خالی (سرویس مقصد روی خارج روشن نیست)" : "Idle (no service on Exit yet)";
+      style = "background:rgba(251,191,36,.15);color:var(--warn,#fbbf24)";
+    } else {
+      label = I18N[lang].s5PortBusy;
+      style = "background:rgba(240,80,80,.15);color:var(--bad)";
+    }
     var row = document.createElement("div");
     row.className = "port-row";
-    row.innerHTML = '<span class="port-label">' + esc(x.port) + '/' + esc(x.proto) + '</span>'+
-      '<span class="badge" style="' + (x.free ? 'background:rgba(52,211,153,.15);color:var(--ok)' : 'background:rgba(240,80,80,.15);color:var(--bad)') + '">'+ (x.free ? esc(I18N[lang].s5PortFree) : esc(I18N[lang].s5PortBusy)) + '</span>'+
+    row.innerHTML = '<span class="port-label">' + (x.side ? esc(x.side) + ' · ' : '') + esc(x.port) + '/' + esc(x.proto) + '</span>'+
+      '<span class="badge" style="' + style + '">'+ esc(label) + '</span>'+
       (x.detail ? '<span style="font-size:11px;color:var(--muted);font-family:monospace">' + esc(x.detail) + '</span>' : "");
     box.appendChild(row);
   });

@@ -1,4 +1,4 @@
-# jooony-panel — v1.1.2
+# jooony-panel — v1.1.3
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)**.
 One command installs the panel, generates a password + `NODE_TOKEN`, and prints the Web Panel URL. No Docker, no bloated dependencies — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
