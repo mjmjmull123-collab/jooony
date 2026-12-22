@@ -277,6 +277,8 @@ type tuningBackup struct {
 	AppliedAt   string                    `json:"applied_at"`
 	RAMMB       int                       `json:"ram_mb"`
 	Tier        string                    `json:"tier"`
+	RTTMs       float64                   `json:"rtt_ms,omitempty"`
+	LimitBefore string                    `json:"limit_nofile_before,omitempty"`
 	Sysctl      map[string]string         `json:"sysctl_before"`
 	AppliedKeys []string                  `json:"applied_keys"`
 	Skipped     []tuningSkip              `json:"skipped"`
@@ -364,19 +366,28 @@ func buildSysctlDropin(keys []tuningKV) string {
 // writes isolated drop-ins, applies supported sysctl keys one by one, and never
 // restarts tunnels. Unsupported/failing keys are reported, never fatal.
 func tuningApply(paths tuningPaths, ops tunerOps, ramMB int) (map[string]interface{}, error) {
+	return tuningApplyWithRTT(paths, ops, ramMB, 0)
+}
+
+// tuningApplyWithRTT is tuningApply with an optional measured path RTT (ms);
+// rttMs > 0 enables the adaptive BDP-aware buffer profile (still RAM-capped).
+func tuningApplyWithRTT(paths tuningPaths, ops tunerOps, ramMB int, rttMs float64) (map[string]interface{}, error) {
 	if ramMB <= 0 {
 		ramMB = tuningRAMMB(ops, paths.ProcRoot)
 	}
-	prof := tuningProfileForMB(ramMB)
+	prof := adaptiveProfileForRTT(ramMB, rttMs)
 	oldBk, hadOld := readTuningBackup(ops, paths.BackupFile)
+	limitBefore := tuningCurrentLimitNofile(ops, paths.SystemdRoot)
 	bk := &tuningBackup{
-		Version:   1,
-		AppliedAt: time.Now().UTC().Format(time.RFC3339),
-		RAMMB:     ramMB,
-		Tier:      prof.Tier,
-		Sysctl:    map[string]string{},
-		Failed:    map[string]string{},
-		Files:     map[string]tuningFileSnap{},
+		Version:     1,
+		AppliedAt:   time.Now().UTC().Format(time.RFC3339),
+		RAMMB:       ramMB,
+		Tier:        prof.Tier,
+		RTTMs:       rttMs,
+		LimitBefore: limitBefore,
+		Sysctl:      map[string]string{},
+		Failed:      map[string]string{},
+		Files:       map[string]tuningFileSnap{},
 	}
 	if hadOld {
 		for k, v := range oldBk.Sysctl {
@@ -509,6 +520,10 @@ func tuningApply(paths tuningPaths, ops tunerOps, ramMB int) (map[string]interfa
 	bk.Skipped = skipped
 	bk.Failed = failed
 	reportText := tuningReportPersian(prof, appliedKeys, skipped, failed, len(dropinPaths), daemonReloaded)
+	if rttMs > 0 {
+		reportText = strings.TrimSuffix(reportText, ".") +
+			fmt.Sprintf(". بافرها بر اساس RTT واقعی %.1f میلی‌ثانیه و سقف رم تنظیم شد", rttMs) + "."
+	}
 	bk.LastReport = reportText
 	_ = saveTuningBackup(ops, paths.BackupFile, bk)
 
@@ -572,8 +587,12 @@ func tuningStatus(paths tuningPaths, ops tunerOps, ramMB int) map[string]interfa
 }
 
 func tuningStatusWith(paths tuningPaths, ops tunerOps, ramMB int) map[string]interface{} {
-	prof := tuningProfileForMB(ramMB)
 	bk, hasBk := readTuningBackup(ops, paths.BackupFile)
+	rttMs := 0.0
+	if hasBk {
+		rttMs = bk.RTTMs
+	}
+	prof := adaptiveProfileForRTT(ramMB, rttMs)
 	dropinFileExists := tunerFileExists(ops, paths.SysctlDropin)
 	dropinExists := false
 	if dropinFileExists {
@@ -674,7 +693,9 @@ func tuningStatusWith(paths tuningPaths, ops tunerOps, ramMB int) map[string]int
 	}
 	out := map[string]interface{}{
 		"ok": true, "ram_mb": ramMB, "tier": prof.Tier, "tier_label": prof.TierLabel,
-		"applied": applied, "tuned": applied, "label": label,
+		"rtt_ms":    rttMs,
+		"checklist": tuningChecklist(ops, paths, prof, ramMB, rttMs, bk, hasBk, applied, limitNofile),
+		"applied":   applied, "tuned": applied, "label": label,
 		"dropin_exists": dropinFileExists, "limits_exists": limitsExists,
 		"systemd_dropins": dropinCount, "limit_nofile": limitNofile,
 		"current": current, "before": beforeOut, "diff": diff,
@@ -802,6 +823,149 @@ func tuningQuickStatus() map[string]interface{} {
 	return map[string]interface{}{"tuned": dropin, "tier": tier, "label": label, "ram_mb": ram}
 }
 
+// tuningCurrentLimitNofile reports the effective LimitNOFILE before tuning:
+// "1048576" if a managed drop-in already exists, else parsed from unit files,
+// else "default".
+func tuningCurrentLimitNofile(ops tunerOps, systemdRoot string) string {
+	units := existingLimitUnits(ops, systemdRoot)
+	for _, u := range units {
+		if tunerFileExists(ops, systemdDropinPath(systemdRoot, u)) {
+			return "1048576"
+		}
+	}
+	for _, u := range units {
+		if v := unitLimitNofile(ops, filepath.Join(systemdRoot, u)); v != "" {
+			return v
+		}
+	}
+	return "default"
+}
+
+type tuningChecklistItem struct {
+	Key    string `json:"key"`
+	Scope  string `json:"scope"` // kernel | tunnel_service
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Status string `json:"status"` // change | same | applied | skipped | failed
+}
+
+type tuningChecklistGroup struct {
+	ID    string                `json:"id"` // speed | concurrency | buffers | stability
+	Items []tuningChecklistItem `json:"items"`
+}
+
+func tuningChecklistGroupFor(key string) string {
+	switch key {
+	case "net.core.default_qdisc", "net.ipv4.tcp_congestion_control":
+		return "speed"
+	case "fs.file-max", "net.core.somaxconn", "net.ipv4.tcp_max_syn_backlog",
+		"net.ipv4.ip_local_port_range", "net.core.netdev_max_backlog":
+		return "concurrency"
+	case "net.core.rmem_max", "net.core.wmem_max", "net.ipv4.tcp_rmem", "net.ipv4.tcp_wmem",
+		"net.core.rmem_default", "net.core.wmem_default":
+		return "buffers"
+	}
+	if strings.Contains(key, "nf_conntrack") {
+		return "buffers"
+	}
+	return "stability"
+}
+
+// tuningChecklist builds the transparent, grouped Before → After view. Before
+// is the original backup value when applied (else current live value); After is
+// the recommended value, or the live value after a completed apply. Service
+// scoping is explicit: kernel keys vs sb-tun-* systemd drop-in only.
+func tuningChecklist(ops tunerOps, paths tuningPaths, prof tuningProfile, ramMB int, rttMs float64, bk *tuningBackup, hasBk, applied bool, limitNofile string) []tuningChecklistGroup {
+	appliedSet := map[string]bool{}
+	skipSet := map[string]bool{}
+	failedSet := map[string]bool{}
+	if hasBk && bk != nil {
+		for _, k := range bk.AppliedKeys {
+			appliedSet[k] = true
+		}
+		for _, s := range bk.Skipped {
+			skipSet[s.Key] = true
+		}
+		for k := range bk.Failed {
+			failedSet[k] = true
+		}
+	}
+	availCC, _ := tunerReadKey(ops, paths.ProcRoot, "net.ipv4.tcp_available_congestion_control")
+	bbrAvail := strings.Contains(" "+availCC+" ", " bbr ")
+	order := []string{"speed", "concurrency", "buffers", "stability"}
+	groups := map[string]*tuningChecklistGroup{}
+	for _, id := range order {
+		groups[id] = &tuningChecklistGroup{ID: id, Items: []tuningChecklistItem{}}
+	}
+	for _, kv := range prof.sysctls() {
+		live, liveOK := tunerReadKey(ops, paths.ProcRoot, kv.Key)
+		before := live
+		if !liveOK || before == "" {
+			before = "—"
+		}
+		if hasBk && bk != nil {
+			if v, ok := bk.Sysctl[kv.Key]; ok && v != "" {
+				before = v
+			}
+		}
+		item := tuningChecklistItem{Key: kv.Key, Scope: "kernel", Before: before, After: kv.Value}
+		unsupported := !liveOK
+		if kv.Kind == "bbr" && !bbrAvail {
+			unsupported = true
+		}
+		switch {
+		case failedSet[kv.Key]:
+			item.Status = "failed"
+			if liveOK && live != "" {
+				item.After = live
+			} else {
+				item.After = "—"
+			}
+		case skipSet[kv.Key] || unsupported:
+			item.Status = "skipped"
+			item.After = "—"
+		case applied && appliedSet[kv.Key]:
+			item.Status = "applied"
+			if liveOK && live != "" {
+				item.After = live
+			} else {
+				item.After = "—"
+			}
+		case before == kv.Value:
+			item.Status = "same"
+		default:
+			item.Status = "change"
+		}
+		gid := tuningChecklistGroupFor(kv.Key)
+		groups[gid].Items = append(groups[gid].Items, item)
+	}
+	beforeLim := limitNofile
+	if hasBk && bk != nil && bk.LimitBefore != "" {
+		beforeLim = bk.LimitBefore
+	}
+	if beforeLim == "" {
+		beforeLim = "default"
+	}
+	limItem := tuningChecklistItem{
+		Key: "LimitNOFILE (sb-tun-*.service)", Scope: "tunnel_service",
+		Before: beforeLim, After: "1048576", Status: "change",
+	}
+	if beforeLim == "1048576" {
+		limItem.Status = "same"
+		if applied {
+			limItem.Status = "applied"
+		}
+	} else if applied {
+		limItem.Status = "applied"
+	}
+	groups["concurrency"].Items = append(groups["concurrency"].Items, limItem)
+	out := make([]tuningChecklistGroup, 0, len(order))
+	for _, id := range order {
+		out = append(out, *groups[id])
+	}
+	return out
+}
+
 // -------- API: /api/tuning/{status,apply,rollback} --------
 
 type tuningTarget struct {
@@ -835,7 +999,8 @@ func apiTuningHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	action := filepath.Base(r.URL.Path)
 	var body struct {
-		NodeID string `json:"node_id"`
+		NodeID string  `json:"node_id"`
+		RTTMs  float64 `json:"rtt_ms"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	target, terr := resolveTuningTarget(body.NodeID)
@@ -845,7 +1010,11 @@ func apiTuningHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !target.Local {
-		j, errStr := nodePostJSON(target.Node, "/api/tuning/"+action, map[string]interface{}{})
+		payload := map[string]interface{}{}
+		if action == "apply" && body.RTTMs > 0 {
+			payload["rtt_ms"] = body.RTTMs
+		}
+		j, errStr := nodePostJSON(target.Node, "/api/tuning/"+action, payload)
 		if errStr != "" {
 			writeJSON(w, map[string]interface{}{"ok": false, "error": errStr, "node": nodeSummary(target.Node)})
 			return
@@ -864,7 +1033,7 @@ func apiTuningHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]interface{}{"ok": false, "error": "tuning apply is only allowed on a live node"})
 			return
 		}
-		st, err := tuningApply(paths, ops, 0)
+		st, err := tuningApplyWithRTT(paths, ops, 0, body.RTTMs)
 		if err != nil {
 			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 			return

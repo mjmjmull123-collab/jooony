@@ -187,8 +187,11 @@ type tunnelMeta struct {
 	Unit        string `json:"unit"`
 	AutoRestart string `json:"auto_restart,omitempty"`
 	Watchdog    bool   `json:"watchdog,omitempty"`
-	Created     string `json:"created"`
-	Updated     string `json:"updated"`
+	// WatchdogMode: off | alert | auto. Legacy v1.3.0 state only has the
+	// boolean Watchdog (true → auto, false/unset → off).
+	WatchdogMode string `json:"watchdog_mode,omitempty"`
+	Created      string `json:"created"`
+	Updated      string `json:"updated"`
 
 	// Paired (mother ↔ remote node) bookkeeping so delete can clean both sides.
 	RemoteNodeID   string `json:"remote_node_id,omitempty"`
@@ -667,6 +670,7 @@ func apiTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"state": act, "legacy": false, "connect_code": m.ConnectCode,
 			"auto_restart":   m.AutoRestart,
 			"watchdog":       m.Watchdog,
+			"watchdog_mode":  m.watchdogMode(),
 			"watchdog_state": watchdogStateSnapshot(m.ID),
 			"created":        m.Created, "updated": m.Updated,
 			"remote_node_id": m.RemoteNodeID, "remote_node_ip": m.RemoteNodeIP,

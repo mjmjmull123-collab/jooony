@@ -716,6 +716,7 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		tm.RemoteTunnelID = old.RemoteTunnelID
 		tm.AutoRestart = old.AutoRestart
 		tm.Watchdog = old.Watchdog
+		tm.WatchdogMode = old.WatchdogMode
 	}
 	if tm.Name == "" {
 		tm.Name = id

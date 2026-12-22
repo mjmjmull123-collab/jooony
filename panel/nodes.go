@@ -675,6 +675,10 @@ func findRegisteredNode(id, ip string) map[string]interface{} {
 
 // nodePostJSON sends a node-token-authenticated POST to a remote node.
 func nodePostJSON(node map[string]interface{}, path string, body map[string]interface{}) (map[string]interface{}, string) {
+	return nodePostJSONTimeout(node, path, body, 12*time.Second)
+}
+
+func nodePostJSONTimeout(node map[string]interface{}, path string, body map[string]interface{}, timeout time.Duration) (map[string]interface{}, string) {
 	ip := nodeStr(node, "ip")
 	port := nodeStr(node, "port")
 	token := nodeStr(node, "token")
@@ -694,7 +698,7 @@ func nodePostJSON(node map[string]interface{}, path string, body map[string]inte
 	if token != "" {
 		httpReq.Header.Set("X-Node-Token", token)
 	}
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		if ne, ok := err.(net.Error); ok && ne.Timeout() {

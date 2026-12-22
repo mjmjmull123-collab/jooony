@@ -31,6 +31,7 @@ var (
 
 type watchdogState struct {
 	Enabled          bool     `json:"enabled"`
+	Mode             string   `json:"mode,omitempty"` // off | alert | auto
 	Health           string   `json:"health,omitempty"`
 	LastCheck        string   `json:"last_check,omitempty"`
 	ConsecutiveFails int      `json:"consecutive_fails"`
@@ -40,6 +41,48 @@ type watchdogState struct {
 	Detail           string   `json:"detail,omitempty"`
 	Restarts         []string `json:"restarts,omitempty"`
 	Recent           []string `json:"recent,omitempty"`
+}
+
+// normalizeWatchdogMode maps explicit mode or legacy v1.3.0 boolean to a valid
+// 3-mode value: off | alert | auto.
+func normalizeWatchdogMode(mode string, legacyEnabled bool) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "off":
+		return "off"
+	case "alert":
+		return "alert"
+	case "auto":
+		return "auto"
+	}
+	if legacyEnabled {
+		return "auto"
+	}
+	return "off"
+}
+
+func validWatchdogMode(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "off", "alert", "auto":
+		return true
+	}
+	return false
+}
+
+func (m tunnelMeta) watchdogMode() string {
+	return normalizeWatchdogMode(m.WatchdogMode, m.Watchdog)
+}
+
+func (st *watchdogState) mode() string {
+	if st == nil {
+		return "off"
+	}
+	if validWatchdogMode(st.Mode) {
+		return normalizeWatchdogMode(st.Mode, false)
+	}
+	if st.Enabled {
+		return "auto"
+	}
+	return "off"
 }
 
 type watchdogOps struct {
@@ -128,8 +171,10 @@ func watchdogEvaluate(m tunnelMeta, st *watchdogState, ops watchdogOps) string {
 	now := ops.Now()
 	st.LastCheck = now.UTC().Format(time.RFC3339)
 	prevHealth := st.Health
-	if !m.Watchdog {
+	mode := m.watchdogMode()
+	if mode == "off" {
 		st.Enabled = false
+		st.Mode = "off"
 		st.Health = "disabled"
 		st.ConsecutiveFails = 0
 		if ops.Persist != nil {
@@ -138,6 +183,7 @@ func watchdogEvaluate(m tunnelMeta, st *watchdogState, ops watchdogOps) string {
 		return ""
 	}
 	st.Enabled = true
+	st.Mode = mode
 	localOK, localDetail := true, "ok"
 	if ops.CheckLocal != nil {
 		localOK, localDetail = ops.CheckLocal(m)
@@ -174,6 +220,17 @@ func watchdogEvaluate(m tunnelMeta, st *watchdogState, ops watchdogOps) string {
 			_ = ops.Persist(m, st)
 		}
 		return "waiting"
+	}
+	// Alert-only mode: report the failure threshold, never restart.
+	if mode == "alert" {
+		if st.ConsecutiveFails == watchdogFailThreshold {
+			appendWatchdogRecent(st, now, "هشدار: تانل ناسالم است (حالت فقط هشدار؛ بدون ری‌استارت خودکار): "+detail)
+		}
+		st.LastAction = "alert"
+		if ops.Persist != nil {
+			_ = ops.Persist(m, st)
+		}
+		return "alert"
 	}
 	// Cooldown / hourly cap checks.
 	if st.NextAllowed != "" {
@@ -574,7 +631,7 @@ func watchdogTick(ops watchdogOps) {
 	for i := range metas {
 		m := metas[i]
 		wdMu.Lock()
-		if !m.Watchdog && wdStates[m.ID] == nil {
+		if m.watchdogMode() == "off" && wdStates[m.ID] == nil {
 			wdMu.Unlock()
 			continue
 		}
@@ -626,8 +683,9 @@ func apiTunnelsWatchdogHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ID      string `json:"id"`
-		Enabled *bool  `json:"enabled"`
+		ID      string  `json:"id"`
+		Enabled *bool   `json:"enabled"`
+		Mode    *string `json:"mode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -646,11 +704,24 @@ func apiTunnelsWatchdogHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "tunnel not found"})
 		return
 	}
-	enabled := m.Watchdog
-	if body.Enabled != nil {
-		enabled = *body.Enabled
+	mode := m.watchdogMode()
+	switch {
+	case body.Mode != nil:
+		if !validWatchdogMode(*body.Mode) {
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "mode must be off, alert or auto"})
+			return
+		}
+		mode = normalizeWatchdogMode(*body.Mode, false)
+	case body.Enabled != nil:
+		if *body.Enabled {
+			mode = "auto"
+		} else {
+			mode = "off"
+		}
 	}
-	m.Watchdog = enabled
+	m.WatchdogMode = mode
+	m.Watchdog = mode == "auto"
 	m.Updated = time.Now().UTC().Format(time.RFC3339)
 	if err := saveTunnelMeta(m); err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -659,10 +730,11 @@ func apiTunnelsWatchdogHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	wdMu.Lock()
 	st := watchdogEnsureState(id)
-	st.Enabled = enabled
+	st.Mode = mode
+	st.Enabled = mode != "off"
 	st.Health = "disabled"
 	st.ConsecutiveFails = 0
-	if enabled {
+	if mode != "off" {
 		st.Health = "unknown"
 		st.LastAction = ""
 	} else {
@@ -673,17 +745,18 @@ func apiTunnelsWatchdogHandler(w http.ResponseWriter, r *http.Request) {
 	_ = saveWatchdogState(id, st)
 	wdMu.Unlock()
 	writeJSON(w, map[string]interface{}{
-		"ok": true, "id": id, "watchdog": enabled,
+		"ok": true, "id": id, "watchdog": mode == "auto",
+		"mode": mode, "enabled": mode != "off",
 		"state": watchdogPublicState(st),
 	})
 }
 
 func watchdogPublicState(st *watchdogState) map[string]interface{} {
 	if st == nil {
-		return map[string]interface{}{"health": "disabled"}
+		return map[string]interface{}{"health": "disabled", "mode": "off"}
 	}
 	return map[string]interface{}{
-		"enabled": st.Enabled, "health": st.Health,
+		"enabled": st.Enabled, "mode": st.mode(), "health": st.Health,
 		"last_check": st.LastCheck, "consecutive_fails": st.ConsecutiveFails,
 		"last_restart": st.LastRestart, "next_allowed": st.NextAllowed,
 		"last_action": st.LastAction, "detail": st.Detail,

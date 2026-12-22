@@ -1,14 +1,16 @@
-# jooony-panel — v1.3.0
+# jooony-panel — v1.3.1
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)**.
 One command installs the panel, generates a password + `NODE_TOKEN`, and prints the Web Panel URL. No Docker, no bloated dependencies — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
 نسخهٔ فارسی: [README_FA.md](README_FA.md)
 
-## v1.3.0 highlights
+## v1.3.1 highlights
 
-- **High-concurrency server optimizer** — reversible RAM-tiered sysctl/limits/systemd tuning via isolated drop-in files (`/etc/sysctl.d/99-jooony-tuning.conf`), with Apply / Status (before→after diff) / Rollback on the main node or any connected Iran/Foreign node. BBR and conntrack keys are detected and skipped gracefully when unsupported; live tunnels are never restarted by tuning.
-- **Smart health watchdog** — opt-in (default OFF) per-tunnel checks (systemd state, TCP/UDP listener, accept-queue pressure, paired peer health) with 3-failure threshold, 4-minute cooldown, 3 restarts/hour cap, and safe Exit-before-Entry paired restart ordering.
+- **Real pair path measurement & adaptive tuning** — new read-only `POST /api/tuning/probe-pair` measures from the selected source node to a target peer: ICMP RTT (min/avg/max), jitter and packet loss, with a clearly labelled TCP-connect RTT fallback when ICMP is blocked; bounded binary-search Path MTU discovery (reports Unknown / ICMP blocked instead of guessing); kernel/host snapshot (kernel, BBR, conntrack, `default_qdisc`, `tcp_congestion_control`, `somaxconn`, `file-max`, RAM tier, `sb-tun-*` LimitNOFILE). The adaptive recommended profile sizes socket buffers at 2×BDP using a conservative per-tier design rate, rounded to a power of two and hard-capped by the node's RAM tier; MTU is only suggested when the measured path is truly below 1500 — the NIC MTU is never rewritten.
+- **Transparent optimizer checklist** — Settings → Server optimizer shows a grouped **Before → After** checklist in plain Persian: network speed/queueing (BBR + fq), concurrent capacity (`file-max`, `somaxconn`, `syn_backlog`, outbound port range, `LimitNOFILE=1048576`), memory/buffers sized to RAM and real path latency, and connection stability/recovery (`tcp_tw_reuse`, keepalive, `tcp_fastopen`, `tcp_mtu_probing`). Scope is explicit: kernel keys live only in `/etc/sysctl.d/99-jooony-tuning.conf` + limits drop-ins and are fully reversible with one-click Rollback; the systemd limits drop-in targets **only** jooony tunnel services (`sb-tun-*`). `/etc/sysctl.conf`, SSH, firewall rules and 3x-ui/Marzban/gre-panel are never touched, and live tunnels are never restarted.
+- **Smart watchdog 3-mode permission** — each tunnel now chooses **off** / **alert** (check and alert only, never restarts automatically) / **auto** (safe automatic restart, Exit first → verify up → Entry), with a plain-Persian inline description: checks service state, TCP/UDP port, socket queue pressure and paired peer health every ~60–90s, acts after 3 consecutive failures, and respects the 4-minute cooldown and 3-per-hour cap. Backward compatible with v1.3.0 saved state: `watchdog_enabled: true` → **auto**, `false`/unset → **off**; new tunnels default to **off**.
+- **v1.3.0 features kept** — RAM-tiered optimizer with Apply/Status/Rollback, isolated drop-in files and no tunnel restarts; existing anytls, reality, hysteria2 and sni-spoof tunnels remain intact.
 
 ## Install (one line)
 

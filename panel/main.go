@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.3.0"
+const panelVersion = "1.3.1"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -1329,74 +1329,8 @@ type rttStats struct {
 
 // runPing4 fires 4 ICMP probes; returns avg, min, max, jitter, loss.
 func runPing4(target string) rttStats {
-	var s rttStats
-	s.Count = 4
-	cmd := exec.Command("ping", "-c", "4", "-W", "1", "-n", target)
-	out, _ := cmd.CombinedOutput()
-
-	var latencies []float64
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(line, "icmp_seq=") && strings.Contains(line, "time=") {
-			idx := strings.Index(line, "time=")
-			rest := line[idx+5:]
-			rest = strings.TrimSuffix(rest, " ms")
-			if v, perr := strconv.ParseFloat(rest, 64); perr == nil {
-				latencies = append(latencies, v)
-			}
-		}
-	}
-
-	var lossPct float64
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.Contains(line, "packet loss") {
-			fields := strings.Fields(line)
-			for i, fld := range fields {
-				if strings.HasSuffix(fld, "%") && i+1 < len(fields) && fields[i+1] == "packet" {
-					lossPct, _ = strconv.ParseFloat(strings.TrimSuffix(fld, "%"), 64)
-				}
-			}
-		}
-	}
-
-	s.Avail = len(latencies)
-	if len(latencies) > 0 {
-		sum := 0.0
-		for _, v := range latencies {
-			sum += v
-		}
-		s.Avg = sum / float64(len(latencies))
-		s.Min = latencies[0]
-		s.Max = latencies[0]
-		for _, v := range latencies {
-			if v < s.Min {
-				s.Min = v
-			}
-			if v > s.Max {
-				s.Max = v
-			}
-		}
-		if len(latencies) > 1 {
-			var diffs []float64
-			for i := 1; i < len(latencies); i++ {
-				d := latencies[i] - latencies[i-1]
-				if d < 0 {
-					d = -d
-				}
-				diffs = append(diffs, d)
-			}
-			jsum := 0.0
-			for _, d := range diffs {
-				jsum += d
-			}
-			s.Jitter = jsum / float64(len(diffs))
-		}
-	}
-	s.LossPct = lossPct
-	s.OK = len(latencies) > 0
-	if s.Avail == 0 && lossPct == 0 && strings.Contains(string(out), "100% packet loss") {
-		s.LossPct = 100
-	}
-	return s
+	out, _ := exec.Command("ping", "-c", "4", "-W", "1", "-n", target).CombinedOutput()
+	return parsePingOutput(string(out), 4)
 }
 
 func buildRecommendations(rs rttStats, tcp map[string]bool, udp53 bool) []map[string]interface{} {
@@ -2819,6 +2753,7 @@ func main() {
 	mux.HandleFunc("/api/tunnels/watchdog", apiTunnelsWatchdogHandler)
 	mux.HandleFunc("/api/tunnels/health", apiTunnelsHealthHandler)
 	mux.HandleFunc("/api/tunnels/find", apiTunnelsFindHandler)
+	mux.HandleFunc("/api/tuning/probe-pair", apiTuningProbePairHandler)
 	mux.HandleFunc("/api/tuning/", apiTuningHandler)
 	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
@@ -2934,6 +2869,8 @@ func main() {
 					apiTunnelsHealthHandler(w, r)
 				case "api/tunnels/find":
 					apiTunnelsFindHandler(w, r)
+				case "api/tuning/probe-pair":
+					apiTuningProbePairHandler(w, r)
 				case "api/tuning/status", "api/tuning/apply", "api/tuning/rollback":
 					apiTuningHandler(w, r)
 				case "install-node.sh":

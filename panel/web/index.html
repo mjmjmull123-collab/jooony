@@ -926,6 +926,18 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
             <option value="" data-i18n="tuningMain">سرور اصلی (همین نود)</option>
           </select>
         </div>
+        <div class="tuning-probe" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--stroke)">
+          <div class="card-title" style="font-size:13px;margin:0 0 8px" data-i18n="tuningProbeTitle">سنجش مسیر دو سرور</div>
+          <div class="grid g2" style="gap:8px">
+            <div class="proto-field"><label data-i18n="tuningProbeSrc">سرور مبدأ</label><select id="tuningProbeSrc"></select></div>
+            <div class="proto-field"><label data-i18n="tuningProbeDst">سرور مقصد</label><select id="tuningProbeDst"></select></div>
+          </div>
+          <div class="btn-row" style="margin-top:6px;gap:8px;flex-wrap:wrap">
+            <button class="btn" style="width:auto;height:38px" id="tuningProbeBtn" onclick="tuningProbe()" data-i18n="tuningProbeBtn">سنجش مسیر</button>
+          </div>
+          <div id="tuningProbeMsg" style="font-size:12px;margin-top:6px"></div>
+          <div id="tuningProbeResult" class="tuning-box" style="margin-top:8px;display:none"></div>
+        </div>
         <div id="tuningStatusBox" class="tuning-box"><div class="empty">—</div></div>
         <div class="btn-row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
           <button class="btn" style="width:auto;height:40px" id="tuningApplyBtn" onclick="tuningAction('apply')" data-i18n="tuningApply">اعمال بهینه‌سازی</button>
@@ -1112,9 +1124,32 @@ var I18N = {
     tuningNoBackup:"هنوز بهینه‌سازی‌ای اعمال نشده", tuningDiffTitle:"تفاوت قبل و بعد", tuningSkipped:"ردشده (پشتیبانی نشد)",
     tuningNoSkip:"همه کلیدها پشتیبانی شدند", tuningBbr:"BBR", tuningQdisc:"qdisc", tuningSomaxconn:"somaxconn",
     tuningFileMax:"file-max", tuningLimitNofile:"LimitNOFILE", tuningConntrack:"conntrack", tuningKey:"کلید",
+    tuningProbeTitle:"سنجش مسیر دو سرور", tuningProbeSrc:"سرور مبدأ", tuningProbeDst:"سرور مقصد", tuningProbeLocal:"همین نود (مبدأ)",
+    tuningProbeNoNode:"نود مقصدی ثبت نشده", tuningProbeBtn:"سنجش مسیر", tuningProbing:"در حال سنجش مسیر…",
+    tuningProbeRtt:"RTT (کمینه/میانگین/بیشینه)", tuningProbeJitter:"جیتر", tuningProbeLoss:"پکت‌لود", tuningProbePmtu:"PMTU مسیر",
+    tuningProbeMethod:"روش سنجش", tuningProbeBbr:"پشتیبانی BBR", tuningProbeKernel:"هسته", tuningProbeYes:"بله", tuningProbeNo:"نه",
+    tuningPmtuUnknown:"نامشخص", tuningPmtuBlocked:"نامشخص (ICMP بسته است)",
+    tuningAdaptTitle:"پروفایل پیشنهادی تطبیقی", tuningAdaptBuf:"بافر پیشنهادی (rmem/wmem)", tuningAdaptRate:"نرخ طراحی فرضی",
+    tuningAdaptNote:"بافرها بر اساس RTT واقعی مسیر و سقف رم نود تعیین می‌شوند؛ NIC و sysctl فعلی تا زمان اعمال تغییر نمی‌کنند.",
+    tuningMtuOk:"MTU مسیر ۱۵۰۰ است؛ تغییری لازم نیست.", tuningMtuLower:"کاهش MTU تانل به %s پیشنهاد می‌شود (NIC تغییر نمی‌کند).",
+    tuningMtuUnknown:"MTU مسیر نامشخص است (ICMP بسته یا در دسترس نیست)؛ هیچ عددی حدس زده نمی‌شود.",
+    tuningProbeHost:"نمای ظرفیت نود مبدأ", tuningProbeQdisc:"qdisc / کنترل ازدحام", tuningProbeConntrack:"nf_conntrack",
+    tuningProbeSbLimit:"LimitNOFILE سرویس‌های sb-tun-*", tuningProbeRam:"رم / پروفایل",
+    tuningChecklistTitle:"چک‌لیست شفاف قبل ← بعد",
+    tuningGrpSpeed:"سرعت و صف شبکه", tuningGrpSpeedDesc:"BBR + fq",
+    tuningGrpConcurrency:"ظرفیت کاربر همزمان", tuningGrpConcurrencyDesc:"file-max، somaxconn، syn_backlog، بازه پورت خروجی و LimitNOFILE=1048576",
+    tuningGrpBuffers:"حافظه و بافر متناسب با رم و پینگ واقعی مسیر", tuningGrpBuffersDesc:"rmem/wmem و tcp_rmem/tcp_wmem و conntrack در صورت فعال بودن",
+    tuningGrpStability:"پایداری و بازیافت اتصال‌ها", tuningGrpStabilityDesc:"tcp_tw_reuse، keepalive، tcp_fastopen و tcp_mtu_probing",
+    tuningScopeKernel:"سطح سیستم‌عامل/کرنل: فقط با drop-in جدا اعمال می‌شود و با «برگشت به حالت قبل» با یک کلیک کاملاً برمی‌گردد.",
+    tuningScopeTunnel:"فقط سرویس‌های تانل جونی (sb-tun-*): drop-in لیمیت روی همین سرویس‌ها اعمال می‌شود؛ 3x-ui، مرزبان، gre-panel و سرویس‌های دیگر دست نمی‌خورند.",
+    tuningScopeKernelChip:"کرنل/سیستم‌عامل", tuningScopeTunnelChip:"فقط sb-tun-*",
+    tuningStChange:"تغییر", tuningStSame:"بدون تغییر", tuningStApplied:"اعمال‌شده", tuningStSkipped:"ردشده", tuningStFailed:"ناموفق",
     wdTitle:"نگهبان هوشمند", wdHealthy:"سالم", wdWaiting:"در انتظار بررسی", wdDegraded:"بررسی مشکل", wdRestarted:"ری‌استارت شد",
     wdCooldown:"در کول‌داون", wdCap:"سقف ری‌استارت", wdDisabled:"خاموش", wdExitFail:"خارج از دسترس",
     wdLastCheck:"آخرین بررسی", wdFails:"خطای پیوسته", wdLastAction:"آخرین اقدام", wdOn:"فعال", wdOff:"خاموش",
+    wdDesc:"مثل نگهبان هر ~۶۰ تا ۹۰ ثانیه وضعیت سرویس، پورت TCP/UDP، فشار صف سوکت و سلامت نود مقابل را بررسی می‌کند؛ بعد از ۳ خطای پیوسته اقدام می‌کند و کول‌داون ۴ دقیقه‌ای و سقف ۳ ری‌استارت در ساعت را رعایت می‌کند.",
+    wdModeOff:"خاموش", wdModeAlert:"فقط بررسی و هشدار (بدون ری‌استارت خودکار)",
+    wdModeAuto:"اجازه ری‌استارت ایمن خودکار (اول خارج، تایید بالا بودن، بعد ایران)",
     s5ConnectIpAdv:"آی‌پی اتصال دستی (پیشرفته/اختیاری)", s5ConnectIpHintAdv:"خالی بگذارید تا به آی‌پی واقعی سرور خروجی وصل شود. فقط در شرایط خاص پر کنید.",
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
     s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
@@ -1231,9 +1266,32 @@ var I18N = {
     tuningNoBackup:"No optimization applied yet", tuningDiffTitle:"Before / after diff", tuningSkipped:"Skipped (unsupported)",
     tuningNoSkip:"All keys supported", tuningBbr:"BBR", tuningQdisc:"qdisc", tuningSomaxconn:"somaxconn",
     tuningFileMax:"file-max", tuningLimitNofile:"LimitNOFILE", tuningConntrack:"conntrack", tuningKey:"Key",
+    tuningProbeTitle:"Two-server path probe", tuningProbeSrc:"Source server", tuningProbeDst:"Target server", tuningProbeLocal:"This node (source)",
+    tuningProbeNoNode:"No target node registered", tuningProbeBtn:"Probe path", tuningProbing:"Probing path…",
+    tuningProbeRtt:"RTT (min/avg/max)", tuningProbeJitter:"Jitter", tuningProbeLoss:"Packet loss", tuningProbePmtu:"Path MTU",
+    tuningProbeMethod:"Method", tuningProbeBbr:"BBR support", tuningProbeKernel:"Kernel", tuningProbeYes:"Yes", tuningProbeNo:"No",
+    tuningPmtuUnknown:"Unknown", tuningPmtuBlocked:"Unknown (ICMP blocked)",
+    tuningAdaptTitle:"Adaptive recommended profile", tuningAdaptBuf:"Recommended buffer (rmem/wmem)", tuningAdaptRate:"Assumed design rate",
+    tuningAdaptNote:"Buffers are sized from the real path RTT and strictly capped by the node RAM tier; NIC and live sysctl stay untouched until Apply.",
+    tuningMtuOk:"Path MTU is 1500; no change needed.", tuningMtuLower:"Lowering tunnel MTU to %s is suggested (NIC is not changed).",
+    tuningMtuUnknown:"Path MTU unknown (ICMP blocked or unavailable); no value is guessed.",
+    tuningProbeHost:"Source node capability snapshot", tuningProbeQdisc:"qdisc / congestion control", tuningProbeConntrack:"nf_conntrack",
+    tuningProbeSbLimit:"LimitNOFILE of sb-tun-* services", tuningProbeRam:"RAM / profile",
+    tuningChecklistTitle:"Transparent before → after checklist",
+    tuningGrpSpeed:"Network speed & queueing", tuningGrpSpeedDesc:"BBR + fq",
+    tuningGrpConcurrency:"Concurrent user capacity", tuningGrpConcurrencyDesc:"file-max, somaxconn, syn_backlog, outbound port range and LimitNOFILE=1048576",
+    tuningGrpBuffers:"Buffers sized to RAM and real path latency", tuningGrpBuffersDesc:"rmem/wmem and tcp_rmem/tcp_wmem, plus conntrack when available",
+    tuningGrpStability:"Connection stability & recovery", tuningGrpStabilityDesc:"tcp_tw_reuse, keepalive, tcp_fastopen and tcp_mtu_probing",
+    tuningScopeKernel:"OS/kernel scope: written only via an isolated drop-in and fully restored by one-click Rollback.",
+    tuningScopeTunnel:"jooony tunnel services only (sb-tun-*): the limits drop-in applies to those units alone; 3x-ui, Marzban, gre-panel and other services are untouched.",
+    tuningScopeKernelChip:"kernel/OS", tuningScopeTunnelChip:"sb-tun-* only",
+    tuningStChange:"change", tuningStSame:"no change", tuningStApplied:"applied", tuningStSkipped:"skipped", tuningStFailed:"failed",
     wdTitle:"Smart watchdog", wdHealthy:"Healthy", wdWaiting:"Pending check", wdDegraded:"Degraded", wdRestarted:"Restarted",
     wdCooldown:"Cooldown", wdCap:"Restart cap", wdDisabled:"Off", wdExitFail:"Exit down",
     wdLastCheck:"Last check", wdFails:"Consecutive fails", wdLastAction:"Last action", wdOn:"On", wdOff:"Off",
+    wdDesc:"Watchdog-style check every ~60–90s of service state, TCP/UDP port, socket queue pressure and paired peer health; acts after 3 consecutive failures and respects the 4-minute cooldown and 3-per-hour cap.",
+    wdModeOff:"Off", wdModeAlert:"Check & alert only (no automatic restart)",
+    wdModeAuto:"Allow safe automatic restart (Exit first, verified up, then Entry)",
     s5ConnectIpAdv:"Manual connect IP (advanced / optional)", s5ConnectIpHintAdv:"Leave empty to connect to the real Exit server IP. Only fill for special cases.",
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
     s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
@@ -1539,7 +1597,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.3.0";
+var panelVersion = "1.3.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -3007,9 +3065,14 @@ function setAutoRestart(id, sel){
 }
 
 function setWatchdog(id, el){
-  var enabled = el ? !!el.checked : false;
+  var mode = "off";
+  if(el){
+    if(String(el.tagName || "").toUpperCase() === "SELECT") mode = String(el.value || "off");
+    else mode = el.checked ? "auto" : "off";
+  }
+  if(mode !== "off" && mode !== "alert" && mode !== "auto") mode = "off";
   if(el) el.disabled = true;
-  fetch("/api/tunnels/watchdog", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id, enabled: enabled})})
+  fetch("/api/tunnels/watchdog", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id, mode: mode})})
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(el) el.disabled = false;
@@ -3020,7 +3083,8 @@ function setWatchdog(id, el){
     }
     _tunnelsCache.forEach(function(t){
       if(String(t.id) === String(id)){
-        t.watchdog = j.watchdog === true;
+        t.watchdog_mode = j.mode || mode;
+        t.watchdog = (t.watchdog_mode === "auto");
         t.watchdog_state = j.state || t.watchdog_state || {};
       }
     });
@@ -3087,10 +3151,16 @@ function renderTunnelList(tunnels){
         html += '<option value="' + o[0] + '"' + (autoVal === o[0] ? ' selected' : '') + '>' + esc(d[o[1]] || o[0]) + '</option>';
       });
       html += '</select></div>';
-      var wdOn = t.watchdog === true;
-      html += '<div class="tun-auto-row"><label for="tunWd_' + esc(id) + '">' + esc(d.wdTitle || "نگهبان هوشمند") + '</label><label class="wd-chk"><input type="checkbox" id="tunWd_' + esc(id) + '"' + (wdOn ? ' checked' : '') + ' onchange="setWatchdog(\'' + safeId + '\',this)"><span>' + esc(wdOn ? (d.wdOn || "فعال") : (d.wdOff || "خاموش")) + '</span></label></div>';
+      var wdMode = t.watchdog_mode || (t.watchdog === true ? "auto" : "off");
+      if(wdMode !== "off" && wdMode !== "alert" && wdMode !== "auto") wdMode = "off";
+      html += '<div class="tun-auto-row"><label for="tunWd_' + esc(id) + '">' + esc(d.wdTitle || "نگهبان هوشمند") + '</label><select id="tunWd_' + esc(id) + '" onchange="setWatchdog(\'' + safeId + '\',this)">';
+      [["off","wdModeOff"],["alert","wdModeAlert"],["auto","wdModeAuto"]].forEach(function(o){
+        html += '<option value="' + o[0] + '"' + (wdMode === o[0] ? ' selected' : '') + '>' + esc(d[o[1]] || o[0]) + '</option>';
+      });
+      html += '</select></div>';
+      if(d.wdDesc) html += '<div class="tun-wd-desc" style="font-size:11px;color:var(--muted);line-height:1.75;margin:2px 0 8px">' + esc(d.wdDesc) + '</div>';
       var ws = t.watchdog_state || {};
-      if(wdOn){
+      if(wdMode !== "off"){
         var wh = String(ws.health || "unknown");
         var wcls = wh === "healthy" ? "ok" : (wh === "disabled" ? "" : "warn");
         var wlbl = d.wdWaiting || "در انتظار بررسی";
@@ -3598,22 +3668,128 @@ function tuningMsg(text, isErr){
   el.textContent = text || "";
   el.style.color = isErr ? "var(--bad)" : "var(--accent)";
 }
+var _tuningProbe = {source_id: null, rtt_ms: 0, res: null};
+function fillTuningProbeSelects(nodes, d){
+  var src = document.getElementById("tuningProbeSrc");
+  var dst = document.getElementById("tuningProbeDst");
+  if(!src || !dst) return;
+  var curSrc = src.value || "";
+  var curDst = dst.value || "";
+  var srcOpts = '<option value="">' + esc(d.tuningProbeLocal || "همین نود (مبدأ)") + '</option>';
+  var dstOpts = "";
+  (nodes || []).forEach(function(n){
+    if(!n || n.is_self === true || String(n.id) === "self" || !n.id) return;
+    var role = n.role === "iran" ? (d.roleIran || "Iran") : (n.role === "foreign" ? (d.roleForeign || "Foreign") : "");
+    var lbl = (n.name || n.id) + (role ? " · " + role : "");
+    srcOpts += '<option value="' + esc(n.id) + '">' + esc(lbl) + '</option>';
+    dstOpts += '<option value="' + esc(n.id) + '">' + esc(lbl + (n.ip ? " (" + n.ip + ")" : "")) + '</option>';
+  });
+  if(!dstOpts) dstOpts = '<option value="">' + esc(d.tuningProbeNoNode || "نود مقصدی ثبت نشده") + '</option>';
+  src.innerHTML = srcOpts;
+  dst.innerHTML = dstOpts;
+  if(curSrc && src.querySelector('option[value="' + String(curSrc).replace(/"/g, '\\\\"') + '"]')) src.value = curSrc;
+  if(curDst && dst.querySelector('option[value="' + String(curDst).replace(/"/g, '\\\\"') + '"]')) dst.value = curDst;
+}
+function tuningProbe(){
+  var d = I18N[lang];
+  var src = document.getElementById("tuningProbeSrc");
+  var dst = document.getElementById("tuningProbeDst");
+  var btn = document.getElementById("tuningProbeBtn");
+  var msg = document.getElementById("tuningProbeMsg");
+  var box = document.getElementById("tuningProbeResult");
+  var sid = src ? String(src.value || "") : "";
+  var tid = dst ? String(dst.value || "") : "";
+  if(!tid){
+    if(msg){ msg.textContent = d.tuningProbeNoNode || "no target"; msg.style.color = "var(--bad)"; }
+    return;
+  }
+  if(btn) btn.disabled = true;
+  if(msg){ msg.textContent = d.tuningProbing || "…"; msg.style.color = "var(--muted)"; }
+  fetch("/api/tuning/probe-pair", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({source_id: sid, target_id: tid})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || !j.ok){
+      if(msg){ msg.textContent = (d.tuningErr || "error") + ": " + ((j && j.error) || "?"); msg.style.color = "var(--bad)"; }
+      if(box) box.style.display = "none";
+      return;
+    }
+    _tuningProbe = {source_id: sid, rtt_ms: Number(j.rtt_avg_ms || 0), res: j};
+    if(msg) msg.textContent = "";
+    renderTuningProbe(j);
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    if(msg){ msg.textContent = (d.tuningErr || "error") + ": " + e; msg.style.color = "var(--bad)"; }
+  });
+}
+function renderTuningProbe(j){
+  var box = document.getElementById("tuningProbeResult");
+  if(!box) return;
+  var d = I18N[lang];
+  var host = j.host || {};
+  var pm = j.pmtu || {};
+  var ad = j.adaptive || {};
+  var pmtuTxt = d.tuningPmtuUnknown || "Unknown";
+  if(pm.known) pmtuTxt = String(pm.mtu) + " MTU";
+  else if(pm.status === "icmp_blocked") pmtuTxt = d.tuningPmtuBlocked || pmtuTxt;
+  var methodTxt = j.method === "icmp" ? "ICMP" : String(j.method || "—");
+  if(j.method !== "icmp" && j.target_port) methodTxt += " → :" + j.target_port;
+  var html = '<div class="tuning-summary"><span class="badge">' + esc(d.tuningProbeTitle || "Probe") + '</span>';
+  html += '<span class="badge ' + (j.reachable ? "ok" : "warn") + '">' + esc(j.reachable ? (d.wdHealthy || "OK") : (d.wdExitFail || "down")) + '</span>';
+  if(j.via === "node") html += '<span class="badge">' + esc(d.tuningNode || "node") + '</span>';
+  html += '</div>';
+  html += '<div class="tun-kv" style="margin-top:6px">';
+  html += '<span class="k">' + esc(d.tuningProbeRtt || "RTT") + '</span><span class="v mono ltr-num">' + esc((Math.round((Number(j.rtt_min_ms)||0)*10)/10) + " / " + (Math.round((Number(j.rtt_avg_ms)||0)*10)/10) + " / " + (Math.round((Number(j.rtt_max_ms)||0)*10)/10) + " ms") + '</span>';
+  html += '<span class="k">' + esc(d.tuningProbeJitter || "Jitter") + '</span><span class="v mono ltr-num">' + esc((Math.round((Number(j.jitter_ms)||0)*10)/10) + " ms") + '</span>';
+  html += '<span class="k">' + esc(d.tuningProbeLoss || "Loss") + '</span><span class="v mono ltr-num">' + esc((Math.round((Number(j.loss_pct)||0)*10)/10) + "%") + '</span>';
+  html += '<span class="k">' + esc(d.tuningProbePmtu || "PMTU") + '</span><span class="v mono ltr-num">' + esc(pmtuTxt) + '</span>';
+  html += '<span class="k">' + esc(d.tuningProbeMethod || "Method") + '</span><span class="v mono">' + esc(methodTxt) + '</span>';
+  html += '<span class="k">' + esc(d.tuningProbeBbr || "BBR") + '</span><span class="v">' + esc(host.bbr_supported ? (d.tuningProbeYes || "Yes") : (d.tuningProbeNo || "No")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningProbeKernel || "Kernel") + '</span><span class="v mono">' + esc(host.kernel || "—") + '</span>';
+  html += '</div>';
+  html += '<div class="tuning-diff-title" style="margin-top:8px">' + esc(d.tuningAdaptTitle || "Adaptive profile") + '</div>';
+  html += '<div class="tun-kv">';
+  html += '<span class="k">' + esc(d.tuningProbeRam || "RAM") + '</span><span class="v mono">' + esc(String(host.ram_mb || "—")) + ' MB · ' + esc(host.tier_label || host.tier || "—") + '</span>';
+  html += '<span class="k">' + esc(d.tuningAdaptBuf || "Buffers") + '</span><span class="v mono">' + esc(String(ad.rmem_max || "—") + " / " + String(ad.wmem_max || "—")) + '</span>';
+  html += '<span class="k">tcp_rmem</span><span class="v mono">' + esc(String(ad.tcp_rmem || "—")) + '</span>';
+  html += '<span class="k">tcp_wmem</span><span class="v mono">' + esc(String(ad.tcp_wmem || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningAdaptRate || "Design rate") + '</span><span class="v mono ltr-num">' + esc(String(ad.assumed_mbps || "—") + " Mbps · BDP " + String(ad.bdp_bytes || 0) + " B") + '</span>';
+  html += '</div>';
+  var mtuMsg = d.tuningMtuOk || "";
+  if(ad.mtu_advice === "lower") mtuMsg = String(d.tuningMtuLower || "%s").replace("%s", String(ad.mtu_suggest || ad.path_mtu || ""));
+  else if(ad.mtu_advice === "unknown") mtuMsg = d.tuningMtuUnknown || "";
+  html += '<div style="margin-top:6px;color:' + (ad.mtu_advice === "lower" ? "var(--warn)" : "var(--muted)") + ';font-size:12px;line-height:1.8">' + esc(mtuMsg) + '</div>';
+  if(ad.note) html += '<div style="margin-top:4px;color:var(--muted);font-size:11px;line-height:1.8">' + esc(ad.note) + '</div>';
+  html += '<div class="tuning-diff-title" style="margin-top:8px">' + esc(d.tuningProbeHost || "Node snapshot") + '</div>';
+  html += '<div class="tun-kv">';
+  html += '<span class="k">' + esc(d.tuningProbeQdisc || "qdisc / cc") + '</span><span class="v mono">' + esc(String(host.default_qdisc || "—") + " / " + String(host.tcp_congestion_control || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningConntrack || "conntrack") + '</span><span class="v mono">' + esc(host.conntrack_supported ? (d.tuningProbeYes || "Yes") : (d.tuningProbeNo || "No")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningSomaxconn || "somaxconn") + '</span><span class="v mono">' + esc(String(host.somaxconn || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningFileMax || "file-max") + '</span><span class="v mono">' + esc(String(host.file_max || "—")) + '</span>';
+  html += '<span class="k">' + esc(d.tuningProbeSbLimit || "sb-tun LimitNOFILE") + '</span><span class="v mono">' + esc(String(host.sb_tun_limit_nofile || "—")) + '</span>';
+  html += '</div>';
+  if(j.method_note) html += '<div style="margin-top:6px;color:var(--muted);font-size:11px">' + esc(j.method_note) + '</div>';
+  box.innerHTML = html;
+  box.style.display = "block";
+}
 function loadTuningTargets(){
   var sel = document.getElementById("tuningTarget");
   var d = I18N[lang];
   fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
   .then(function(r){ return r.json(); })
   .then(function(j){
-    if(!sel) return;
-    var cur = sel.value || "";
-    var opts = '<option value="">' + esc(d.tuningMain || "Main server") + '</option>';
-    ((j && j.nodes) || []).forEach(function(n){
-      if(!n || n.is_self === true || String(n.id) === "self" || !n.id) return;
-      var role = n.role === "iran" ? (d.roleIran || "Iran") : (n.role === "foreign" ? (d.roleForeign || "Foreign") : "");
-      opts += '<option value="' + esc(n.id) + '">' + esc((n.name || n.id) + (role ? " · " + role : "")) + '</option>';
-    });
-    sel.innerHTML = opts;
-    if(cur && sel.querySelector('option[value="' + String(cur).replace(/"/g, '\\\\"') + '"]')) sel.value = cur;
+    if(sel){
+      var cur = sel.value || "";
+      var opts = '<option value="">' + esc(d.tuningMain || "Main server") + '</option>';
+      ((j && j.nodes) || []).forEach(function(n){
+        if(!n || n.is_self === true || String(n.id) === "self" || !n.id) return;
+        var role = n.role === "iran" ? (d.roleIran || "Iran") : (n.role === "foreign" ? (d.roleForeign || "Foreign") : "");
+        opts += '<option value="' + esc(n.id) + '">' + esc((n.name || n.id) + (role ? " · " + role : "")) + '</option>';
+      });
+      sel.innerHTML = opts;
+      if(cur && sel.querySelector('option[value="' + String(cur).replace(/"/g, '\\\\"') + '"]')) sel.value = cur;
+    }
+    fillTuningProbeSelects((j && j.nodes) || [], d);
     loadTuningStatus();
   }).catch(function(){ loadTuningStatus(); });
 }
@@ -3641,7 +3817,30 @@ function renderTuningStatus(s){
   html += '<span class="k">' + esc(d.tuningRam || "RAM") + '</span><span class="v mono">' + esc(String(s.ram_mb || "—")) + ' MB</span>';
   html += '</div>';
   var diff = s.diff || [];
-  if(diff.length){
+  var cl = s.checklist || [];
+  if(cl.length){
+    var grpTitles = {speed:d.tuningGrpSpeed, concurrency:d.tuningGrpConcurrency, buffers:d.tuningGrpBuffers, stability:d.tuningGrpStability};
+    var grpDescs = {speed:d.tuningGrpSpeedDesc, concurrency:d.tuningGrpConcurrencyDesc, buffers:d.tuningGrpBuffersDesc, stability:d.tuningGrpStabilityDesc};
+    var stLabels = {change:d.tuningStChange, same:d.tuningStSame, applied:d.tuningStApplied, skipped:d.tuningStSkipped, failed:d.tuningStFailed};
+    html += '<div class="tuning-diff"><div class="tuning-diff-title">' + esc(d.tuningChecklistTitle || "Before → After") + '</div>';
+    html += '<div style="font-size:11px;color:var(--muted);line-height:1.8;margin-bottom:6px">' + esc(d.tuningScopeKernel || "") + '<br>' + esc(d.tuningScopeTunnel || "") + '</div>';
+    cl.forEach(function(g){
+      if(!g || !g.items || !g.items.length) return;
+      html += '<div class="tuning-grp" style="margin-top:8px">';
+      html += '<div class="tuning-diff-title" style="margin-bottom:2px">' + esc(grpTitles[g.id] || g.id) + '</div>';
+      if(grpDescs[g.id]) html += '<div style="font-size:11px;color:var(--muted);line-height:1.7;margin-bottom:4px">' + esc(grpDescs[g.id]) + '</div>';
+      g.items.forEach(function(it){
+        var st = String(it.status || "");
+        var ic = (st === "applied" || st === "same") ? "✓" : ((st === "skipped" || st === "failed") ? "–" : "•");
+        var scopeTxt = it.scope === "tunnel_service" ? (d.tuningScopeTunnelChip || "sb-tun-*") : (d.tuningScopeKernelChip || "kernel");
+        html += '<div class="tuning-diff-row"><div class="tk">' + esc(it.key || "") + '<div style="font-size:10px;color:var(--muted)">' + esc(scopeTxt) + '</div></div>';
+        html += '<div class="tv">' + esc(String(it.before || "—")) + ' → ' + esc(String(it.after || "—")) + '</div>';
+        html += '<div class="ts">' + ic + ' ' + esc(stLabels[st] || st) + '</div></div>';
+      });
+      html += '</div>';
+    });
+    html += '</div>';
+  } else if(diff.length){
     html += '<div class="tuning-diff"><div class="tuning-diff-title">' + esc(d.tuningDiffTitle || "Before / after") + '</div>';
     diff.forEach(function(r){
       var st = String(r.status || "");
@@ -3688,7 +3887,11 @@ function tuningAction(action){
   if(ab) ab.disabled = true;
   if(rb) rb.disabled = true;
   tuningMsg(action === "rollback" ? (d.tuningRollbacking || "…") : (d.tuningApplying || "…"), false);
-  fetch("/api/tuning/" + action, {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({node_id: nodeId})})
+  var payload = {node_id: nodeId};
+  if(action === "apply" && _tuningProbe && _tuningProbe.res && String(_tuningProbe.source_id === null ? "" : _tuningProbe.source_id) === String(nodeId) && _tuningProbe.rtt_ms > 0){
+    payload.rtt_ms = _tuningProbe.rtt_ms;
+  }
+  fetch("/api/tuning/" + action, {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify(payload)})
   .then(function(r){ return r.json(); })
   .then(function(j){
     _tuningBusy = false;
