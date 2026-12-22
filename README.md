@@ -1,4 +1,4 @@
-# jooony-panel — v1.0.2
+# jooony-panel — v1.1.1
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)**.
 One command installs the panel, generates a password + `NODE_TOKEN`, and prints the Web Panel URL. No Docker, no bloated dependencies — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -9,12 +9,6 @@ One command installs the panel, generates a password + `NODE_TOKEN`, and prints 
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash
-```
-
-If GitHub is filtered, use the Iran mirror:
-
-```bash
-curl -fsSL http://sb.jooony.ir/install.sh | bash
 ```
 
 The installer finishes with **three lines only**:
@@ -66,9 +60,9 @@ curl -fsSL http://<mother>:7788/install-node.sh | \
   MOTHER_URL=http://<mother>:7788 NODE_TOKEN=<token> PANEL_PORT=7788 ROLE=iran bash -
 ```
 
-The node downloads its binary **from the mother panel first**, then the mirror, then GitHub — so joining works even when GitHub is blocked. Enter Name / Role / IP / Port, press **Add Node**.
+The node downloads its binary **from the mother panel first**, then GitHub — so joining works even when GitHub is blocked. Enter Name / Role / IP / Port, press **Add Node**.
 
-2. Nodes update from the mother too: *Servers → Update all nodes* pushes the binary straight from the panel's own `/download/` endpoint, falling back to mirror and GitHub.
+2. Nodes update from the mother too: *Servers → Update all nodes* pushes the binary straight from the panel's own `/download/` endpoint, falling back to GitHub.
 
 ## Panel features
 
@@ -76,7 +70,7 @@ The node downloads its binary **from the mother panel first**, then the mirror, 
 - **Ping** button for live node reachability, **Edit** with full prefill, **Delete** with confirmation.
 - **TCP + UDP forward** rules (single port, comma list, ranges, `443=127.0.0.1:2096`).
 - **SNI scanner** with multi-pick primary/backups and timed refresh, RTT + HTTP/2 badges.
-- **Update check / apply** (`بررسی به‌روزرسانی`) with hard 8s server timeout and 10s client abort — it never hangs; if the mirror and GitHub are both unreachable you get an honest message.
+- **Update check / apply** (`بررسی به‌روزرسانی`) reads the latest GitHub Release only and offers an update only when it is strictly newer than the running version; hard 8s server timeout and 10s client abort — it never hangs, and you get an honest message if GitHub is unreachable.
 - **Mobile-first Persian / English UI** (RTL/LTR).
 - **Zero Docker bloat**: one static Go binary + sing-box, isolated in `/opt/sb-tunnel/`.
 

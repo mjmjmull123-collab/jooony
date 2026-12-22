@@ -1012,7 +1012,7 @@ var I18N = {
     stUpdateCheck:"بررسی به‌روزرسانی", stUpdateInstall:"نصب به‌روزرسانی", stUpdateChecking:"در حال بررسی…",
     stUpdateInstalling:"در حال نصب…", stUpdateNone:"بدون یادداشت", stUpdateUpToDate:"به‌روز هستید",
     stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
-    stUpdateMirrorDown:"آینه در دسترس نیست",
+    stUpdateMirrorDown:"سرور به‌روزرسانی گیت‌هاب در دسترس نیست",
     tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ افزودن تانل",
     tunDelete:"حذف تانل", tunDeleteConfirm:"این تانل حذف شود؟ سرویس sb-tunnel متوقف و غیرفعال می‌شود و کانفیگ/استیت پاک می‌شود. سایر پنل‌ها و تنظیمات دست‌نخورده می‌مانند.", tunDeleted:"تانل حذف شد ✓",
     tunPing:"تست پینگ", tunPingChecking:"در حال تست…", tunPingOk:"فعال", tunPingInactive:"سرویس غیرفعال", tunPingServiceActive:"سرویس فعال", tunPingNoPeer:"پیرو مشخص نیست",
@@ -1472,7 +1472,7 @@ async function checkUpdate(){
     if(tm) clearTimeout(tm);
     var j = await r.json();
     if(!j.ok){
-      updMsg(d.stUpdateMirrorDown || "آینه در دسترس نیست", true);
+      updMsg(d.stUpdateMirrorDown || "سرور به‌روزرسانی گیت‌هاب در دسترس نیست", true);
       return;
     }
     document.getElementById("updCurrent").textContent = j.current_version || panelVersion;
@@ -1496,7 +1496,7 @@ async function checkUpdate(){
     updMsg(updState.hasUpdate ? (d.stUpdateAvail || "Update available") : (d.stUpdateUpToDate || "Up to date"), false);
   }catch(e){
     if(tm) clearTimeout(tm);
-    updMsg(d.stUpdateMirrorDown || "آینه در دسترس نیست", true);
+    updMsg(d.stUpdateMirrorDown || "سرور به‌روزرسانی گیت‌هاب در دسترس نیست", true);
   }finally{
     if(cbtn){ cbtn.disabled = false; cbtn.style.opacity = "1"; }
   }
