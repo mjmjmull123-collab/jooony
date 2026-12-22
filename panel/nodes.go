@@ -634,12 +634,161 @@ func findNode(nodes []map[string]interface{}, id, ip string) (map[string]interfa
 
 // -------- real 2-server tunnel pairing --------
 
+// findRegisteredNode looks up a node record by id then by ip.
+func findRegisteredNode(id, ip string) map[string]interface{} {
+	nodeMu.Lock()
+	defer nodeMu.Unlock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	if n, ok := findNode(nodes, id, ip); ok {
+		return n
+	}
+	return nil
+}
+
+// nodePostJSON sends a node-token-authenticated POST to a remote node.
+func nodePostJSON(node map[string]interface{}, path string, body map[string]interface{}) (map[string]interface{}, string) {
+	ip := nodeStr(node, "ip")
+	port := nodeStr(node, "port")
+	token := nodeStr(node, "token")
+	if token == "" {
+		token = nodeTokenValue()
+	}
+	if ip == "" || port == "" {
+		return nil, "node has no ip/port"
+	}
+	b, _ := json.Marshal(body)
+	target := "http://" + net.JoinHostPort(ip, port) + path
+	httpReq, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(b))
+	if err != nil {
+		return nil, err.Error()
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		httpReq.Header.Set("X-Node-Token", token)
+	}
+	client := &http.Client{Timeout: 12 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			return nil, "remote node timed out (may need updating or is unreachable)"
+		}
+		return nil, "remote node unreachable: " + err.Error()
+	}
+	defer resp.Body.Close()
+	rb, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		body := strings.TrimSpace(string(rb))
+		if len(body) > 160 {
+			body = body[:160] + "…"
+		}
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed ||
+			resp.StatusCode == http.StatusUnauthorized {
+			return nil, fmt.Sprintf("remote node returned %d — it is probably running an older version and needs an update", resp.StatusCode)
+		}
+		if body == "" {
+			body = "empty response"
+		}
+		return nil, fmt.Sprintf("remote node returned %d: %s", resp.StatusCode, body)
+	}
+	var j map[string]interface{}
+	if err := json.Unmarshal(rb, &j); err != nil {
+		return nil, err.Error()
+	}
+	if j["ok"] != true {
+		if e, _ := j["error"].(string); e != "" {
+			return j, e
+		}
+		return j, fmt.Sprintf("remote apply failed (status %d)", resp.StatusCode)
+	}
+	return j, ""
+}
+
+// deleteSide removes one tunnel from a node (local, or remote via node token).
+func deleteSide(node map[string]interface{}, id string) (bool, string) {
+	if id == "" {
+		return false, "missing tunnel id"
+	}
+	if node == nil {
+		return false, "node not found"
+	}
+	if isSelfNode(node) {
+		if err := removeTunnel(id); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	}
+	j, errStr := nodePostJSON(node, "/api/tunnels/delete", map[string]interface{}{"id": id})
+	if errStr != "" {
+		return false, errStr
+	}
+	if j != nil && j["ok"] != true {
+		return false, "remote delete not ok"
+	}
+	return true, ""
+}
+
+// POST /api/nodes/clean-tunnels {node_id} — remove orphan tunnels on a remote
+// node that are not paired with any tunnel known to this mother panel.
+func apiNodesCleanTunnelsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		NodeID string `json:"node_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	nid := strings.TrimSpace(body.NodeID)
+	node := findRegisteredNode(nid, "")
+	if node == nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
+		return
+	}
+	keep := []string{}
+	for _, m := range listTunnelMetas() {
+		if m.RemoteTunnelID == "" {
+			continue
+		}
+		if (m.RemoteNodeID != "" && m.RemoteNodeID == nodeID(node)) ||
+			(isSelfNode(node) && (m.RemoteNodeID == "" || m.RemoteNodeID == nodeID(node))) ||
+			(m.RemoteNodeIP != "" && m.RemoteNodeIP == nodeStr(node, "ip")) {
+			keep = append(keep, m.RemoteTunnelID)
+		}
+	}
+	if isSelfNode(node) {
+		// Local panel: keep every locally-owned tunnel id.
+		for _, m := range listTunnelMetas() {
+			keep = append(keep, m.ID)
+		}
+	}
+	j, errStr := nodePostJSON(node, "/api/tunnels/clean", map[string]interface{}{"keep": keep})
+	if errStr != "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": errStr, "node": nodeSummary(node)})
+		return
+	}
+	removed, _ := j["removed"].([]interface{})
+	if removed == nil {
+		removed = []interface{}{}
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(node), "removed": removed, "raw": j})
+}
+
 // createPairedTunnel orchestrates a tunnel across two registered nodes:
 //   - Exit node (role foreign): tunnel engine listens on tunnel_port and creates the SB2 code.
 //   - Entry node (role iran): direct inbounds listen on fwd_ports and dial ExitIP:tunnel_port.
 //
 // Contract: tunnel_port is the tunnel engine port on Exit; fwd_ports are the
 // local forwarded ports on Entry (which exit to Exit's 127.0.0.1:fwd_port).
+// Atomic: if Side 1 (entry) fails, the already-created Side 2 (exit) tunnel is
+// deleted so no half-created orphan is left behind.
 // Returns honest per-side success/failure (side1_ok=entry, side2_ok=exit).
 func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	nodeMu.Lock()
@@ -671,6 +820,14 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		"side1":    nodeSummary(entryNode),
 		"side2":    nodeSummary(exitNode),
 	}
+	// On edit, reuse the paired remote tunnel id when known so the remote side
+	// updates in place instead of spawning a duplicate tunnel.
+	remoteEditID := ""
+	if strings.TrimSpace(req.ID) != "" {
+		if lm, err := readTunnelMeta(strings.TrimSpace(req.ID)); err == nil && lm.RemoteTunnelID != "" {
+			remoteEditID = lm.RemoteTunnelID
+		}
+	}
 
 	// Exit (foreign) FIRST: listens on tunnel_port (req.Port) and emits SB2
 	// code containing ExitIP:tunnel_port.
@@ -679,57 +836,115 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	exitReq.Peer = entryIP
 	exitReq.EntryIP = entryIP
 	exitReq.ExitIP = exitIP
-	var code interface{}
-	code, out["side2_ok"], out["side2_error"] = applySide(exitNode, &exitReq, "exit/foreign (creates code)")
-	if !nodeBool(out, "side2_ok") {
+	if remoteEditID != "" && !isSelfNode(exitNode) {
+		exitReq.ID = remoteEditID
+	}
+	exitRes, exitOK, exitErr := applySideRes(exitNode, &exitReq, "exit/foreign (creates code)")
+	out["side2_ok"], out["side2_error"] = exitOK, exitErr
+	if !exitOK {
 		out["side1_ok"] = false
 		out["side1_error"] = "skipped: exit node failed"
 		out["ok"] = false
 		return out, 200, nil
 	}
-	if c, ok := code.(string); ok && c != "" {
-		out["connect_code"] = c
-		// Entry (iran): applies code, listens on fwd_ports (req.Ports), dials
-		// ExitIP:tunnel_port from the connect code.
-		entryReq := *req
-		entryReq.Role = "iran"
-		entryReq.Peer = exitIP
-		entryReq.EntryIP = entryIP
-		entryReq.ExitIP = exitIP
-		entryReq.ConnectCode = c
-		out["side1_ok"], out["side1_error"] = applySideBool(entryNode, &entryReq, "entry/iran (applies code)")
-		if !nodeBool(out, "side1_ok") {
-			out["ok"] = false
+	exitID := ""
+	code := ""
+	if exitRes != nil {
+		code, _ = exitRes["connect_code"].(string)
+		exitID, _ = exitRes["tunnel_id"].(string)
+		if exitID == "" {
+			exitID, _ = exitRes["id"].(string)
 		}
-	} else {
+	}
+	if code == "" {
+		// Exit claimed success without a code: roll it back, never leave orphan.
+		if exitID != "" {
+			_, _ = deleteSide(exitNode, exitID)
+		}
 		out["side1_ok"] = false
 		out["side1_error"] = "no connect code from exit node"
 		out["side2_ok"] = false
+		out["side2_error"] = "rolled back: no connect code"
 		out["ok"] = false
+		return out, 200, nil
+	}
+	out["connect_code"] = code
+	if exitID != "" {
+		out["side2_tunnel_id"] = exitID
+	}
+
+	// Entry (iran): applies code, listens on fwd_ports (req.Ports), dials
+	// ExitIP:tunnel_port from the connect code.
+	entryReq := *req
+	entryReq.Role = "iran"
+	entryReq.Peer = exitIP
+	entryReq.EntryIP = entryIP
+	entryReq.ExitIP = exitIP
+	entryReq.ConnectCode = code
+	if remoteEditID != "" && !isSelfNode(entryNode) {
+		entryReq.ID = remoteEditID
+	}
+	entryRes, entryOK, entryErr := applySideRes(entryNode, &entryReq, "entry/iran (applies code)")
+	out["side1_ok"], out["side1_error"] = entryOK, entryErr
+	if !entryOK {
+		// Roll back Side 2 so a failure on Side 1 never leaves a half-created tunnel.
+		out["ok"] = false
+		if exitID != "" {
+			if rok, rerr := deleteSide(exitNode, exitID); rok {
+				out["side2_ok"] = false
+				out["side2_error"] = "rolled back (deleted) after entry failure"
+				out["side2_rolled_back"] = true
+			} else {
+				out["side2_rolled_back"] = false
+				out["side2_rollback_error"] = rerr
+				out["side2_error"] = strings.TrimSpace(exitErr + "; rollback failed: " + rerr)
+			}
+		}
+		return out, 200, nil
+	}
+	entryID := ""
+	if entryRes != nil {
+		entryID, _ = entryRes["tunnel_id"].(string)
+		if entryID == "" {
+			entryID, _ = entryRes["id"].(string)
+		}
+	}
+	if entryID != "" {
+		out["side1_tunnel_id"] = entryID
+	}
+
+	// Persist the cross-side pairing on the local tunnel record so delete can
+	// remove both sides.
+	localID, remoteNode, remoteID := "", map[string]interface{}(nil), ""
+	switch {
+	case isSelfNode(entryNode) && !isSelfNode(exitNode):
+		localID, remoteNode, remoteID = entryID, exitNode, exitID
+	case isSelfNode(exitNode) && !isSelfNode(entryNode):
+		localID, remoteNode, remoteID = exitID, entryNode, entryID
+	}
+	if localID != "" && remoteNode != nil && remoteID != "" {
+		if lm, err := readTunnelMeta(localID); err == nil {
+			lm.RemoteNodeID = nodeID(remoteNode)
+			lm.RemoteNodeIP = nodeStr(remoteNode, "ip")
+			lm.RemoteTunnelID = remoteID
+			lm.Updated = time.Now().UTC().Format(time.RFC3339)
+			_ = saveTunnelMeta(lm)
+		}
 	}
 	return out, 200, nil
 }
 
-// /api/tunnel/apply-code with its NODE_TOKEN. Returns (code-or-empty, ok, error).
-func applySide(node map[string]interface{}, req *tunnelReq, label string) (interface{}, bool, string) {
+// applySideRes posts /api/tunnel/apply-code (or applies locally for self) and
+// returns the full response body map so callers get tunnel_id/connect_code.
+func applySideRes(node map[string]interface{}, req *tunnelReq, label string) (map[string]interface{}, bool, string) {
 	if isSelfNode(node) {
 		res, _, err := applyTunnel(req)
 		if err != nil {
-			return "", false, err.Error()
-		}
-		if c, _ := res["connect_code"].(string); c != "" {
-			return c, true, ""
+			return nil, false, err.Error()
 		}
 		return res, true, ""
 	}
-	ip := nodeStr(node, "ip")
-	port := nodeStr(node, "port")
-	token := nodeStr(node, "token")
-	if ip == "" || port == "" {
-		return "", false, "node has no ip/port"
-	}
-	target := "http://" + net.JoinHostPort(ip, port) + "/api/tunnel/apply-code"
-	body := map[string]interface{}{
+	j, errStr := nodePostJSON(node, "/api/tunnel/apply-code", map[string]interface{}{
 		"id":           req.ID,
 		"mode":         req.Mode,
 		"role":         req.Role,
@@ -761,59 +976,25 @@ func applySide(node map[string]interface{}, req *tunnelReq, label string) (inter
 		"transport":    req.Transport,
 		"bp_sni":       req.BPSNI,
 		"bp_udp":       req.BPUDP,
-	}
-	b, _ := json.Marshal(body)
-	httpReq, err := http.NewRequest(http.MethodPost, target, bytes.NewReader(b))
-	if err != nil {
-		return "", false, err.Error()
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		httpReq.Header.Set("X-Node-Token", token)
-	}
-	client := &http.Client{Timeout: 12 * time.Second}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		if ne, ok := err.(net.Error); ok && ne.Timeout() {
-			return "", false, "remote node timed out (may need updating or is unreachable)"
-		}
-		return "", false, "remote node unreachable: " + err.Error()
-	}
-	defer resp.Body.Close()
-	rb, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		body := strings.TrimSpace(string(rb))
-		if len(body) > 160 {
-			body = body[:160] + "…"
-		}
-		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed ||
-			resp.StatusCode == http.StatusUnauthorized {
-			return "", false, fmt.Sprintf("remote node returned %d — it is probably running an older version and needs an update", resp.StatusCode)
-		}
-		if body == "" {
-			body = "empty response"
-		}
-		return "", false, fmt.Sprintf("remote node returned %d: %s", resp.StatusCode, body)
-	}
-	var j map[string]interface{}
-	if err := json.Unmarshal(rb, &j); err != nil {
-		return "", false, err.Error()
-	}
-	if j["ok"] != true {
-		if e, _ := j["error"].(string); e != "" {
-			return "", false, e
-		}
-		return "", false, fmt.Sprintf("remote apply failed (status %d)", resp.StatusCode)
-	}
-	if c, _ := j["connect_code"].(string); c != "" {
-		return c, true, ""
+	})
+	if errStr != "" {
+		return nil, false, errStr
 	}
 	return j, true, ""
 }
 
-func applySideBool(node map[string]interface{}, req *tunnelReq, label string) (bool, string) {
-	_, ok, err := applySide(node, req, label)
-	return ok, err
+// applySide with its NODE_TOKEN. Returns (connect_code-or-empty, ok, error).
+func applySide(node map[string]interface{}, req *tunnelReq, label string) (interface{}, bool, string) {
+	j, ok, errStr := applySideRes(node, req, label)
+	if !ok {
+		return "", false, errStr
+	}
+	if j != nil {
+		if c, _ := j["connect_code"].(string); c != "" {
+			return c, true, ""
+		}
+	}
+	return j, true, ""
 }
 
 // -------- API: POST /api/nodes/update-all --------

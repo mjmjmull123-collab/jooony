@@ -111,6 +111,11 @@ type tunnelMeta struct {
 	Unit        string `json:"unit"`
 	Created     string `json:"created"`
 	Updated     string `json:"updated"`
+
+	// Paired (mother ↔ remote node) bookkeeping so delete can clean both sides.
+	RemoteNodeID   string `json:"remote_node_id,omitempty"`
+	RemoteNodeIP   string `json:"remote_node_ip,omitempty"`
+	RemoteTunnelID string `json:"remote_tunnel_id,omitempty"`
 }
 
 func tunMetaPath(id string) string { return tunnelDir(id) + "/meta.json" }
@@ -251,14 +256,18 @@ func tunnelActive(m tunnelMeta) string {
 	return "inactive"
 }
 
-// tunnelListenPorts returns the locally-bound ports for a tunnel record.
-func tunnelListenPorts(port, ports string) map[string]bool {
-	out := map[string]bool{}
-	if p := strings.TrimSpace(port); p != "" && validPortNum(p) {
-		out[p] = true
-	}
-	for _, tok := range strings.Fields(ports) {
-		t := tok
+// parsePortSet parses port specs ("234", "234/udp", "2340,2341", "2340-2342",
+// "2096=127.0.0.1:2096", "443:8443") into exact integer ports. Ports are always
+// compared as parsed integers — never as strings/substrings (234 != 2340).
+func parsePortSet(raw string) map[int]bool {
+	out := map[int]bool{}
+	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '	' || r == '\n' || r == '\r'
+	}) {
+		t := strings.TrimSpace(tok)
+		if t == "" {
+			continue
+		}
 		if i := strings.IndexByte(t, '/'); i >= 0 {
 			t = t[:i]
 		}
@@ -268,19 +277,37 @@ func tunnelListenPorts(port, ports string) map[string]bool {
 		if i := strings.IndexByte(t, ':'); i >= 0 {
 			t = t[:i]
 		}
-		if t != "" && validPortNum(t) {
-			out[t] = true
+		if i := strings.IndexByte(t, '-'); i > 0 {
+			a, ea := strconv.Atoi(strings.TrimSpace(t[:i]))
+			b, eb := strconv.Atoi(strings.TrimSpace(t[i+1:]))
+			if ea == nil && eb == nil && a >= 1 && b <= 65535 && b >= a && b-a <= 1000 {
+				for n := a; n <= b; n++ {
+					out[n] = true
+				}
+			}
+			continue
+		}
+		if n, err := strconv.Atoi(t); err == nil && n >= 1 && n <= 65535 {
+			out[n] = true
 		}
 	}
 	return out
 }
 
-// checkTunnelPortConflicts compares candidate ports against active tunnels on
-// this server (same role) so a 2nd+ tunnel never collides with an existing one.
+// tunnelListenPorts returns the locally-bound ports (as exact ints) for a
+// tunnel record. Comma lists, ranges, mappings and /udp suffixes all parse.
+func tunnelListenPorts(port, ports string) map[int]bool {
+	out := parsePortSet(port)
+	for p := range parsePortSet(ports) {
+		out[p] = true
+	}
+	return out
+}
+
 // tunnelListenPortsRole returns the ports actually bound locally by a tunnel:
 // Exit (foreign) binds tunnel_port only; Entry (iran) binds fwd_ports only.
 // Unknown roles keep the conservative union of both.
-func tunnelListenPortsRole(role, port, ports string) map[string]bool {
+func tunnelListenPortsRole(role, port, ports string) map[int]bool {
 	switch role {
 	case "foreign":
 		return tunnelListenPorts(port, "")
@@ -290,11 +317,44 @@ func tunnelListenPortsRole(role, port, ports string) map[string]bool {
 	return tunnelListenPorts(port, ports)
 }
 
-func checkTunnelPortConflicts(excludeID, port, ports, role string) []string {
+// expandSNIPorts adds the per-SNI listen ports (port, port+1, ...) used by
+// reality/sni-spoof foreign inbounds.
+func expandSNIPorts(out map[int]bool, port, sniList string, role, mode string) {
+	if role != "foreign" {
+		return
+	}
+	if mode != "reality" && mode != "sni-spoof" && mode != "snimode" && mode != "sgo" {
+		return
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(port))
+	if err != nil || n < 1 || n > 65535 {
+		return
+	}
+	count := 0
+	for _, s := range strings.Split(sniList, ",") {
+		if strings.TrimSpace(s) != "" {
+			count++
+		}
+	}
+	if count == 0 {
+		count = len(strings.Split(defaultSNIList, ","))
+	}
+	if count == 0 {
+		count = 1
+	}
+	for i := 0; i < count && n+i <= 65535; i++ {
+		out[n+i] = true
+	}
+}
+
+// checkTunnelPortConflicts compares candidate ports against active tunnels on
+// this server (same role) using parsed integer ports.
+func checkTunnelPortConflicts(excludeID, mode, port, ports, sniList, role string) []string {
 	if excludeID == "" && port == "" && ports == "" {
 		return nil
 	}
 	want := tunnelListenPortsRole(role, port, ports)
+	expandSNIPorts(want, port, sniList, role, mode)
 	if len(want) == 0 {
 		return nil
 	}
@@ -310,19 +370,24 @@ func checkTunnelPortConflicts(excludeID, port, ports, role string) []string {
 			continue
 		}
 		have := tunnelListenPortsRole(m.Role, m.Port, m.Ports)
-		var hit []string
+		expandSNIPorts(have, m.Port, m.SNIList, m.Role, m.Mode)
+		var hit []int
 		for p := range want {
 			if have[p] {
 				hit = append(hit, p)
 			}
 		}
 		if len(hit) > 0 {
-			sort.Strings(hit)
+			sort.Ints(hit)
+			hs := make([]string, len(hit))
+			for i, p := range hit {
+				hs[i] = strconv.Itoa(p)
+			}
 			name := m.Name
 			if name == "" {
 				name = m.ID
 			}
-			conflicts = append(conflicts, fmt.Sprintf("port %s already used by tunnel %q", strings.Join(hit, ","), name))
+			conflicts = append(conflicts, fmt.Sprintf("port %s already used by tunnel %q", strings.Join(hs, ", "), name))
 		}
 	}
 	return conflicts
@@ -518,6 +583,8 @@ func apiTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"unit": tunUnit(m.ID), "helpers": helpers, "active": act == "active",
 			"state": act, "legacy": false, "connect_code": m.ConnectCode,
 			"created": m.Created, "updated": m.Updated,
+			"remote_node_id": m.RemoteNodeID, "remote_node_ip": m.RemoteNodeIP,
+			"remote_tunnel_id": m.RemoteTunnelID,
 		})
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "tunnels": out})
@@ -637,7 +704,7 @@ func apiTunnelsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !authForAPI(w, r) {
+	if !requireAuthOrNodeToken(w, r) {
 		return
 	}
 	var body struct {
@@ -649,12 +716,76 @@ func apiTunnelsDeleteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(body.ID)
+	var meta tunnelMeta
+	hasMeta := false
+	if id != "" && id != "legacy" && tunIDRe.MatchString(id) {
+		if m, err := readTunnelMeta(id); err == nil {
+			meta = m
+			hasMeta = true
+		}
+	}
 	if err := removeTunnel(id); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "id": id})
+	out := map[string]interface{}{"ok": true, "id": id}
+	if hasMeta && meta.RemoteTunnelID != "" {
+		node := findRegisteredNode(meta.RemoteNodeID, meta.RemoteNodeIP)
+		if node == nil {
+			out["remote_ok"] = false
+			out["remote_error"] = "paired node not found in servers list (id " + meta.RemoteNodeID + " / " + meta.RemoteNodeIP + ")"
+		} else if rok, rerr := deleteSide(node, meta.RemoteTunnelID); rok {
+			out["remote_ok"] = true
+			out["remote_tunnel_id"] = meta.RemoteTunnelID
+			out["remote_node"] = nodeStr(node, "name")
+		} else {
+			out["remote_ok"] = false
+			out["remote_tunnel_id"] = meta.RemoteTunnelID
+			out["remote_node"] = nodeStr(node, "name")
+			out["remote_error"] = rerr
+		}
+	}
+	writeJSON(w, out)
+}
+
+// GET/POST /api/tunnels/clean — remove tunnel records on this node that are
+// not listed in "keep". Used by the mother panel to clean stale/orphan tunnels
+// after a mother reinstall or out-of-sync pairing. Node-token or session auth.
+func apiTunnelsCleanHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuthOrNodeToken(w, r) {
+		return
+	}
+	var body struct {
+		Keep []string `json:"keep"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	keep := map[string]bool{}
+	for _, k := range body.Keep {
+		k = strings.TrimSpace(k)
+		if k != "" {
+			keep[k] = true
+		}
+	}
+	removed := []string{}
+	kept := []string{}
+	failed := []map[string]string{}
+	for _, m := range listTunnelMetas() {
+		if keep[m.ID] {
+			kept = append(kept, m.ID)
+			continue
+		}
+		if err := removeTunnel(m.ID); err != nil {
+			failed = append(failed, map[string]string{"id": m.ID, "error": err.Error()})
+			continue
+		}
+		removed = append(removed, m.ID)
+	}
+	writeJSON(w, map[string]interface{}{"ok": len(failed) == 0, "removed": removed, "kept": kept, "failed": failed})
 }
 
 func apiTunnelsConflictHandler(w http.ResponseWriter, r *http.Request) {
@@ -666,17 +797,23 @@ func apiTunnelsConflictHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ID    string `json:"id"`
-		Port  string `json:"port"`
-		Ports string `json:"ports"`
-		Role  string `json:"role"`
+		ID      string `json:"id"`
+		Port    string `json:"port"`
+		Ports   string `json:"ports"`
+		SNIList string `json:"sni_list"`
+		Mode    string `json:"mode"`
+		Role    string `json:"role"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
 		return
 	}
-	conflicts := checkTunnelPortConflicts(strings.TrimSpace(body.ID), body.Port, normPortsLoose(body.Ports), strings.TrimSpace(body.Role))
+	role := strings.TrimSpace(body.Role)
+	if role == "" {
+		role = getRoleInfo().Role
+	}
+	conflicts := checkTunnelPortConflicts(strings.TrimSpace(body.ID), strings.TrimSpace(body.Mode), body.Port, normPortsLoose(body.Ports), body.SNIList, role)
 	writeJSON(w, map[string]interface{}{"ok": len(conflicts) == 0, "conflicts": conflicts})
 }
 

@@ -540,7 +540,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.1.1</span>
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.1.2</span>
       <button type="button" class="badge" id="updBadge" onclick="gotoUpdate()" style="display:none;cursor:pointer;background:rgba(251,191,36,.16);color:var(--warn,#fbbf24);border:1px solid rgba(251,191,36,.45);font-size:11px;padding:3px 8px;margin-right:6px">نسخه جدید اومده</button>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
@@ -1450,7 +1450,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.1.1";
+var panelVersion = "1.1.2";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -1844,6 +1844,9 @@ function s5Reset(){
   var fu = document.getElementById("s5FwdUdp"); if(fu) fu.checked = false;
   document.getElementById("s5Msg1").textContent = "";
   document.getElementById("s5Msg2").textContent = "";
+  s5Msg("s5Msg3", "", false);
+  s5Msg("s5CreateMsg", "", false);
+  s5Msg("s5SideStatus", "", false);
   document.getElementById("s5ProbeMsg").textContent = "";
   document.getElementById("s5PortMsg").textContent = "";
   document.getElementById("s5ProbeResult").innerHTML = "";
@@ -2215,6 +2218,15 @@ function selectS5Engine(eng){
   document.getElementById("s5Next2").disabled = false;
   document.getElementById("s5ManualPick").style.display = "none";
   s5Msg("s5Msg2", "", false);
+  // Engine-specific hints/status must never leak across engines (e.g. the
+  // sni-spoof "best clean IP" label showing on hysteria2/reality/anytls).
+  s5Msg("s5Msg3", "", false);
+  s5Msg("s5PortMsg", "", false);
+  s5Msg("s5CreateMsg", "", false);
+  var pbox = document.getElementById("s5ProtoFields");
+  if(pbox) pbox.innerHTML = "";
+  var abox = document.getElementById("s5AdvFields3");
+  if(abox) abox.innerHTML = "";
 }
 
 document.getElementById("s5Next1").addEventListener("click", function(){ runProbe(); });
@@ -2409,7 +2421,7 @@ function checkPorts(){
     // Also check against existing active tunnels on this server (multi-tunnel).
     fetch("/api/tunnels/conflict", {
       method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
-      body: JSON.stringify({id: s5.editId && s5.editId !== "legacy" ? s5.editId : "", port: valS5("s5TunPort"), ports: fwd})
+      body: JSON.stringify({id: s5.editId && s5.editId !== "legacy" ? s5.editId : "", port: valS5("s5TunPort"), ports: fwd, mode: s5.engine, sni_list: s5.sniList})
     }).then(function(r){ return r.json(); }).then(function(cj){
       var conflicts = (cj && cj.conflicts) || [];
       var ok = allFree && conflicts.length === 0;
@@ -2895,13 +2907,39 @@ function editTunnelById(id){
   }).catch(function(e){ alert("error: " + e); });
 }
 
+function cleanNodeTunnels(id, name){
+  var msg = (lang === "fa"
+    ? "تونل‌های سرگردانِ بدون جفت روی «" + (name || id) + "» حذف شوند؟ تونل‌های فعال دست‌نخورده می‌مانند."
+    : "Delete orphan tunnels not paired with this panel on \"" + (name || id) + "\"? Active paired tunnels are kept.");
+  confirmDialog(msg, function(){
+    fetch("/api/nodes/clean-tunnels", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({node_id: id})})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(j && j.ok){
+        var n = (j.removed || []).length;
+        alert((lang === "fa" ? "پاک‌سازی انجام شد — " + n + " تونل سرگردان حذف شد." : "Cleanup done — removed " + n + " orphan tunnel(s)."));
+        loadTunnels();
+      } else {
+        alert((lang === "fa" ? "پاک‌سازی ناموفق: " : "Cleanup failed: ") + ((j && j.error) || "error"));
+      }
+    }).catch(function(e){ alert((lang === "fa" ? "پاک‌سازی ناموفق: " : "Cleanup failed: ") + e); });
+  });
+}
+
 function askDeleteTunnelById(id){
   confirmDialog(I18N[lang].tunDeleteConfirm, function(){
     fetch("/api/tunnels/delete", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id})})
     .then(function(r){ return r.json(); })
     .then(function(j){
-      if(j && j.ok){ loadTunnels(); refreshTunnel(); if(typeof loadStatus === "function") loadStatus(); }
-    }).catch(function(){});
+      if(j && j.ok){
+        if(j.remote_error){
+          alert((lang === "fa" ? "تونل محلی حذف شد، اما حذف نود مقابل ناموفق بود: " : "Local tunnel deleted, but paired remote node cleanup failed: ") + j.remote_error);
+        }
+        loadTunnels(); refreshTunnel(); if(typeof loadStatus === "function") loadStatus();
+      } else {
+        alert((lang === "fa" ? "حذف ناموفق: " : "Delete failed: ") + ((j && j.error) || "error"));
+      }
+    }).catch(function(e){ alert((lang === "fa" ? "حذف ناموفق: " : "Delete failed: ") + e); });
   });
 }
 
@@ -3221,6 +3259,7 @@ function renderServers(nodes){
     if(!n.is_self){
       act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="openServerModal(\'' + safeId + '\')">' + esc(d.srvEdit || "Edit") + '</button>';
       act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="updateNode(\'' + safeId + '\',\'' + safeName + '\')">' + esc(d.srvUpdateNode || "Update") + '</button>';
+      act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="cleanNodeTunnels(\'' + safeId + '\',\'' + safeName + '\')">' + esc(lang === "fa" ? "پاک‌سازی سرگردان" : "Clean orphans") + '</button>';
       act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--bad);color:var(--bad)" onclick="deleteServer(\'' + safeId + '\')">' + esc(d.srvDel || "Delete") + '</button>';
     }
     var roleCls = (n.role === "iran") ? "iran" : (n.role === "foreign") ? "foreign" : "";

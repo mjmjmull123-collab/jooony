@@ -490,9 +490,14 @@ func portIsFree(port, proto string) (free, busy bool, detail string) {
 	// Best-effort: show what ss reports listening on this port (TCP only; ss -lun lines are unstable).
 	if proto == "tcp" {
 		if out, err := exec.Command("ss", "-ltn").Output(); err == nil {
-			want := ":" + port + " "
 			for _, line := range strings.Split(string(out), "\n") {
-				if strings.Contains(line, want) {
+				fields := strings.Fields(line)
+				// ss columns: State Recv-Q Send-Q Local:Port Peer:Port Process
+				if len(fields) < 4 {
+					continue
+				}
+				local := fields[3]
+				if i := strings.LastIndexByte(local, ':'); i >= 0 && local[i+1:] == port {
 					detail = strings.TrimSpace(line)
 					break
 				}

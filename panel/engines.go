@@ -627,10 +627,8 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	} else {
 		id = allocTunID(req.TunName)
 	}
-	if req.TunName != "" || req.ID != "" {
-		if cf := checkTunnelPortConflicts(id, req.Port, normPortsLoose(req.Ports), req.Role); len(cf) > 0 {
-			return nil, 409, bad("%s", strings.Join(cf, "; "))
-		}
+	if cf := checkTunnelPortConflicts(id, req.Mode, req.Port, normPortsLoose(req.Ports), req.SNIList, req.Role); len(cf) > 0 {
+		return nil, 409, bad("%s", strings.Join(cf, "; "))
 	}
 	var backup map[string][]byte
 	if reuse {
@@ -645,6 +643,7 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		if reuse {
 			restoreTunnelDir(id, backup)
 		} else {
+			stopRemoveTunnelUnits(id)
 			_ = os.RemoveAll(tunnelDir(id))
 		}
 	}
@@ -712,6 +711,9 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		if tm.Name == "" {
 			tm.Name = old.Name
 		}
+		tm.RemoteNodeID = old.RemoteNodeID
+		tm.RemoteNodeIP = old.RemoteNodeIP
+		tm.RemoteTunnelID = old.RemoteTunnelID
 	}
 	if tm.Name == "" {
 		tm.Name = id

@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.1.1"
+const panelVersion = "1.1.2"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -2798,6 +2798,8 @@ func main() {
 	mux.HandleFunc("/api/tunnels/get", apiTunnelsGetHandler)
 	mux.HandleFunc("/api/tunnels/action", apiTunnelsActionHandler)
 	mux.HandleFunc("/api/tunnels/delete", apiTunnelsDeleteHandler)
+	mux.HandleFunc("/api/tunnels/clean", apiTunnelsCleanHandler)
+	mux.HandleFunc("/api/nodes/clean-tunnels", apiNodesCleanTunnelsHandler)
 	mux.HandleFunc("/api/tunnels/conflict", apiTunnelsConflictHandler)
 	mux.HandleFunc("/api/tunnels/ping", apiTunnelsPingHandler)
 	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
@@ -2890,6 +2892,10 @@ func main() {
 					apiTunnelsActionHandler(w, r)
 				case "api/tunnels/delete":
 					apiTunnelsDeleteHandler(w, r)
+				case "api/tunnels/clean":
+					apiTunnelsCleanHandler(w, r)
+				case "api/nodes/clean-tunnels":
+					apiNodesCleanTunnelsHandler(w, r)
 				case "api/tunnels/conflict":
 					apiTunnelsConflictHandler(w, r)
 				case "api/tunnels/ping":
