@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # jooony-panel node join — run on a FOREIGN/IRAN server to join a mother panel.
-# Usage: curl -fsSL <mother>/install-node.sh | MOTHER_URL=<mother> NODE_TOKEN=<token> PANEL_PORT=<port> [ROLE=foreign] [SB_DIR=/opt/sb-tunnel] [GITHUB_URL=..] [MIRROR_URL=..] bash -
+# Usage: curl -fsSL <mother>/install-node.sh | MOTHER_URL=<mother> NODE_TOKEN=<token> PANEL_PORT=<port> [ROLE=foreign] [SB_DIR=/opt/sb-tunnel] [GITHUB_URL=..] bash -
 set -uo pipefail
 LOG(){ printf '[node-join] %s\n' "$*" >&2; }
 have(){ command -v "$1" >/dev/null 2>&1; }
@@ -18,7 +18,6 @@ case "$ARCH" in
   *) LOG "unsupported arch: $ARCH"; exit 1 ;;
 esac
 GITHUB_URL="${GITHUB_URL:-https://github.com/mjmjmull123-collab/jooony/releases/latest/download/jooony-panel-linux-${ARCH}}"
-MIRROR_URL="${MIRROR_URL:-http://sb.jooony.ir/jooony-panel-linux-${ARCH}}"
 MOTHER_URL="${MOTHER_URL%/}"
 MOTHER_BIN_URL="${MOTHER_BIN_URL:-${MOTHER_URL}/download/jooony-panel-linux-${ARCH}}"
 SINGBOX_VER="${SINGBOX_VER:-1.14.9}"
@@ -53,9 +52,9 @@ for _ in 1 2 3 4 5; do
 done
 ACTUAL_PORT="$(pick_port)"
 PANEL_PORT="$ACTUAL_PORT"
-# install jooony-panel binary: mother panel -> Iran mirror -> real GitHub repo
+# install jooony-panel binary: mother panel -> GitHub release
 tmp="$(mktemp)"; ok=0
-for url in "$MOTHER_BIN_URL" "$MIRROR_URL" "$GITHUB_URL"; do
+for url in "$MOTHER_BIN_URL" "$GITHUB_URL"; do
   [ -n "$url" ] || continue
   if download_file "$url" "$tmp" && [ -s "$tmp" ] && [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -gt 1000000 ]; then
     install -m 0755 "$tmp" "$SB_DIR/bin/jooony-panel"; ok=1; break

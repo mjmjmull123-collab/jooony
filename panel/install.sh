@@ -2,14 +2,13 @@
 #
 # jooony-panel — official one-line panel installer
 #
-#   curl -fsSL <mirror|github>/panel/install.sh | \
-#       [MIRROR_URL=..] [GITHUB_URL=..] [SB_DIR=..] [PANEL_PORT=..] [SINGBOX_VER=..] bash -
+#   curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | \
+#       [GITHUB_URL=..] [SB_DIR=..] [PANEL_PORT=..] [SINGBOX_VER=..] bash -
 #
 #   Defaults:
 #     SB_DIR      /opt/sb-tunnel
 #     PANEL_PORT  7788 (picks a free port if busy; skips 7777/8443)
 #     GITHUB_URL  https://github.com/mjmjmull123-collab/jooony/releases/latest/download/jooony-panel-linux-<arch>
-#     MIRROR_URL  http://sb.jooony.ir/jooony-panel-linux-<arch>   (tried when GitHub is slow/unreachable)
 #   Installs jooony-panel binary + sing-box (if missing), creates & starts
 #   jooony-panel.service, waits for healthy boot, prints URL / password / NODE_TOKEN.
 set -uo pipefail
@@ -30,7 +29,6 @@ esac
 SB_DIR="${SB_DIR:-/opt/sb-tunnel}"
 PANEL_PORT="${PANEL_PORT:-7788}"
 GITHUB_URL="${GITHUB_URL:-https://github.com/mjmjmull123-collab/jooony/releases/latest/download/jooony-panel-linux-${ARCH}}"
-MIRROR_URL="${MIRROR_URL:-http://sb.jooony.ir/jooony-panel-linux-${ARCH}}"
 SINGBOX_VER="${SINGBOX_VER:-1.14.9}"
 SINGBOX_URL="${SINGBOX_URL:-https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VER}/sing-box-${SINGBOX_VER}-linux-${ARCH}.tar.gz}"
 
@@ -69,12 +67,11 @@ pick_port() {
 PANEL_PORT="$(pick_port)"
 
 # --- install jooony-panel binary ---------------------------------------------
-# Order: GitHub -> Iran mirror -> GitHub fallback (mirror used when GitHub is slow/unreachable)
+# GitHub releases only (no mirror).
 install_jooony() {
   local tmp="${1:-}" bin="$SB_DIR/bin/jooony-panel" url ok=0
   tmp="$(mktemp)"
-  local urls=("$GITHUB_URL" "$MIRROR_URL")
-  [ "$GITHUB_URL" != "$MIRROR_URL" ] && urls+=("$GITHUB_URL")  # GitHub fallback
+  local urls=("$GITHUB_URL")
   for url in "${urls[@]}"; do
     [ -n "$url" ] || continue
     if download_file "$url" "$tmp" && [ -s "$tmp" ] \

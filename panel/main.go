@@ -66,8 +66,8 @@ var (
 
 const sessionTTL = 24 * time.Hour
 
-// panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "1.1.0"
+// panelVersion is compared against the GitHub releases/latest tag (semver).
+const panelVersion = "1.1.1"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -905,10 +905,9 @@ func apiSessionHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "authed": validSession(r)})
 }
 
-// GET /api/update/check — auth-gated. Fetches the mirror version.json
-// (http://sb.jooony.ir/version.json, overridable via UPDATE_URL), compares
-// latest vs panelVersion, returns {ok, current_version, latest_version,
-// has_update, changelog, url}.
+// GET /api/update/check — auth-gated. Reads ONLY the GitHub releases/latest
+// endpoint (no mirror manifest) and reports has_update only when the release
+// tag is strictly newer than panelVersion (never offers a downgrade).
 func apiUpdateCheckHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -921,98 +920,107 @@ func apiUpdateCheckHandler(w http.ResponseWriter, r *http.Request) {
 		"ok":              false,
 		"current_version": panelVersion,
 	}
-	type verInfo struct {
-		Version   string `json:"version"`
-		Changelog string `json:"changelog"`
-		URL       string `json:"url"`
-	}
-	// Mirror (Iran) and GitHub releases API are queried in parallel, each with
-	// an 8s HTTP timeout, so the handler always answers inside the client's 10s
-	// AbortController window. Mirror wins when both answer.
-	mirrorCh := make(chan verInfo, 1)
-	ghCh := make(chan verInfo, 1)
-	go func() {
-		var vi verInfo
-		client := &http.Client{Timeout: 8 * time.Second}
-		resp, err := client.Get(updateMirrorURL())
-		if err != nil {
-			mirrorCh <- vi
-			return
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			mirrorCh <- vi
-			return
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		_ = json.Unmarshal(body, &vi)
-		mirrorCh <- vi
-	}()
-	go func() {
-		var vi verInfo
-		client := &http.Client{Timeout: 8 * time.Second}
-		req, err := http.NewRequest(http.MethodGet, "https://api.github.com/repos/"+githubRepo+"/releases/latest", nil)
-		if err != nil {
-			ghCh <- vi
-			return
-		}
-		req.Header.Set("Accept", "application/vnd.github+json")
-		req.Header.Set("User-Agent", "jooony-panel/"+panelVersion)
-		resp, err := client.Do(req)
-		if err != nil {
-			ghCh <- vi
-			return
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			ghCh <- vi
-			return
-		}
-		var rel struct {
-			TagName string `json:"tag_name"`
-			Body    string `json:"body"`
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		if json.Unmarshal(body, &rel) == nil {
-			vi.Version = strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
-			vi.Changelog = rel.Body
-			vi.URL = githubPanelBinaryURL()
-		}
-		ghCh <- vi
-	}()
-	mirrorVI := <-mirrorCh
-	ghVI := <-ghCh
-	vi := mirrorVI
-	source := "mirror"
-	if strings.TrimSpace(vi.Version) == "" {
-		vi = ghVI
-		source = "github"
-	}
-	latest := strings.TrimSpace(vi.Version)
-	if latest == "" {
-		out["mirror_down"] = true
-		out["error"] = "update mirror unreachable (sb.jooony.ir) and GitHub check failed"
+	client := &http.Client{Timeout: 8 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, "https://api.github.com/repos/"+githubRepo+"/releases/latest", nil)
+	if err != nil {
+		out["error"] = "GitHub update check failed"
 		writeJSON(w, out)
 		return
 	}
-	hasUpdate := latest != panelVersion
-	url := strings.TrimSpace(vi.URL)
-	if url == "" {
-		url = defaultPanelBinaryURL()
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "jooony-panel/"+panelVersion)
+	resp, err := client.Do(req)
+	if err != nil {
+		out["error"] = "GitHub update check failed"
+		out["mirror_down"] = true
+		writeJSON(w, out)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		out["error"] = "GitHub update check failed (HTTP " + strconv.Itoa(resp.StatusCode) + ")"
+		writeJSON(w, out)
+		return
+	}
+	var rel struct {
+		TagName string `json:"tag_name"`
+		Body    string `json:"body"`
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err := json.Unmarshal(body, &rel); err != nil {
+		out["error"] = "GitHub update check failed: bad response"
+		writeJSON(w, out)
+		return
+	}
+	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+	if latest == "" {
+		out["error"] = "GitHub update check failed: empty tag"
+		writeJSON(w, out)
+		return
+	}
+	// Reject stale pre-1.0.0 history tags (3.0.x/2.x) that are numerically
+	// higher than the current 1.x line but are not a real update path.
+	if !validUpdateTag(latest) {
+		out["error"] = "latest GitHub release tag is not a valid update target: " + latest
+		writeJSON(w, out)
+		return
 	}
 	writeJSON(w, map[string]interface{}{
 		"ok":              true,
 		"current_version": panelVersion,
 		"latest_version":  latest,
-		"has_update":      hasUpdate,
-		"changelog":       vi.Changelog,
-		"url":             url,
-		"source":          source,
+		"has_update":      isNewerVersion(latest, panelVersion),
+		"changelog":       rel.Body,
+		"url":             githubPanelBinaryURL(),
+		"source":          "github",
 	})
 }
 
+// validUpdateTag accepts only the current v1.x line; legacy v2.x/v3.0.x tags
+// from earlier history are never offered as an update.
+func validUpdateTag(tag string) bool {
+	m, _, _, ok := parseVer(tag)
+	return ok && m == 1
+}
+
+// parseVer parses "1.2.3" / "v1.2.3-beta.1" into numeric parts (pre-release
+// suffix ignored; GitHub /releases/latest never returns a prerelease).
+func parseVer(s string) (maj, min, pat int, ok bool) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
+	if i := strings.IndexAny(s, "-+"); i >= 0 {
+		s = s[:i]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return 0, 0, 0, false
+	}
+	a, e1 := strconv.Atoi(parts[0])
+	b, e2 := strconv.Atoi(parts[1])
+	c, e3 := strconv.Atoi(parts[2])
+	if e1 != nil || e2 != nil || e3 != nil {
+		return 0, 0, 0, false
+	}
+	return a, b, c, true
+}
+
+// isNewerVersion reports whether latest is strictly newer than current.
+func isNewerVersion(latest, current string) bool {
+	lmaj, lmin, lpat, lok := parseVer(latest)
+	cmaj, cmin, cpat, cok := parseVer(current)
+	if !lok || !cok {
+		return false
+	}
+	if lmaj != cmaj {
+		return lmaj > cmaj
+	}
+	if lmin != cmin {
+		return lmin > cmin
+	}
+	return lpat > cpat
+}
+
 // POST /api/update/apply — auth-gated. Downloads the panel binary from the
-// given URL (or http://sb.jooony.ir/jooony-panel-linux-<arch>), verifies it is
+// given URL (default: GitHub release asset), verifies it is
 // a valid non-empty ELF, replaces the running binary atomically
 // (jooony-panel.new -> chmod +x -> mv), responds {ok:true, restarting:true},
 // then restarts via systemd jooony-panel.service.
@@ -1032,7 +1040,7 @@ func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
 		SourceURL string `json:"source_url"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	// Candidate order: explicit url -> mother source_url -> Iran mirror -> GitHub.
+	// Candidate order: explicit url -> mother source_url -> GitHub release asset.
 	var cands []string
 	add := func(u string) {
 		u = strings.TrimSpace(u)
@@ -1048,7 +1056,6 @@ func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	add(body.URL)
 	add(body.SourceURL)
-	add(defaultPanelBinaryURL())
 	add(githubPanelBinaryURL())
 	client := &http.Client{Timeout: 60 * time.Second}
 	var resp *http.Response
@@ -1143,17 +1150,6 @@ func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
 		exec.Command("systemctl", "restart", "jooony-panel.service").CombinedOutput()
 		os.Exit(0)
 	}()
-}
-
-func updateMirrorURL() string {
-	if u := os.Getenv("UPDATE_URL"); u != "" {
-		return u
-	}
-	return "http://sb.jooony.ir/version.json"
-}
-
-func defaultPanelBinaryURL() string {
-	return "http://sb.jooony.ir/jooony-panel-linux-" + runtime.GOARCH
 }
 
 func githubPanelBinaryURL() string {

@@ -540,7 +540,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.1.0</span>
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.1.1</span>
       <button type="button" class="badge" id="updBadge" onclick="gotoUpdate()" style="display:none;cursor:pointer;background:rgba(251,191,36,.16);color:var(--warn,#fbbf24);border:1px solid rgba(251,191,36,.45);font-size:11px;padding:3px 8px;margin-right:6px">نسخه جدید اومده</button>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
@@ -1450,7 +1450,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.1.0";
+var panelVersion = "1.1.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
