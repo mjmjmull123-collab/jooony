@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the mirror version.json (overridable via UPDATE_URL).
-const panelVersion = "1.0.2"
+const panelVersion = "1.1.0"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -1704,14 +1704,16 @@ func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, 
 // buildForeignConfig generates the real sing-box config.json for a foreign (exit) server
 // in reality or hysteria2 mode, matching jooony.sh gen_foreign_config().
 // Port fields are JSON integers (uint16), NOT strings.
-func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string) ([]byte, error) {
+func buildForeignConfig(mode, port, uuid, priv, pub, sid, sniList, hypass, obfs string) ([]byte, error) {
 	portNum, perr := strconv.Atoi(port)
 	if perr != nil || portNum < 1 || portNum > 65535 {
 		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
 	}
-	// Build vless inbounds for each SNI in SNI_LIST (one port per SNI: PORT+i)
+	// Only emit the inbound the selected engine actually uses: a reality vless
+	// inbound and a hysteria2 inbound on the same port collide at bind time
+	// (sing-box exits loop "address already in use").
 	var inbounds []map[string]interface{}
-	if sniList != "" {
+	if mode != "hysteria2" && sniList != "" {
 		for i, sni := range strings.Split(sniList, ",") {
 			sni = strings.TrimSpace(sni)
 			if sni == "" {
@@ -1741,21 +1743,23 @@ func buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs string
 			})
 		}
 	}
-	// Hysteria2 inbound — listen_port is integer
-	inbounds = append(inbounds, map[string]interface{}{
-		"type":        "hysteria2",
-		"tag":         "hy2-in",
-		"listen":      "::",
-		"listen_port": portNum,
-		"users":       []map[string]interface{}{{"name": "sb", "password": hypass}},
-		"obfs":        map[string]interface{}{"type": "salamander", "password": obfs},
-		"tls": map[string]interface{}{
-			"enabled":          true,
-			"alpn":             []string{"h3"},
-			"certificate_path": sbDir() + "/cert.pem",
-			"key_path":         sbDir() + "/key.pem",
-		},
-	})
+	// Hysteria2 inbound — listen_port is integer (hysteria2 mode only)
+	if mode == "hysteria2" {
+		inbounds = append(inbounds, map[string]interface{}{
+			"type":        "hysteria2",
+			"tag":         "hy2-in",
+			"listen":      "::",
+			"listen_port": portNum,
+			"users":       []map[string]interface{}{{"name": "sb", "password": hypass}},
+			"obfs":        map[string]interface{}{"type": "salamander", "password": obfs},
+			"tls": map[string]interface{}{
+				"enabled":          true,
+				"alpn":             []string{"h3"},
+				"certificate_path": sbDir() + "/cert.pem",
+				"key_path":         sbDir() + "/key.pem",
+			},
+		})
+	}
 
 	cfg := map[string]interface{}{
 		"log":       map[string]interface{}{"level": "warn", "timestamp": true},
@@ -2250,20 +2254,54 @@ func apiTunnelPingHandler(w http.ResponseWriter, r *http.Request) {
 	if !requireAuth(w, r) {
 		return
 	}
-	sc := getStateConf()
-	peer := sc["PEER"]
+	sct := getStateConf()
+	mode := panelMode(sct["MODE"])
+	peer := sct["PEER"]
 	if peer == "" {
 		peer = otherNodeIP()
 	}
-	port := sc["PORT"]
+	port := sct["PORT"]
 	if port == "" {
 		port = "8443"
 	}
 	unitState := systemdUnitActive("sb-tunnel.service")
 	active := unitState == "active"
+	out := map[string]interface{}{
+		"ok":      true,
+		"mode":    mode,
+		"service": unitState,
+		"active":  active,
+		"peer":    peer,
+		"port":    port,
+	}
+	if mode == "hysteria2" {
+		// Hysteria2 is UDP/QUIC — never dial TCP against it.
+		out["udp"] = true
+		local := peer == "127.0.0.1" || peer == "localhost" || peer == localIP()
+		if local && validPortNum(port) {
+			bound := udpPortBound(port)
+			out["bound"] = bound
+			if !bound {
+				out["tcp_error"] = "no UDP socket bound on port " + port
+			}
+		}
+		if !active {
+			out["journal"] = journalErrorLine("sb-tunnel.service")
+		}
+		writeJSON(w, out)
+		return
+	}
 	tcpOK, rttMS, tcpErr := tcpDialRTT(peer, port, 4*time.Second)
+	out["tcp_ok"] = tcpOK
+	if tcpOK {
+		out["rtt_ms"] = rttMS
+	}
+	out["tcp_error"] = tcpErr
+	if !active {
+		out["journal"] = journalErrorLine("sb-tunnel.service")
+	}
 	fwd := []map[string]interface{}{}
-	for _, p := range strings.Fields(sc["PORTS"]) {
+	for _, p := range strings.Fields(sct["PORTS"]) {
 		p = strings.TrimPrefix(p, "=")
 		if i := strings.IndexByte(p, '='); i >= 0 {
 			p = p[:i]
@@ -2278,18 +2316,8 @@ func apiTunnelPingHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		fwd = append(fwd, item)
 	}
-	writeJSON(w, map[string]interface{}{
-		"ok":        true,
-		"mode":      panelMode(sc["MODE"]),
-		"service":   unitState,
-		"active":    active,
-		"peer":      peer,
-		"port":      port,
-		"tcp_ok":    tcpOK,
-		"rtt_ms":    rttMS,
-		"tcp_error": tcpErr,
-		"forwarded": fwd,
-	})
+	out["forwarded"] = fwd
+	writeJSON(w, out)
 }
 
 // POST /api/tunnel/delete — stop & disable sb-tunnel.service and clear tunnel
@@ -2757,6 +2785,9 @@ func main() {
 	mux.HandleFunc("/download/", apiDownloadRouteHandler)
 	mux.HandleFunc("/api/probe/pair", apiProbePairHandler)
 	mux.HandleFunc("/api/probe/ports", apiProbePortsHandler)
+	mux.HandleFunc("/api/scan/cf-ip", apiCFScanHandler)
+	mux.HandleFunc("/api/probe/listen", apiProbeListenHandler)
+	mux.HandleFunc("/api/probe/exit-ports", apiProbeExitPortsHandler)
 	mux.HandleFunc("/api/health", apiHealthHandler)
 	mux.HandleFunc("/api/session", apiSessionHandler)
 	mux.HandleFunc("/api/tunnel/apply-code", apiTunnelApplyCodeHandler)

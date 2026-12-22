@@ -395,6 +395,18 @@ func finalizeTunnel(id, mode string) ([]string, error) {
 				return names, fmt.Errorf("systemctl restart %s failed: %s%s", u, strings.TrimSpace(string(out)), journalTail(u))
 			}
 		}
+		// Type=simple: restart succeeds even when the process dies right after.
+		// Check, and surface the exact journal line so the card/API shows why.
+		time.Sleep(600 * time.Millisecond)
+		for _, u := range names {
+			if st := systemdUnitActive(u); st != "active" {
+				line := journalErrorLine(u)
+				if line == "" {
+					line = "unit is " + st
+				}
+				return names, fmt.Errorf("%s failed to start: %s", u, line)
+			}
+		}
 	}
 	return names, nil
 }
@@ -711,6 +723,7 @@ func apiTunnelsPingHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	mode := panelMode(m.Mode)
 	peer := m.Peer
 	port := m.Port
 	if m.Role == "foreign" {
@@ -732,42 +745,107 @@ func apiTunnelsPingHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// Probe the real endpoint: Exit -> local tunnel listener; Entry -> exit
 	// endpoint (peer/localIP collapses to 127.0.0.1 for loopback setups).
-	if host == "" || host == localIP() || host == "127.0.0.1" || host == "localhost" {
-		host = "127.0.0.1"
-	}
 	probeHost := host
-	if probeHost == "127.0.0.1" {
+	local := host == "" || host == localIP() || host == "127.0.0.1" || host == "localhost" || host == "::1"
+	if local {
+		probeHost = "127.0.0.1"
 		peer = "127.0.0.1"
 	}
-	rtt := 0
-	tcpOK := false
-	tcpErr := ""
-	if validPortNum(port) {
-		start := time.Now()
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(probeHost, port), 3*time.Second)
-		rtt = int(time.Since(start).Milliseconds())
-		if err == nil {
-			tcpOK = true
-			_ = conn.Close()
-		} else {
-			tcpErr = err.Error()
-		}
-	} else {
-		tcpErr = "invalid port: " + port
-	}
+	unit := tunUnit(m.ID)
 	state := tunnelActive(m)
 	resp := map[string]interface{}{
-		"ok": true, "id": m.ID, "active": state == "active", "state": state,
-		"tcp": tcpOK, "peer": peer, "port": port,
+		"ok": true, "id": m.ID, "mode": mode, "active": state == "active", "state": state,
+		"peer": peer, "port": port, "local": local, "udp": mode == "hysteria2",
 		"target": net.JoinHostPort(probeHost, port),
 	}
-	if tcpOK {
-		resp["rtt_ms"] = rtt
+	if mode == "hysteria2" {
+		// UDP/QUIC service: a TCP dial proves nothing. Report systemd state and
+		// (for the local side) whether a UDP socket is actually bound.
+		if local {
+			bound := validPortNum(port) && udpPortBound(port)
+			resp["bound"] = bound
+			if !bound {
+				resp["udp_error"] = "no UDP socket bound on port " + port
+			}
+		}
+	} else {
+		rtt := 0
+		tcpOK := false
+		tcpErr := ""
+		if validPortNum(port) {
+			start := time.Now()
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(probeHost, port), 3*time.Second)
+			rtt = int(time.Since(start).Milliseconds())
+			if err == nil {
+				tcpOK = true
+				_ = conn.Close()
+			} else {
+				tcpErr = err.Error()
+			}
+		} else {
+			tcpErr = "invalid port: " + port
+		}
+		resp["tcp"] = tcpOK
+		// Local dial only checks the bind state; a 0 ms RTT there is not a ping.
+		if tcpOK && !local {
+			resp["rtt_ms"] = rtt
+		}
+		if tcpErr != "" {
+			resp["tcp_error"] = tcpErr
+		}
 	}
-	if tcpErr != "" {
-		resp["tcp_error"] = tcpErr
+	if state != "active" {
+		resp["journal"] = journalErrorLine(unit)
 	}
 	writeJSON(w, resp)
+}
+
+// udpPortBound reports whether any local UDP socket (v4/v6) is bound to port.
+func udpPortBound(port string) bool {
+	want, err := strconv.Atoi(port)
+	if err != nil || want < 1 || want > 65535 {
+		return false
+	}
+	for _, f := range []string{"/proc/net/udp", "/proc/net/udp6"} {
+		b, rerr := os.ReadFile(f)
+		if rerr != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n")[1:] {
+			fs := strings.Fields(line)
+			if len(fs) < 2 {
+				continue
+			}
+			i := strings.IndexByte(fs[1], ':')
+			if i < 0 {
+				continue
+			}
+			v, perr := strconv.ParseInt(fs[1][i+1:], 16, 32)
+			if perr == nil && int(v) == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// journalErrorLine returns the last non-empty journal line for a unit.
+func journalErrorLine(unit string) string {
+	txt := strings.TrimSpace(journalTail(unit))
+	if txt == "" {
+		return ""
+	}
+	lines := strings.Split(txt, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if l != "" {
+			if len(l) > 400 {
+				l = l[len(l)-400:]
+			}
+			return l
+		}
+	}
+	return ""
 }
 
 // serviceUnitAllowed reports whether a systemd unit belongs to sb-tunnel.

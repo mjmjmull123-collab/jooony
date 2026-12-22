@@ -5,12 +5,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -238,6 +241,181 @@ func apiProbePairHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, pairProbeResponse{Ok: true, Target: target, Engines: engines, BestMatch: best})
+}
+
+// cfEdgeIPs: official Cloudflare anycast ranges (104.16.0.0/13, 104.24.0.0/14,
+// 172.64.0.0/13, 162.158.0.0/15). Probed on :443 for the clean-IP picker.
+var cfEdgeIPs = []string{
+	"104.16.132.229", "104.16.123.96", "104.17.33.1", "104.18.32.7",
+	"104.18.227.20", "104.21.16.1", "104.21.32.1", "104.24.0.1",
+	"104.24.100.1", "104.26.0.1", "172.64.0.1", "172.67.0.1",
+	"172.67.180.4", "162.159.0.1", "162.158.0.1",
+}
+
+// POST /api/scan/cf-ip — concurrent TCP :443 probes of curated Cloudflare edge
+// IPs, sorted fastest-first. Never fails on unreachable networks: returns an
+// empty list plus a message instead of an error.
+func apiCFScanHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	type cfItem struct {
+		IP    string  `json:"ip"`
+		RttMs float64 `json:"rtt_ms"`
+	}
+	var mu sync.Mutex
+	var out []cfItem
+	var wg sync.WaitGroup
+	for _, ip := range cfEdgeIPs {
+		wg.Add(1)
+		go func(ip string) {
+			defer wg.Done()
+			if ok, ms := tcpProbe(ip, "443"); ok {
+				mu.Lock()
+				out = append(out, cfItem{IP: ip, RttMs: ms})
+				mu.Unlock()
+			}
+		}(ip)
+	}
+	wg.Wait()
+	sort.Slice(out, func(i, j int) bool { return out[i].RttMs < out[j].RttMs })
+	if out == nil {
+		out = []cfItem{}
+	}
+	resp := map[string]interface{}{"ok": true, "results": out, "count": len(out)}
+	if len(out) == 0 {
+		resp["message"] = "هیچ آی‌پی کلودفلری پاسخ نداد (شبکه مسدود است یا اینترنت سرور قطع است)"
+	} else {
+		resp["best"] = out[0].IP
+	}
+	writeJSON(w, resp)
+}
+
+// POST /api/probe/listen {ports: [...]} — node-side (NODE_TOKEN) local check:
+// is anything actually listening on 127.0.0.1:port (TCP connect) or bound on
+// UDP? Used to warn about mismatched 3x-ui ports on the Exit server.
+func apiProbeListenHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireNodeToken(w, r) {
+		return
+	}
+	var body probePortReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	res := []map[string]interface{}{}
+	for _, raw := range body.Ports {
+		p := strings.TrimSpace(strings.SplitN(raw, "/", 2)[0])
+		if !validPortNum(p) {
+			continue
+		}
+		listening := false
+		if conn, err := net.DialTimeout("tcp", "127.0.0.1:"+p, 800*time.Millisecond); err == nil {
+			listening = true
+			_ = conn.Close()
+		}
+		if !listening {
+			listening = udpPortBound(p)
+		}
+		res = append(res, map[string]interface{}{"port": p, "listening": listening})
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "results": res})
+}
+
+// POST /api/probe/exit-ports {exit_ip, ports:[...]} — ask the Exit node whether
+// a local service listens on each forward port (non-blocking UI warning).
+func apiProbeExitPortsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		ExitIP string   `json:"exit_ip"`
+		Ports  []string `json:"ports"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	if len(body.Ports) == 0 {
+		writeJSON(w, map[string]interface{}{"ok": true, "results": []interface{}{}})
+		return
+	}
+	var ports []string
+	for _, raw := range body.Ports {
+		p := strings.TrimSpace(strings.SplitN(raw, "/", 2)[0])
+		if validPortNum(p) {
+			ports = append(ports, p)
+		}
+	}
+	bodyBytes, _ := json.Marshal(map[string]interface{}{"ports": ports})
+	nodeMu.Lock()
+	sv := readServers()
+	nodes := sv["nodes"].([]map[string]interface{})
+	nodeMu.Unlock()
+	var target map[string]interface{}
+	if n, ok := findNode(nodes, "", strings.TrimSpace(body.ExitIP)); ok {
+		target = n
+	}
+	if target == nil || !nodeBool(target, "online") {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit node not registered or offline"})
+		return
+	}
+	if isSelfNode(target) {
+		req, _ := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+getPanelPort()+"/api/probe/listen", bytes.NewReader(bodyBytes))
+		req.Header.Set("X-Node-Token", nodeTokenValue())
+		if resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req); err == nil {
+			defer resp.Body.Close()
+			rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			var j map[string]interface{}
+			if json.Unmarshal(rb, &j) == nil && j["ok"] == true {
+				j["via"] = "self"
+				writeJSON(w, j)
+				return
+			}
+		}
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "local listen check failed"})
+		return
+	}
+	url := "http://" + net.JoinHostPort(nodeStr(target, "ip"), nodeStr(target, "port")) + "/api/probe/listen"
+	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(bodyBytes))
+	req.Header.Set("Content-Type", "application/json")
+	tok := nodeStr(target, "token")
+	if tok == "" {
+		tok = nodeTokenValue()
+	}
+	req.Header.Set("X-Node-Token", tok)
+	resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req)
+	if err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit node unreachable"})
+		return
+	}
+	defer resp.Body.Close()
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode != http.StatusOK {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit node runs an older version"})
+		return
+	}
+	var j map[string]interface{}
+	if err := json.Unmarshal(rb, &j); err != nil || j["ok"] != true {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid exit node response"})
+		return
+	}
+	j["via"] = "node"
+	writeJSON(w, j)
 }
 
 // POST /api/probe/ports {ports: ["8443", "53/udp", ...]} — real local bind check.

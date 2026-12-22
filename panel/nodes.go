@@ -157,6 +157,7 @@ func selfNode() map[string]interface{} {
 		"is_self": true,
 		"online":  true,
 		"rtt_ms":  0,
+		"version": panelVersion,
 	}
 	applySelfMetrics(n)
 	return n
@@ -188,6 +189,7 @@ func applySelfMetrics(n map[string]interface{}) {
 	n["online"] = true
 	n["pending"] = false
 	n["rtt_ms"] = 0
+	n["version"] = panelVersion
 }
 
 // ensureSelfRegistered guarantees the self node appears exactly once in
@@ -224,23 +226,24 @@ func isSelfNode(node map[string]interface{}) bool {
 
 func nodeSummary(node map[string]interface{}) map[string]interface{} {
 	return map[string]interface{}{
-		"id":        nodeID(node),
-		"name":      nodeStr(node, "name"),
-		"ip":        nodeStr(node, "ip"),
-		"port":      nodeStr(node, "port"),
-		"role":      nodeStr(node, "role"),
-		"token":     nodeStr(node, "token"),
-		"is_self":   isSelfNode(node),
-		"online":    nodeBool(node, "online"),
-		"pending":   nodeBool(node, "pending"),
-		"rtt_ms":        nodeInt(node, "rtt_ms"),
-		"last_seen":     nodeStr(node, "last_seen"),
-		"hostname":      nodeStr(node, "hostname"),
-		"cpu_load":      nodeMetric(node, "cpu_load"),
-		"ram_used_pct":  nodeMetric(node, "ram_used_pct"),
-		"ram_used_mb":   nodeMetric(node, "ram_used_mb"),
-		"ram_total_mb":  nodeMetric(node, "ram_total_mb"),
-		"uptime":        nodeStr(node, "uptime"),
+		"id":           nodeID(node),
+		"name":         nodeStr(node, "name"),
+		"ip":           nodeStr(node, "ip"),
+		"port":         nodeStr(node, "port"),
+		"role":         nodeStr(node, "role"),
+		"version":      nodeStr(node, "version"),
+		"token":        nodeStr(node, "token"),
+		"is_self":      isSelfNode(node),
+		"online":       nodeBool(node, "online"),
+		"pending":      nodeBool(node, "pending"),
+		"rtt_ms":       nodeInt(node, "rtt_ms"),
+		"last_seen":    nodeStr(node, "last_seen"),
+		"hostname":     nodeStr(node, "hostname"),
+		"cpu_load":     nodeMetric(node, "cpu_load"),
+		"ram_used_pct": nodeMetric(node, "ram_used_pct"),
+		"ram_used_mb":  nodeMetric(node, "ram_used_mb"),
+		"ram_total_mb": nodeMetric(node, "ram_total_mb"),
+		"uptime":       nodeStr(node, "uptime"),
 	}
 }
 
@@ -274,7 +277,7 @@ func storeNodeHealth(node map[string]interface{}, body []byte) {
 			node[k] = v
 		}
 	}
-	for _, k := range []string{"uptime", "hostname"} {
+	for _, k := range []string{"uptime", "hostname", "version"} {
 		if v, ok := j[k].(string); ok && v != "" {
 			node[k] = v
 		}
@@ -345,16 +348,18 @@ func apiHealthHandler(w http.ResponseWriter, r *http.Request) {
 		ramPct = float64(usedKB) * 100 / float64(totalKB)
 	}
 	writeJSON(w, map[string]interface{}{
-		"ok":           true,
-		"role":         ri.Role,
-		"ip":           ri.IPv4,
-		"panel_port":   getPanelPort(),
-		"hostname":     getHostname(),
-		"cpu_load":     parseFloatSafe(getLoadAvg()),
-		"ram_used_pct": ramPct,
-		"ram_used_mb":  usedKB / 1024,
-		"ram_total_mb": totalKB / 1024,
-		"uptime":       getUptime(),
+		"ok":            true,
+		"role":          ri.Role,
+		"ip":            ri.IPv4,
+		"panel_port":    getPanelPort(),
+		"hostname":      getHostname(),
+		"cpu_load":      parseFloatSafe(getLoadAvg()),
+		"ram_used_pct":  ramPct,
+		"ram_used_mb":   usedKB / 1024,
+		"ram_total_mb":  totalKB / 1024,
+		"uptime":        getUptime(),
+		"version":       panelVersion,
+		"panel_version": panelVersion,
 	})
 }
 
@@ -1128,16 +1133,16 @@ func apiNodesReportHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name        string  `json:"name"`
-		IP          string  `json:"ip"`
-		Role        string  `json:"role"`
-		Port        string  `json:"port"`
-		Hostname    string  `json:"hostname"`
-		CPULoad     float64 `json:"cpu_load"`
-		RAMUsedPct  float64 `json:"ram_used_pct"`
-		RAMUsedMB   float64 `json:"ram_used_mb"`
-		RAMTotalMB  float64 `json:"ram_total_mb"`
-		Uptime      string  `json:"uptime"`
+		Name       string  `json:"name"`
+		IP         string  `json:"ip"`
+		Role       string  `json:"role"`
+		Port       string  `json:"port"`
+		Hostname   string  `json:"hostname"`
+		CPULoad    float64 `json:"cpu_load"`
+		RAMUsedPct float64 `json:"ram_used_pct"`
+		RAMUsedMB  float64 `json:"ram_used_mb"`
+		RAMTotalMB float64 `json:"ram_total_mb"`
+		Uptime     string  `json:"uptime"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")

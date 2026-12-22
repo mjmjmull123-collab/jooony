@@ -287,7 +287,7 @@ func switchRealitySNI(newSNI string) error {
 		if err := ensureCert(newSNI); err != nil {
 			return fmt.Errorf("cert: %w", err)
 		}
-		cfg, err = buildForeignConfig(port, "", priv, pub, sid, newSNI, hypass, obfs)
+		cfg, err = buildForeignConfig(panelMode(mode), port, "", priv, pub, sid, newSNI, hypass, obfs)
 		if err != nil {
 			return err
 		}

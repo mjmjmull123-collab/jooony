@@ -538,10 +538,10 @@ type tunnelReq struct {
 
 	// SNI-Spoofing-Go
 	ConnectIP string `json:"connect_ip"` // clean Cloudflare IP (optional connect target)
-	SGOPort  string `json:"sgo_port"`
-	FakeSNI  string `json:"fake_sni"`
-	SGOList  string `json:"sgo_list"`
-	Fragment string `json:"fragment"`
+	SGOPort   string `json:"sgo_port"`
+	FakeSNI   string `json:"fake_sni"`
+	SGOList   string `json:"sgo_list"`
+	Fragment  string `json:"fragment"`
 
 	// Hysteria2 / AnyTLS engine-specific hints (stored; applyDirect reads crypto from state.conf)
 	Obfs      string `json:"obfs"`
@@ -897,7 +897,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		if err := ensureCore("sing-box"); err != nil {
 			return nil, err
 		}
-		cfg, err := buildForeignConfig(port, uuid, priv, pub, sid, sniList, hypass, obfs)
+		cfg, err := buildForeignConfig(mode, port, uuid, priv, pub, sid, sniList, hypass, obfs)
 		if err != nil {
 			return nil, err
 		}
@@ -1089,6 +1089,17 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if !validSNIOrIP(connectHost) {
 		return nil, bad("invalid connect IP %q", connectHost)
 	}
+	// sni-spoofing only accepts an IPv4 literal in `connect` (a hostname makes
+	// it exit: "CONNECT_IP must be an IPv4 address" → unit crash-loops).
+	if ip := net.ParseIP(connectHost); ip == nil || ip.To4() == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ips, lerr := net.DefaultResolver.LookupIP(ctx, "ip4", connectHost)
+		cancel()
+		if lerr != nil || len(ips) == 0 {
+			return nil, bad("connect IP %q is not IPv4 and does not resolve to an IPv4", connectHost)
+		}
+		connectHost = ips[0].To4().String()
+	}
 	fragment := req.Fragment
 	if fragment == "" {
 		fragment = sc["FRAGMENT"]
@@ -1120,26 +1131,9 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if err := os.WriteFile(sbPath("sgo.ini"), []byte(ini), 0600); err != nil {
 		return nil, fmt.Errorf("failed to write sgo.ini")
 	}
-	unit := fmt.Sprintf(`[Unit]
-Description=sb-tunnel SNI-Spoofing helper
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=root
-WorkingDirectory=%s
-ExecStart=%s -config %s
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-`, sbDir(), binPath("sni-spoofing"), sbPath("sgo.ini"))
-	up, err := writeUnitFile("sb-tunnel-sgo.service", unit)
-	if err != nil {
-		return nil, err
-	}
+	// finalizeTunnel writes + starts the isolated sb-tun-<id>.service and
+	// sb-tun-<id>-sgo.service; no legacy sb-tunnel-sgo.service here.
+	up := sbPath("sgo.ini")
 	if err := setState(map[string]string{
 		"MODE": "sgo", "ROLE": "iran", "PORT": cf["PORT"], "PEER": cf["IP"],
 		"UUID": cf["UUID"], "PUB": cf["PUB"], "SID": cf["SID"], "HYPASS": cf["HYPASS"],
