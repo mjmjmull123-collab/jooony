@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.1.3"
+const panelVersion = "1.2.0"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -1672,12 +1672,14 @@ func buildConnectCode(mode, ip, peer, port, uuid, priv, pub, sid, sni, sniList, 
 	case "reality", "hysteria2", "anytls", "sni-spoof", "hy2", "sgo":
 		// jooony.sh line 1337:
 		// code="SB2:$(b64_code "SB2|$ip|$PORT|$UUID|${SNI_LIST%%,*}|$SNI_LIST|$PUB|$SID|$HYPASS|$OBFS")"
-		sniFirst := sniList
+		// Honor the explicit sni argument so SB2 SNI_FIRST matches the panel /
+		// server config. Fall back to the first entry of sniList only when empty.
+		sniFirst := strings.TrimSpace(sni)
 		if sniFirst == "" {
-			sniFirst = sni
+			sniFirst = sniList
 		}
 		if i := strings.IndexByte(sniFirst, ','); i >= 0 {
-			sniFirst = sniFirst[:i]
+			sniFirst = strings.TrimSpace(sniFirst[:i])
 		}
 		raw := "SB2|" + ip + "|" + port + "|" + uuid + "|" + sniFirst + "|" + sniList + "|" + pub + "|" + sid + "|" + hypass + "|" + obfs
 		return "SB2:" + base64.StdEncoding.EncodeToString([]byte(raw))
@@ -1770,11 +1772,21 @@ func buildForeignConfig(mode, port, uuid, priv, pub, sid, sniList, hypass, obfs 
 // in reality or hysteria2 mode, matching jooony.sh gen_iran_config().
 // Port fields are JSON integers (uint16), NOT strings.
 // fwdUdp adds a UDP direct inbound on port+1 for each forwarded port.
-func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, hypass, obfs, ports, helperPort string, fwdUdp bool) ([]byte, error) {
+func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, sniList, hypass, obfs, ports, helperPort string, fwdUdp bool) ([]byte, error) {
 	// Validate main port as int
 	portNum, perr := strconv.Atoi(port)
 	if perr != nil || portNum < 1 || portNum > 65535 {
 		return nil, fmt.Errorf("invalid port %q: must be 1-65535", port)
+	}
+	// Reality Exit binds one inbound per SNI at port+index; dial the exact
+	// port that corresponds to the selected SNI instead of always base+0.
+	if mode == "reality" {
+		dp := sniPort(port, sniList, sni)
+		n, derr := strconv.Atoi(dp)
+		if derr != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("invalid reality SNI port %q: must be 1-65535", dp)
+		}
+		portNum = n
 	}
 	inbounds, err := buildForwardInbounds(ports, fwdUdp)
 	if err != nil {
@@ -2782,6 +2794,7 @@ func main() {
 	mux.HandleFunc("/api/probe/pair", apiProbePairHandler)
 	mux.HandleFunc("/api/probe/ports", apiProbePortsHandler)
 	mux.HandleFunc("/api/scan/cf-ip", apiCFScanHandler)
+	mux.HandleFunc("/api/probe/random-port", apiProbeRandomPortHandler)
 	mux.HandleFunc("/api/probe/listen", apiProbeListenHandler)
 	mux.HandleFunc("/api/probe/exit-ports", apiProbeExitPortsHandler)
 	mux.HandleFunc("/api/health", apiHealthHandler)
@@ -2802,6 +2815,8 @@ func main() {
 	mux.HandleFunc("/api/nodes/clean-tunnels", apiNodesCleanTunnelsHandler)
 	mux.HandleFunc("/api/tunnels/conflict", apiTunnelsConflictHandler)
 	mux.HandleFunc("/api/tunnels/ping", apiTunnelsPingHandler)
+	mux.HandleFunc("/api/tunnels/autorestart", apiTunnelsAutoRestartHandler)
+	mux.HandleFunc("/api/tunnels/find", apiTunnelsFindHandler)
 	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
 	mux.HandleFunc("/api/restore", apiRestoreHandler)
 	mux.HandleFunc("/api/settings/password", apiSettingsPasswordHandler)
@@ -2866,6 +2881,14 @@ func main() {
 					apiProbePairHandler(w, r)
 				case "api/probe/ports":
 					apiProbePortsHandler(w, r)
+				case "api/probe/listen":
+					apiProbeListenHandler(w, r)
+				case "api/probe/exit-ports":
+					apiProbeExitPortsHandler(w, r)
+				case "api/probe/random-port":
+					apiProbeRandomPortHandler(w, r)
+				case "api/scan/cf-ip":
+					apiCFScanHandler(w, r)
 				case "api/health":
 					apiHealthHandler(w, r)
 				case "api/tunnel/apply-code":
@@ -2900,6 +2923,10 @@ func main() {
 					apiTunnelsConflictHandler(w, r)
 				case "api/tunnels/ping":
 					apiTunnelsPingHandler(w, r)
+				case "api/tunnels/autorestart":
+					apiTunnelsAutoRestartHandler(w, r)
+				case "api/tunnels/find":
+					apiTunnelsFindHandler(w, r)
 				case "install-node.sh":
 					apiInstallNodeScriptHandler(w, r)
 				case "download/jooony-panel-linux-amd64", "download/jooony-panel-linux-arm64":

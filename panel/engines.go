@@ -340,7 +340,7 @@ func coreSpecFor(name string) (coreSpec, string, error) {
 		return coreSpec{
 			asset: asset, kind: "tar", inner: "sing-box",
 			url: "https://github.com/SagerNet/sing-box/releases/download/v" + verSB + "/" + asset,
-		}, sbDir() + "/sing-box", nil
+		}, binPath("sing-box"), nil
 	case "backpack":
 		asset := "backpack_linux_" + a + ".tar.gz"
 		return coreSpec{
@@ -714,6 +714,7 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		tm.RemoteNodeID = old.RemoteNodeID
 		tm.RemoteNodeIP = old.RemoteNodeIP
 		tm.RemoteTunnelID = old.RemoteTunnelID
+		tm.AutoRestart = old.AutoRestart
 	}
 	if tm.Name == "" {
 		tm.Name = id
@@ -877,6 +878,21 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		if !validSNI(sni) {
 			return nil, bad("invalid SNI: %s", sni)
 		}
+		// If the chosen SNI is not in the list, include it so the Exit emits a
+		// matching inbound and the SB2/port mapping stays consistent.
+		if mode == "reality" || mode == "sni-spoof" {
+			found := false
+			for _, n := range names {
+				if n == sni {
+					found = true
+					break
+				}
+			}
+			if !found {
+				names = append(names, sni)
+				sniList = strings.Join(names, ",")
+			}
+		}
 		fwdPorts := strings.TrimSpace(req.Ports)
 		if fwdPorts == "" {
 			fwdPorts = sc["PORTS"]
@@ -896,6 +912,16 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 			ip = localIP()
 		}
 		uuid, priv, pub, sid, hypass, obfs := credsFrom(sc)
+		if mode == "hysteria2" {
+			// Honor panel-entered credentials so the displayed values match
+			// what the server enforces (fall back to state/random when empty).
+			if v := strings.TrimSpace(req.Password); v != "" {
+				hypass = v
+			}
+			if v := strings.TrimSpace(req.Obfs); v != "" {
+				obfs = v
+			}
+		}
 		if err := ensureCore("sing-box"); err != nil {
 			return nil, err
 		}
@@ -948,7 +974,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		return nil, err
 	}
 	cfg, err := buildIranConfig(mode, cf["IP"], cf["PORT"], cf["UUID"], cf["PUB"], cf["SID"],
-		cf["SNI_FIRST"], cf["HYPASS"], cf["OBFS"], ports, "", req.FwdUdp)
+		cf["SNI_FIRST"], cf["SNI_LIST"], cf["HYPASS"], cf["OBFS"], ports, "", req.FwdUdp)
 	if err != nil {
 		return nil, err
 	}
@@ -992,8 +1018,7 @@ func validSNIOrIP(s string) bool {
 	return validSNI(s)
 }
 
-func buildSGOIni(peer, port, sni, sniList, fakeSNI, fragment, sgoPort string) string {
-	connPort := sniPort(port, sniList, sni)
+func buildSGOIni(peer, connPort, fakeSNI, fragment, sgoPort string) string {
 	return fmt.Sprintf(`listen = 127.0.0.1:%s
 connect = %s
 fake-sni = %s
@@ -1019,7 +1044,7 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 			return nil, err
 		}
 		if err := setState(map[string]string{
-			"MODE": "sgo", "FAKE_SNI": req.FakeSNI, "CONNECT_IP": req.ConnectIP,
+			"MODE": "sgo", "FAKE_SNI": req.FakeSNI, "CONNECT_IP": getStateConf()["IP"],
 		}); err != nil {
 			return nil, err
 		}
@@ -1054,13 +1079,9 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if !validPortNum(sgoPort) {
 		return nil, bad("invalid local helper port %q", sgoPort)
 	}
-	sniList := req.SGOList
-	if sniList == "" {
-		sniList = sc["SGO_LIST"]
-	}
-	if sniList == "" {
-		sniList = cf["SNI_LIST"]
-	}
+	// Always align sniPort with the Exit SNI_LIST so port indices match the
+	// per-SNI reality inbounds even if an old SGO_LIST had a different order.
+	sniList := cf["SNI_LIST"]
 	if sniList == "" {
 		sniList = cf["SNI_FIRST"]
 	}
@@ -1081,10 +1102,9 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if !validSNIOrIP(fakeSNI) {
 		return nil, bad("invalid fake SNI %q", fakeSNI)
 	}
+	// Connect to the real Exit peer by default. A manual override is only used
+	// when explicitly supplied (advanced field); never inherit an old value.
 	connectHost := strings.TrimSpace(req.ConnectIP)
-	if connectHost == "" && ownState {
-		connectHost = sc["CONNECT_IP"]
-	}
 	if connectHost == "" {
 		connectHost = cf["IP"]
 	}
@@ -1119,7 +1139,7 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 		return nil, err
 	}
 	cfg, err := buildIranConfig("sni-spoof", cf["IP"], cf["PORT"], cf["UUID"], cf["PUB"],
-		cf["SID"], cf["SNI_FIRST"], cf["HYPASS"], cf["OBFS"], ports, sgoPort, req.FwdUdp)
+		cf["SID"], cf["SNI_FIRST"], cf["SNI_LIST"], cf["HYPASS"], cf["OBFS"], ports, sgoPort, req.FwdUdp)
 	if err != nil {
 		return nil, err
 	}
@@ -1129,7 +1149,7 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	if err := writeConfigJSON(cfg); err != nil {
 		return nil, fmt.Errorf("failed to write config.json")
 	}
-	ini := buildSGOIni(connectHost, cf["PORT"], cf["SNI_FIRST"], sniList, fakeSNI, fragment, sgoPort)
+	ini := buildSGOIni(connectHost, sniPort(cf["PORT"], cf["SNI_LIST"], cf["SNI_FIRST"]), fakeSNI, fragment, sgoPort)
 	if err := os.WriteFile(sbPath("sgo.ini"), []byte(ini), 0600); err != nil {
 		return nil, fmt.Errorf("failed to write sgo.ini")
 	}

@@ -224,6 +224,31 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 .tun-card .kv .v{min-width:0;text-align:start;word-break:normal;overflow-wrap:anywhere}
 .tun-card .kv .v.ltr-num{direction:ltr;unicode-bidi:isolate;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tun-card .kv .v.tun-sni{white-space:normal;word-break:break-all}
+/* Compact collapsible tunnel rows */
+.tun-row{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;cursor:pointer;flex-wrap:wrap;min-width:0}
+.tun-row-main{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.tun-row-meta{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+.tun-row .tun-ports{white-space:nowrap}
+.tun-pill{display:inline-flex;align-items:center;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--stroke2);border-radius:999px;padding:2px 8px;font-size:10.5px;color:var(--muted)}
+.tun-chev{font-size:11px;color:var(--muted);transition:transform .15s}
+.tun-card.open .tun-chev{transform:rotate(180deg)}
+.tun-body{display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--stroke)}
+.tun-card.open .tun-body{display:block}
+.tun-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;min-width:0}
+.tun-kv .k{color:var(--muted);white-space:nowrap}
+.tun-kv .v{min-width:0;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate;text-align:start}
+.tun-kv .v.rtl{direction:rtl;unicode-bidi:isolate}
+.tun-kv .v.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
+.tun-auto-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;flex-wrap:wrap}
+.tun-auto-row select{width:auto;max-width:140px;border-radius:8px;border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);font-size:11.5px;padding:5px 8px;font-family:inherit}
+@media (max-width:390px){
+  .tun-row{align-items:flex-start;flex-direction:column}
+  .tun-row-meta{width:100%;justify-content:flex-start}
+  .tun-pill{max-width:110px}
+}
+.port-in-row{display:flex;gap:6px;align-items:center;min-width:0}
+.port-in-row input{flex:1 1 auto;min-width:0}
+.port-in-row .port-rand{width:auto !important;flex:0 0 auto;height:36px;padding:0 10px;font-size:11.5px;white-space:nowrap;border-radius:9px}
 @media (max-width:900px){
   #tunCards{grid-template-columns:1fr !important}
   .tun-head{flex-direction:column;align-items:stretch}
@@ -540,7 +565,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <span class="t">Jooony Panel</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.1.3</span>
+      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.2.0</span>
       <button type="button" class="badge" id="updBadge" onclick="gotoUpdate()" style="display:none;cursor:pointer;background:rgba(251,191,36,.16);color:var(--warn,#fbbf24);border:1px solid rgba(251,191,36,.45);font-size:11px;padding:3px 8px;margin-right:6px">نسخه جدید اومده</button>
       <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
@@ -783,8 +808,12 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
       <div class="step-pane" data-step="4">
         <div class="step-head"><span class="step-num">۴</span><span data-i18n="s5Step4">نام و پورت‌ها</span></div>
         <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunName">نام تانل</label><input id="s5TunName" dir="ltr"></div>
-        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label><input id="s5TunPort" value="8443" placeholder="8443" dir="ltr"></div>
-        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت فوروارد (مثلاً 2340)</label><input id="s5FwdPorts" placeholder="2340" dir="ltr"></div>
+        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label>
+          <div class="port-in-row"><input id="s5TunPort" value="8443" placeholder="8443" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandTun" onclick="s5RandomPort('tunnel',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
+        </div>
+        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت فوروارد (مثلاً 2340)</label>
+          <div class="port-in-row"><input id="s5FwdPorts" placeholder="2340" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandFwd" onclick="s5RandomPort('fwd',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
+        </div>
         <div style="display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap">
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0">
             <input type="checkbox" id="s5FwdUdp" style="width:auto" dir="ltr"> <span id="s5FwdUdpLabel"></span>
@@ -1042,7 +1071,10 @@ var I18N = {
     s5BtnCheckPorts:"بررسی پورت‌ها", s5Step5:"مرور و تایید", s5BtnCreate:"تایید و ساخت تانل", s5Creating:"در حال ساخت تانل…",
     s5Created:"تانل ساخته شد ✓", s5CodeNote:"کد اتصال SB2 (فقط از سمت ایران)",
     s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
-    s5PortFree:"در دسترس", s5PortBusy:"بدون پاسخ", s5PingMs:"ping",
+    s5PortFree:"در دسترس", s5PortBusy:"بدون پاسخ", s5PortBusyNow:"پورت مشغول است", s5Random:"🎲 تصادفی", s5PingMs:"ping",
+    tunRole:"نقش", tunUnit:"unit", tunActions:"عملیات", tunAccordionHint:"برای باز کردن جزئیات بزنید",
+    autoRestartTitle:"ری‌استارت خودکار", autoRestartOff:"خاموش", autoRestart1h:"هر ۱ ساعت", autoRestart2h:"هر ۲ ساعت", autoRestart6h:"هر ۶ ساعت", autoRestart12h:"هر ۱۲ ساعت",
+    s5ConnectIpAdv:"آی‌پی اتصال دستی (پیشرفته/اختیاری)", s5ConnectIpHintAdv:"خالی بگذارید تا به آی‌پی واقعی سرور خروجی وصل شود. فقط در شرایط خاص پر کنید.",
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
     s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
@@ -1145,7 +1177,10 @@ var I18N = {
     s5BtnCheckPorts:"Check ports", s5Step5:"Review & confirm", s5BtnCreate:"Confirm & create tunnel", s5Creating:"Creating tunnel…",
     s5Created:"Tunnel created ✓", s5CodeNote:"SB2 connect code (Iran side only)",
     s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
-    s5PortFree:"Available", s5PortBusy:"No response", s5PingMs:"ping",
+    s5PortFree:"Available", s5PortBusy:"No response", s5PortBusyNow:"Port is busy", s5Random:"🎲 Random", s5PingMs:"ping",
+    tunRole:"Role", tunUnit:"Unit", tunActions:"Actions", tunAccordionHint:"Tap to expand details",
+    autoRestartTitle:"Auto-restart", autoRestartOff:"Off", autoRestart1h:"Every 1h", autoRestart2h:"Every 2h", autoRestart6h:"Every 6h", autoRestart12h:"Every 12h",
+    s5ConnectIpAdv:"Manual connect IP (advanced / optional)", s5ConnectIpHintAdv:"Leave empty to connect to the real Exit server IP. Only fill for special cases.",
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
     s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
@@ -1450,7 +1485,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.1.3";
+var panelVersion = "1.2.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -1829,7 +1864,7 @@ function openSetup5(){
 function s5Reset(){
   s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = "";
   s5.engine = ""; s5.sni = ""; s5.port = "8443"; s5.fwdPorts = ""; s5.tunName = "";
-  s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = ""; s5.connectIp = ""; s5.editId = "";
+  s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = ""; s5.connectIp = ""; s5.editId = ""; s5.editOwnPorts = [];
   s5.sniList = ""; s5.fragment = "";
   s5.fwdUdp = false; s5.sniResults = []; s5.hcaptchaReachable = null; s5.sniScanTime = "";
   s5.backupSnis = []; s5.autoSni = (_sniAuto === true);
@@ -2297,14 +2332,13 @@ function renderProtoFields5(){
       var b = s5BestSni();
       if(b) fakeDefault = b;
     }
-    html += pfInputS5("s5ConnectIp", d.s5ConnectIp || "آی‌پی اتصال (Cloudflare IP)", s5.connectIp || "");
-    html += '<button type="button" class="btn" style="width:auto;height:36px" onclick="scanCFIP(this)">' + esc(lang==="fa" ? "اسکن آی‌پی تمیز کلودفلر" : "Scan clean Cloudflare IP") + '</button>';
-    html += '<div class="hint5">' + esc(lang==="fa" ? "آی‌پی لبهٔ کلودفلر که به سرور خارج می‌رسد — دکمهٔ اسکن سریع‌ترین را خودکار پر می‌کند." : "Cloudflare edge IP that reaches the Exit server — the scan fills the fastest one.") + '</div>';
     html += pfInputS5("s5FakeSni", d.s5FakeSniLabel || "SNI جعلی (دامنه یا IP)", s5.fakeSni || fakeDefault);
     html += '<div class="hint5">' + esc(lang==="fa" ? "دامنه‌ای که DPI اجازهٔ عبورش را می‌دهد (پیش‌فرض hcaptcha.com)." : "Domain the DPI allows through (default hcaptcha.com).") + '</div>';
     html += pfInputS5("s5SpoofPort", "Spoof port", s5.spoofPort || "40443");
     html += '<div class="hint5">' + esc(lang==="fa" ? "پورت کمکی محلی روی سرور ایران (فقط 127.0.0.1) — پیش‌فرض 40443." : "Local helper port on the Iran server (127.0.0.1 only) — default 40443.") + '</div>';
-    adv = '<div class="proto-field"><label>' + esc(d.s5FragLabel || "Fragment") + '</label><select id="s5Fragment" dir="ltr">' +
+    adv = '<div class="proto-field"><label>' + esc(d.s5ConnectIpAdv || "Manual connect IP (advanced / optional)") + '</label><input id="s5ConnectIp" value="' + esc(s5.connectIp || "") + '" placeholder="' + esc(s5.exitIp || "") + '" dir="ltr"></div>';
+    adv += '<div class="hint5">' + esc(d.s5ConnectIpHintAdv || "Leave empty to connect to the real Exit server IP.") + '</div>';
+    adv += '<div class="proto-field"><label>' + esc(d.s5FragLabel || "Fragment") + '</label><select id="s5Fragment" dir="ltr">' +
       '<option value="true"' + (s5.fragment !== "false" ? " selected" : "") + '>' + esc(d.fragTrue) + '</option>' +
       '<option value="false"' + (s5.fragment === "false" ? " selected" : "") + '>' + esc(d.fragFalse) + '</option></select></div>';
   }
@@ -2391,7 +2425,13 @@ function s5SelfSide(){
 // fwd_port listening is GOOD (ready) and idle is neutral — never blocking.
 // Entry contract: fwd_port must be free (listening blocks).
 function s5PortVerdict(o){
-  var rows = [], blocking = [], seen = {};
+  var rows = [], blocking = [], seen = {}, blockSeen = {};
+  var own = {};
+  (o.ownPorts || []).forEach(function(p){ own[String(p)] = true; });
+  function pushBlock(b){
+    var t = String(b);
+    if(t && !blockSeen[t]){ blockSeen[t] = true; blocking.push(t); }
+  }
   function add(side, port, proto, state, detail){
     var k = side + "|" + port + "|" + (proto || "tcp");
     if(seen[k]) return;
@@ -2400,14 +2440,20 @@ function s5PortVerdict(o){
   }
   (o.local || []).forEach(function(x){
     var proto = x.proto || "tcp", side = o.side || "local";
+    var isOwn = !!own[String(x.port)];
+    if(isOwn){
+      add(side, x.port, proto, "free", "current tunnel (excluded)");
+      return;
+    }
     add(side, x.port, proto, x.free ? "free" : "busy", x.detail || "");
-    if(!x.free) blocking.push(side + " " + x.port + "/" + proto);
+    if(!x.free) pushBlock(side + " " + x.port + "/" + proto);
   });
   if(o.exitListening){
     var tun = String(o.tunPort || "");
     var tunOn = !!o.exitListening[tun];
-    if(!seen["exit|" + tun + "|tcp"]) add("exit", tun, "tcp", tunOn ? "busy" : "free", "");
-    if(tunOn) blocking.push("exit " + tun + "/tcp");
+    var tunOwn = !!own[tun];
+    if(!seen["exit|" + tun + "|tcp"]) add("exit", tun, "tcp", (tunOn && !tunOwn) ? "busy" : "free", tunOwn ? "current tunnel (excluded)" : "");
+    if(tunOn && !tunOwn) pushBlock("exit " + tun + "/tcp");
     (o.fwdList || []).forEach(function(p){
       add("exit", p, "tcp", o.exitListening[p] ? "ready" : "empty", "");
     });
@@ -2415,11 +2461,22 @@ function s5PortVerdict(o){
   if(o.entryListening){
     (o.fwdList || []).forEach(function(p){
       var on = !!o.entryListening[p];
+      var isOwn = !!own[String(p)];
+      if(isOwn){
+        add("entry", p, "tcp", "free", "current tunnel (excluded)");
+        return;
+      }
       add("entry", p, "tcp", on ? "busy" : "free", "");
-      if(on) blocking.push("entry " + p + "/tcp");
+      if(on) pushBlock("entry " + p + "/tcp");
     });
   }
-  (o.conflicts || []).forEach(function(c){ blocking.push(String(c)); });
+  (o.conflicts || []).forEach(function(c){
+    var cs = String(c), selfHit = false;
+    Object.keys(own).forEach(function(p){
+      if(new RegExp("(^|[^0-9])" + p + "([^0-9]|$)").test(cs)) selfHit = true;
+    });
+    if(!selfHit) pushBlock(cs);
+  });
   return {rows: rows, blocking: blocking};
 }
 
@@ -2439,6 +2496,8 @@ function checkPorts(){
     });
   }
   var exitIp = valS5("s5ExitIp"), entryIp = valS5("s5EntryIp");
+  var editId = (s5.editId && s5.editId !== "legacy") ? s5.editId : "";
+  var ownPorts = editId ? (s5.editOwnPorts || []).slice() : [];
   s5Msg("s5PortMsg", "در حال بررسی…", false);
   document.getElementById("s5PortResult").innerHTML = "";
   document.getElementById("s5Next4").disabled = true;
@@ -2449,10 +2508,10 @@ function checkPorts(){
       body: JSON.stringify(body)
     }).then(function(r){ return r.json(); }).catch(function(){ return null; });
   }
-  var pLocal = localPorts.length ? postJSON("/api/probe/ports", {ports: localPorts}) : Promise.resolve(null);
-  var pExit = exitIp ? postJSON("/api/probe/exit-ports", {exit_ip: exitIp, ports: [tunPort].concat(fwdList)}) : Promise.resolve(null);
+  var pLocal = localPorts.length ? postJSON("/api/probe/ports", {ports: localPorts, exclude: ownPorts, exclude_id: editId}) : Promise.resolve(null);
+  var pExit = exitIp ? postJSON("/api/probe/exit-ports", {exit_ip: exitIp, node_id: s5.exitSrv || "", ports: [tunPort].concat(fwdList), exclude: ownPorts}) : Promise.resolve(null);
   // Entry fwd ports are already bind-checked locally when the mother is the Entry.
-  var pEntry = (side !== "entry" && entryIp && fwdList.length) ? postJSON("/api/probe/exit-ports", {exit_ip: entryIp, ports: fwdList}) : Promise.resolve(null);
+  var pEntry = (side !== "entry" && entryIp && fwdList.length) ? postJSON("/api/probe/exit-ports", {exit_ip: entryIp, node_id: s5.entrySrv || "", ports: fwdList, exclude: ownPorts}) : Promise.resolve(null);
   var pConf = postJSON("/api/tunnels/conflict", {
     id: s5.editId && s5.editId !== "legacy" ? s5.editId : "",
     port: tunPort, ports: fwdList.join(" "), mode: s5.engine, sni_list: s5.sniList,
@@ -2470,7 +2529,7 @@ function checkPorts(){
     var exitMap = listenMap(exitJ), entryMap = listenMap(entryJ);
     var conflicts = (confJ && confJ.conflicts) || [];
     var v = s5PortVerdict({
-      side: side, tunPort: tunPort, fwdList: fwdList,
+      side: side, tunPort: tunPort, fwdList: fwdList, ownPorts: ownPorts,
       local: (local && local.results) || [],
       exitListening: exitMap, entryListening: entryMap, conflicts: conflicts
     });
@@ -2478,8 +2537,11 @@ function checkPorts(){
     var blocked = v.blocking;
     document.getElementById("s5Next4").disabled = _s5Edit ? false : blocked.length > 0;
     var notes = [];
-    if(!exitMap) notes.push(lang === "fa" ? "بررسی سرور خارج انجام نشد" : "Exit check unavailable");
-    if(side !== "entry" && !entryMap && fwdList.length) notes.push(lang === "fa" ? "بررسی سرور ایران انجام نشد" : "Entry check unavailable");
+    function errNote(j, base){
+      return (j && j.error) ? (base + " (" + j.error + ")") : base;
+    }
+    if(!exitMap) notes.push(errNote(exitJ, lang === "fa" ? "بررسی سرور خارج انجام نشد" : "Exit check unavailable"));
+    if(side !== "entry" && !entryMap && fwdList.length) notes.push(errNote(entryJ, lang === "fa" ? "بررسی سرور ایران انجام نشد" : "Entry check unavailable"));
     var msg;
     if(blocked.length){
       msg = (lang === "fa" ? "پورت‌های مسدودکننده: " : "Blocking ports: ") + blocked.join("؛ ");
@@ -2511,7 +2573,7 @@ function renderPortResult(results){
       label = lang === "fa" ? "خالی (سرویس مقصد روی خارج روشن نیست)" : "Idle (no service on Exit yet)";
       style = "background:rgba(251,191,36,.15);color:var(--warn,#fbbf24)";
     } else {
-      label = I18N[lang].s5PortBusy;
+      label = I18N[lang].s5PortBusyNow || I18N[lang].s5PortBusy;
       style = "background:rgba(240,80,80,.15);color:var(--bad)";
     }
     var row = document.createElement("div");
@@ -2524,6 +2586,23 @@ function renderPortResult(results){
 }
 
 document.getElementById("s5CheckPorts").addEventListener("click", function(){ checkPorts(); });
+
+function s5RandomPort(kind, btn){
+  var d = I18N[lang];
+  var other = (kind === "tunnel") ? s5PortTokens(valS5("s5FwdPorts")) : (valS5("s5TunPort") ? [valS5("s5TunPort")] : []);
+  if(btn) btn.disabled = true;
+  fetch("/api/probe/random-port", {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+    body: JSON.stringify({kind: kind, mode: s5.engine, exclude: other})
+  }).then(function(r){ return r.json(); }).then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || !j.ok){ s5Msg("s5PortMsg", (j && j.error) || "no free port", true); return; }
+    var inp = document.getElementById(kind === "tunnel" ? "s5TunPort" : "s5FwdPorts");
+    if(inp) inp.value = j.port;
+    s5Msg("s5PortMsg", (lang === "fa" ? "پورت تصادفی آزاد: " : "Random free port: ") + j.port, false);
+    document.getElementById("s5Next4").disabled = true;
+  }).catch(function(e){ if(btn) btn.disabled = false; s5Msg("s5PortMsg", "error: " + e, true); });
+}
 
 function renderS5Summary(){
   var d = I18N[lang];
@@ -2714,11 +2793,18 @@ function openSetup5Edit(){
   s5.tunName = j.name || sm.TUN_NAME || _prefill.name || (s5.engine + "-tunnel");
   s5.sniList = j.sni_list || _prefill.sni_list || sm.SNI_LIST || "";
   s5.fakeSni = j.fake_sni || sm.FAKE_SNI || "";
-  s5.connectIp = j.connect_ip || sm.CONNECT_IP || "";
+  s5.connectIp = "";
   s5.spoofPort = j.sgo_port || sm.SPOOF_PORT || sm.SGO_PORT || "";
   s5.fragment = j.fragment || sm.FRAGMENT || "true";
   s5.fwdUdp = (j.fwd_udp === true) || sm.FWD_UDP === "true";
   s5.editId = (j.id && j.id !== "legacy") ? j.id : (j.id === "legacy" ? "legacy" : "");
+  s5.editOwnPorts = s5PortTokens(String(s5.port || "") + " " + String(s5.fwdPorts || ""));
+  if(s5.fwdUdp){
+    s5PortTokens(s5.fwdPorts).forEach(function(p){
+      var u = String(Number(p) + 1);
+      if(s5.editOwnPorts.indexOf(u) < 0) s5.editOwnPorts.push(u);
+    });
+  }
   s5.autoSni = (j.auto_sni === true) || (_sniAuto === true);
   var ep = document.getElementById("s5EntryIp"); if(ep) ep.value = s5.entryIp;
   var xp = document.getElementById("s5ExitIp"); if(xp) xp.value = s5.exitIp;
@@ -2833,11 +2919,37 @@ function refreshTunnel(){
 
 var _tunnelsCache = [];
 var _tunPingRes = {};
+var _tunOpen = {};
 
 function setTunPingBox(id, text, color){
   _tunPingRes[id] = { text: text, color: color || "var(--muted)" };
   var box = document.getElementById("tunPing_" + id);
   if(box){ box.textContent = text; box.style.color = _tunPingRes[id].color; }
+  var pill = document.getElementById("tunPill_" + id);
+  if(pill){ pill.textContent = text; pill.style.color = _tunPingRes[id].color; pill.style.borderColor = _tunPingRes[id].color; }
+}
+
+function toggleTunCard(ev, id){
+  if(ev && ev.target && ev.target.closest && ev.target.closest("button,select,input,a")) return;
+  _tunOpen[id] = !_tunOpen[id];
+  renderTunnelList(_tunnelsCache);
+}
+
+function setAutoRestart(id, sel){
+  var v = sel ? String(sel.value || "off") : "off";
+  if(sel) sel.disabled = true;
+  fetch("/api/tunnels/autorestart", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id, every: v})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(sel) sel.disabled = false;
+    if(!j || !j.ok){
+      alert((j && j.error) || "auto-restart failed");
+      loadTunnels();
+      return;
+    }
+    _tunnelsCache.forEach(function(t){ if(String(t.id) === String(id)) t.auto_restart = (j.auto_restart === "off" ? "" : j.auto_restart); });
+    renderTunnelList(_tunnelsCache);
+  }).catch(function(e){ if(sel) sel.disabled = false; alert("error: " + e); loadTunnels(); });
 }
 
 function loadTunnels(){
@@ -2862,6 +2974,7 @@ function renderTunnelList(tunnels){
   }
   if(empty) empty.style.display = "none";
   var html = "";
+  var autoOpts = [["off","autoRestartOff"],["1h","autoRestart1h"],["2h","autoRestart2h"],["6h","autoRestart6h"],["12h","autoRestart12h"]];
   tunnels.forEach(function(t){
     var id = String(t.id || "");
     var safeId = id.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
@@ -2869,23 +2982,36 @@ function renderTunnelList(tunnels){
     var stateTxt = active ? (d.active || "فعال") : (d.tunIdle || d.inactive || "متوقف");
     var roleTxt = t.role === "iran" ? d.roleIran : (t.role === "foreign" ? d.roleForeign : (t.role || "—"));
     var name = t.name || t.id;
-    var ports = "";
-    if(t.port) ports += '<div class="row"><span class="k">' + esc(d.tunTunPort || "Tunnel port") + '</span><span class="v ltr-num">' + esc(t.port) + '</span></div>';
-    if(t.ports) ports += '<div class="row"><span class="k">' + esc(d.tunFwdPort || "Forward port") + '</span><span class="v ltr-num">' + esc(t.ports) + '</span></div>';
-    if(!ports) ports = '<div class="row"><span class="k">' + esc(d.tunPortsLabel || "Ports") + '</span><span class="v ltr-num">—</span></div>';
-    html += '<div class="card tun-card" style="margin:0" data-tun="' + esc(id) + '">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">';
-    html += '<div class="tun-name">' + esc(name) + '</div>';
+    var open = !!_tunOpen[id];
+    var pr = _tunPingRes[id];
+    var pingTxt = pr ? pr.text : (d.tunPingNow || "Ping");
+    var pingCol = pr ? pr.color : "var(--muted)";
+    var compactPorts = (lang === "fa")
+      ? ("تانل " + (t.port || "—") + " · فوروارد " + (t.ports || "—"))
+      : ("T " + (t.port || "—") + " · F " + (t.ports || "—"));
+    var autoVal = (t.auto_restart && t.auto_restart !== "off") ? t.auto_restart : "off";
+    html += '<div class="card tun-card' + (open ? ' open' : '') + '" style="margin:0" data-tun="' + esc(id) + '">';
+    html += '<div class="tun-row" onclick="toggleTunCard(event,\'' + safeId + '\')">';
+    html += '<div class="tun-row-main"><div class="tun-name">' + esc(name) + '</div>';
+    html += '<span class="badge ltr-num">' + esc(t.mode || "—") + '</span>';
     html += '<span class="badge ' + (active ? "ok" : "bad") + '"><span class="dot"></span>' + esc(stateTxt) + '</span></div>';
-    html += '<div class="kv">';
-    html += '<div class="row"><span class="k">' + esc(d.tunEngine || "موتور") + '</span><span class="v ltr-num">' + esc(t.mode || "—") + '</span></div>';
-    html += '<div class="row"><span class="k">' + esc(d.srvRole || "نقش") + '</span><span class="v">' + esc(roleTxt) + '</span></div>';
-    html += ports;
-    if(t.sni) html += '<div class="row"><span class="k">' + esc(d.tunSni || "SNI") + '</span><span class="v ltr-num tun-sni">' + esc(t.sni) + '</span></div>';
-    html += '<div class="row"><span class="k">unit</span><span class="v ltr-num" style="font-size:11px">' + esc(t.unit || "") + '</span></div>';
-    if(t.connect_ip) html += '<div class="row"><span class="k">' + esc(d.s5ConnectIp || "Connect IP") + '</span><span class="v ltr-num">' + esc(t.connect_ip) + '</span></div>';
-    if(t.fake_sni) html += '<div class="row"><span class="k">Fake SNI</span><span class="v ltr-num">' + esc(t.fake_sni) + '</span></div>';
+    html += '<div class="tun-row-meta"><span class="ltr-num tun-ports">' + esc(compactPorts) + '</span>';
+    html += '<span class="tun-pill ltr-num" id="tunPill_' + esc(id) + '" style="color:' + esc(pingCol) + ';border-color:' + esc(pingCol) + '">' + esc(pingTxt) + '</span>';
+    html += '<span class="tun-chev">▾</span></div></div>';
+    html += '<div class="tun-body"><div class="tun-kv">';
+    html += '<span class="k">' + esc(d.tunRole || "نقش") + '</span><span class="v rtl">' + esc(roleTxt) + '</span>';
+    html += '<span class="k">' + esc(d.tunSni || "SNI") + '</span><span class="v tun-sni">' + esc(t.sni || "—") + '</span>';
+    if(t.fake_sni) html += '<span class="k">Fake SNI</span><span class="v">' + esc(t.fake_sni) + '</span>';
+    html += '<span class="k">unit</span><span class="v mono">' + esc(t.unit || "") + '</span>';
+    if(t.connect_ip) html += '<span class="k">' + esc(d.s5ConnectIp || "Connect IP") + '</span><span class="v">' + esc(t.connect_ip) + '</span>';
     html += '</div>';
+    if(!t.legacy){
+      html += '<div class="tun-auto-row"><label for="tunAuto_' + esc(id) + '">' + esc(d.autoRestartTitle || "Auto-restart") + '</label><select id="tunAuto_' + esc(id) + '" onchange="setAutoRestart(\'' + safeId + '\',this)">';
+      autoOpts.forEach(function(o){
+        html += '<option value="' + o[0] + '"' + (autoVal === o[0] ? ' selected' : '') + '>' + esc(d[o[1]] || o[0]) + '</option>';
+      });
+      html += '</select></div>';
+    }
     html += '<div class="tun-act" style="margin-top:8px;gap:4px">';
     if(!t.legacy){
       html += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent);font-size:11px;padding:4px 8px" onclick="tunnelPing(\'' + safeId + '\', this)">' + esc(d.tunPingNow || d.tunPing || "Ping") + '</button>';
@@ -2900,9 +3026,8 @@ function renderTunnelList(tunnels){
       html += '<button class="svc-btn" style="border-color:var(--bad);color:var(--bad);font-size:11px;padding:4px 8px" onclick="askDeleteTunnel()">' + esc(d.tunDeleteCard || "Delete") + '</button>';
     }
     html += '</div>';
-    var pr = _tunPingRes[id];
-    html += '<div id="tunPing_' + esc(id) + '" style="margin-top:6px;font-size:11.5px;color:' + (pr ? esc(pr.color) : 'var(--muted)') + '">' + (pr ? esc(pr.text) : '') + '</div>';
-    html += '</div>';
+    html += '<div id="tunPing_' + esc(id) + '" style="margin-top:6px;font-size:11.5px;color:' + esc(pingCol) + '">' + (pr ? esc(pr.text) : '') + '</div>';
+    html += '</div></div>';
   });
   el.innerHTML = html;
 }

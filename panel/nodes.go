@@ -820,14 +820,31 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 		"side1":    nodeSummary(entryNode),
 		"side2":    nodeSummary(exitNode),
 	}
-	// On edit, reuse the paired remote tunnel id when known so the remote side
-	// updates in place instead of spawning a duplicate tunnel.
-	remoteEditID := ""
-	if strings.TrimSpace(req.ID) != "" {
-		if lm, err := readTunnelMeta(strings.TrimSpace(req.ID)); err == nil && lm.RemoteTunnelID != "" {
-			remoteEditID = lm.RemoteTunnelID
+	// On edit, resolve each side's existing tunnel id (local id for self, the
+	// paired remote id or a name lookup for the other node) so editing updates
+	// in place and never spawns a duplicate tunnel.
+	sideEditID := func(node map[string]interface{}, role string) string {
+		if strings.TrimSpace(req.ID) == "" {
+			return ""
 		}
+		if isSelfNode(node) {
+			return req.ID
+		}
+		if lm, err := readTunnelMeta(strings.TrimSpace(req.ID)); err == nil && lm.RemoteTunnelID != "" &&
+			((lm.RemoteNodeID != "" && lm.RemoteNodeID == nodeID(node)) || lm.RemoteNodeIP == nodeStr(node, "ip")) {
+			return lm.RemoteTunnelID
+		}
+		if strings.TrimSpace(req.TunName) != "" {
+			if j, errStr := nodePostJSON(node, "/api/tunnels/find", map[string]interface{}{"name": req.TunName, "role": role}); errStr == "" && j != nil && j["ok"] == true {
+				if id, _ := j["id"].(string); id != "" {
+					return id
+				}
+			}
+		}
+		return ""
 	}
+	exitEditID := sideEditID(exitNode, "foreign")
+	entryEditID := sideEditID(entryNode, "iran")
 
 	// Exit (foreign) FIRST: listens on tunnel_port (req.Port) and emits SB2
 	// code containing ExitIP:tunnel_port.
@@ -836,8 +853,8 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	exitReq.Peer = entryIP
 	exitReq.EntryIP = entryIP
 	exitReq.ExitIP = exitIP
-	if remoteEditID != "" && !isSelfNode(exitNode) {
-		exitReq.ID = remoteEditID
+	if strings.TrimSpace(req.ID) != "" {
+		exitReq.ID = exitEditID
 	}
 	exitRes, exitOK, exitErr := applySideRes(exitNode, &exitReq, "exit/foreign (creates code)")
 	out["side2_ok"], out["side2_error"] = exitOK, exitErr
@@ -881,8 +898,8 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	entryReq.EntryIP = entryIP
 	entryReq.ExitIP = exitIP
 	entryReq.ConnectCode = code
-	if remoteEditID != "" && !isSelfNode(entryNode) {
-		entryReq.ID = remoteEditID
+	if strings.TrimSpace(req.ID) != "" {
+		entryReq.ID = entryEditID
 	}
 	entryRes, entryOK, entryErr := applySideRes(entryNode, &entryReq, "entry/iran (applies code)")
 	out["side1_ok"], out["side1_error"] = entryOK, entryErr

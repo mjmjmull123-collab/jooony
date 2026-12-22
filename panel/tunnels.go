@@ -33,7 +33,7 @@ type tunCtx struct {
 
 var (
 	tunIDRe      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-	tunUnitRe    = regexp.MustCompile(`^sb-tun-[a-z0-9][a-z0-9_-]{0,31}(-(sgo|udp))?\.service$`)
+	tunUnitRe    = regexp.MustCompile(`^sb-tun-[a-z0-9][a-z0-9_-]{0,31}(-(sgo|udp|restart))?\.(service|timer)$`)
 	legacyUnitRe = regexp.MustCompile(`^sb-tunnel(-[a-z0-9]+)?\.service$`)
 )
 
@@ -42,6 +42,82 @@ func tunnelDir(id string) string { return tunnelsRoot() + "/" + id }
 func tunUnit(id string) string   { return "sb-tun-" + id + ".service" }
 func tunHelperUnit(id, suf string) string {
 	return "sb-tun-" + id + "-" + suf + ".service"
+}
+func tunRestartTimerUnit(id string) string { return "sb-tun-" + id + "-restart.timer" }
+func tunRestartSvcUnit(id string) string   { return "sb-tun-" + id + "-restart.service" }
+
+func autoRestartAllowed(every string) bool {
+	switch every {
+	case "", "off", "1h", "2h", "6h", "12h":
+		return true
+	}
+	return false
+}
+
+// applyAutoRestartTimer writes/removes the per-tunnel systemd timer that
+// restarts only sb-tun-<id>.service. In dry-run it only manages unit files.
+func applyAutoRestartTimer(id, every string) error {
+	if !tunIDRe.MatchString(id) {
+		return fmt.Errorf("invalid tunnel id")
+	}
+	if !autoRestartAllowed(every) {
+		return fmt.Errorf("auto-restart must be one of off,1h,2h,6h,12h")
+	}
+	timer := tunRestartTimerUnit(id)
+	svc := tunRestartSvcUnit(id)
+	if every == "" || every == "off" {
+		if isLiveServer() {
+			systemctlWithTimeout(20*time.Second, "disable", "--now", timer)
+			systemctlWithTimeout(20*time.Second, "stop", timer)
+		}
+		_ = os.Remove(filepath.Join(unitDir(), timer))
+		_ = os.Remove(filepath.Join(unitDir(), svc))
+		if isLiveServer() {
+			systemctlWithTimeout(20*time.Second, "daemon-reload")
+		}
+		return nil
+	}
+	if err := os.MkdirAll(unitDir(), 0700); err != nil {
+		return err
+	}
+	scBin, err := exec.LookPath("systemctl")
+	if err != nil || scBin == "" {
+		scBin = "/usr/bin/systemctl"
+	}
+	svcBody := fmt.Sprintf(`[Unit]
+Description=sb-tun %s scheduled restart
+
+[Service]
+Type=oneshot
+ExecStart=%s restart %s
+`, id, scBin, tunUnit(id))
+	timerBody := fmt.Sprintf(`[Unit]
+Description=sb-tun %s auto-restart timer (%s)
+
+[Timer]
+OnActiveSec=%s
+OnUnitActiveSec=%s
+AccuracySec=1min
+Unit=%s
+
+[Install]
+WantedBy=timers.target
+`, id, every, every, every, svc)
+	if err := os.WriteFile(filepath.Join(unitDir(), svc), []byte(svcBody), 0644); err != nil {
+		return fmt.Errorf("write %s: %w", svc, err)
+	}
+	if err := os.WriteFile(filepath.Join(unitDir(), timer), []byte(timerBody), 0644); err != nil {
+		return fmt.Errorf("write %s: %w", timer, err)
+	}
+	if isLiveServer() {
+		if out, err := systemctlWithTimeout(20*time.Second, "daemon-reload"); err != nil {
+			return fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
+		}
+		if out, err := systemctlWithTimeout(20*time.Second, "enable", "--now", timer); err != nil {
+			return fmt.Errorf("systemctl enable --now %s failed: %s", timer, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
 }
 
 func sanitizeTunID(s string) string {
@@ -109,6 +185,7 @@ type tunnelMeta struct {
 	Fragment    string `json:"fragment"`
 	ConnectCode string `json:"connect_code"`
 	Unit        string `json:"unit"`
+	AutoRestart string `json:"auto_restart,omitempty"`
 	Created     string `json:"created"`
 	Updated     string `json:"updated"`
 
@@ -477,7 +554,8 @@ func finalizeTunnel(id, mode string) ([]string, error) {
 }
 
 func stopRemoveTunnelUnits(id string) {
-	candidates := []string{tunUnit(id), tunHelperUnit(id, "sgo"), tunHelperUnit(id, "udp")}
+	candidates := []string{tunUnit(id), tunHelperUnit(id, "sgo"), tunHelperUnit(id, "udp"),
+		tunRestartTimerUnit(id), tunRestartSvcUnit(id)}
 	if isLiveServer() {
 		for _, u := range candidates {
 			systemctlWithTimeout(20*time.Second, "stop", u)
@@ -582,7 +660,8 @@ func apiTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"connect_ip": m.ConnectIP, "sgo_port": m.SGOPort, "fragment": m.Fragment,
 			"unit": tunUnit(m.ID), "helpers": helpers, "active": act == "active",
 			"state": act, "legacy": false, "connect_code": m.ConnectCode,
-			"created": m.Created, "updated": m.Updated,
+			"auto_restart": m.AutoRestart,
+			"created":      m.Created, "updated": m.Updated,
 			"remote_node_id": m.RemoteNodeID, "remote_node_ip": m.RemoteNodeIP,
 			"remote_tunnel_id": m.RemoteTunnelID,
 		})
@@ -828,6 +907,101 @@ func normPortsLoose(s string) string {
 		return n
 	}
 	return s
+}
+
+// POST /api/tunnels/autorestart {id, every: "off"|"1h"|"2h"|"6h"|"12h"}
+func apiTunnelsAutoRestartHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !authForAPI(w, r) {
+		return
+	}
+	var body struct {
+		ID    string `json:"id"`
+		Every string `json:"every"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	id := strings.TrimSpace(body.ID)
+	every := strings.ToLower(strings.TrimSpace(body.Every))
+	if every == "0" || every == "none" {
+		every = "off"
+	}
+	if !tunIDRe.MatchString(id) {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid tunnel id"})
+		return
+	}
+	m, err := readTunnelMeta(id)
+	if err != nil {
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "tunnel not found"})
+		return
+	}
+	if !autoRestartAllowed(every) {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "auto-restart must be off, 1h, 2h, 6h or 12h"})
+		return
+	}
+	if err := applyAutoRestartTimer(id, every); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	m.AutoRestart = ""
+	if every != "off" {
+		m.AutoRestart = every
+	}
+	m.Updated = time.Now().UTC().Format(time.RFC3339)
+	if err := saveTunnelMeta(m); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "id": id, "auto_restart": every, "timer": tunRestartTimerUnit(id)})
+}
+
+// POST /api/tunnels/find {name, role} — node-token lookup used by paired edit
+// to find an existing remote tunnel id and avoid creating a duplicate.
+func apiTunnelsFindHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuthOrNodeToken(w, r) {
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+		Role string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	role := strings.TrimSpace(body.Role)
+	if name == "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "name required"})
+		return
+	}
+	for _, m := range listTunnelMetas() {
+		if !strings.EqualFold(strings.TrimSpace(m.Name), name) {
+			continue
+		}
+		if role != "" && m.Role != "" && m.Role != role {
+			continue
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "id": m.ID, "name": m.Name, "role": m.Role})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": false, "error": "tunnel not found"})
 }
 
 func apiTunnelsPingHandler(w http.ResponseWriter, r *http.Request) {

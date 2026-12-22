@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand"
 	"net"
 	"net/http"
 	"os/exec"
@@ -55,6 +56,26 @@ type pairProbeResponse struct {
 
 type probePortReq struct {
 	Ports []string `json:"ports"`
+	// Exclude ports (in edit mode) are treated as free/not-listening so a
+	// tunnel never conflicts with its own currently-bound sockets.
+	Exclude []string `json:"exclude,omitempty"`
+	// ExcludeID excludes every port of the named tunnel meta.
+	ExcludeID string `json:"exclude_id,omitempty"`
+}
+
+func probeExcludeSet(list []string, id string) map[int]bool {
+	out := map[int]bool{}
+	for p := range parsePortSet(strings.Join(list, " ")) {
+		out[p] = true
+	}
+	if id != "" && id != "legacy" && tunIDRe.MatchString(id) {
+		if m, err := readTunnelMeta(id); err == nil {
+			for p := range tunnelListenPorts(m.Port, m.Ports) {
+				out[p] = true
+			}
+		}
+	}
+	return out
 }
 
 type probePortItem struct {
@@ -313,12 +334,17 @@ func apiProbeListenHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res := []map[string]interface{}{}
+	excl := probeExcludeSet(body.Exclude, body.ExcludeID)
 	for _, raw := range body.Ports {
 		p := strings.TrimSpace(strings.SplitN(raw, "/", 2)[0])
 		if !validPortNum(p) {
 			continue
 		}
 		listening := false
+		if excl[atoiSafe(p)] {
+			res = append(res, map[string]interface{}{"port": p, "listening": false, "excluded": true})
+			continue
+		}
 		if conn, err := net.DialTimeout("tcp", "127.0.0.1:"+p, 800*time.Millisecond); err == nil {
 			listening = true
 			_ = conn.Close()
@@ -342,8 +368,10 @@ func apiProbeExitPortsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		ExitIP string   `json:"exit_ip"`
-		Ports  []string `json:"ports"`
+		ExitIP  string   `json:"exit_ip"`
+		NodeID  string   `json:"node_id"`
+		Ports   []string `json:"ports"`
+		Exclude []string `json:"exclude,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -361,57 +389,49 @@ func apiProbeExitPortsHandler(w http.ResponseWriter, r *http.Request) {
 			ports = append(ports, p)
 		}
 	}
-	bodyBytes, _ := json.Marshal(map[string]interface{}{"ports": ports})
+	bodyBytes, _ := json.Marshal(map[string]interface{}{"ports": ports, "exclude": body.Exclude})
 	nodeMu.Lock()
 	sv := readServers()
 	nodes := sv["nodes"].([]map[string]interface{})
 	nodeMu.Unlock()
 	var target map[string]interface{}
-	if n, ok := findNode(nodes, "", strings.TrimSpace(body.ExitIP)); ok {
-		target = n
+	if strings.TrimSpace(body.NodeID) != "" {
+		if n, ok := findNode(nodes, strings.TrimSpace(body.NodeID), ""); ok {
+			target = n
+		}
 	}
-	if target == nil || !nodeBool(target, "online") {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit node not registered or offline"})
+	if target == nil {
+		if n, ok := findNode(nodes, "", strings.TrimSpace(body.ExitIP)); ok {
+			target = n
+		}
+	}
+	if target == nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not registered (id/ip not found)"})
 		return
 	}
 	if isSelfNode(target) {
 		req, _ := http.NewRequest(http.MethodPost, "http://127.0.0.1:"+getPanelPort()+"/api/probe/listen", bytes.NewReader(bodyBytes))
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Node-Token", nodeTokenValue())
-		if resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req); err == nil {
-			defer resp.Body.Close()
-			rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-			var j map[string]interface{}
-			if json.Unmarshal(rb, &j) == nil && j["ok"] == true {
-				j["via"] = "self"
-				writeJSON(w, j)
-				return
-			}
+		resp, err := (&http.Client{Timeout: 8 * time.Second}).Do(req)
+		if err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "local listen check failed: " + err.Error()})
+			return
 		}
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "local listen check failed"})
+		defer resp.Body.Close()
+		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		var j map[string]interface{}
+		if resp.StatusCode == http.StatusOK && json.Unmarshal(rb, &j) == nil && j["ok"] == true {
+			j["via"] = "self"
+			writeJSON(w, j)
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "local listen check failed (status " + strconv.Itoa(resp.StatusCode) + ")"})
 		return
 	}
-	url := "http://" + net.JoinHostPort(nodeStr(target, "ip"), nodeStr(target, "port")) + "/api/probe/listen"
-	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(bodyBytes))
-	req.Header.Set("Content-Type", "application/json")
-	tok := nodeStr(target, "token")
-	if tok == "" {
-		tok = nodeTokenValue()
-	}
-	req.Header.Set("X-Node-Token", tok)
-	resp, err := (&http.Client{Timeout: 6 * time.Second}).Do(req)
-	if err != nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit node unreachable"})
-		return
-	}
-	defer resp.Body.Close()
-	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode != http.StatusOK {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "exit node runs an older version"})
-		return
-	}
-	var j map[string]interface{}
-	if err := json.Unmarshal(rb, &j); err != nil || j["ok"] != true {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid exit node response"})
+	j, errStr := nodePostJSON(target, "/api/probe/listen", map[string]interface{}{"ports": ports, "exclude": body.Exclude})
+	if errStr != "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": errStr})
 		return
 	}
 	j["via"] = "node"
@@ -434,6 +454,7 @@ func apiProbePortsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seen := map[string]bool{}
+	excl := probeExcludeSet(body.Exclude, body.ExcludeID)
 	var items []probePortItem
 	for _, raw := range body.Ports {
 		raw = strings.TrimSpace(raw)
@@ -458,10 +479,111 @@ func apiProbePortsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[key] = true
 		item := probePortItem{Port: tok, Proto: proto}
-		item.Free, item.Busy, item.Detail = portIsFree(tok, proto)
+		if excl[atoiSafe(tok)] {
+			item.Free, item.Busy, item.Detail = true, false, "current tunnel (excluded)"
+		} else {
+			item.Free, item.Busy, item.Detail = portIsFree(tok, proto)
+		}
 		items = append(items, item)
 	}
 	writeJSON(w, probePortResponse{Ok: true, Results: items})
+}
+
+func atoiSafe(s string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(s))
+	return n
+}
+
+// randomBlockedPorts collects ports a random picker must avoid: reserved panel
+// ports, active tunnel ports (+SNI expansion), their +1 UDP companions, and
+// caller-supplied exclusions.
+func randomBlockedPorts(extra []string) map[int]bool {
+	out := map[int]bool{}
+	for _, p := range []string{"22", "80", "443", getPanelPort()} {
+		if n := atoiSafe(p); n > 0 {
+			out[n] = true
+			out[n+1] = true
+		}
+	}
+	for _, m := range listTunnelMetas() {
+		if tunnelActive(m) != "active" {
+			continue
+		}
+		set := tunnelListenPortsRole(m.Role, m.Port, m.Ports)
+		expandSNIPorts(set, m.Port, m.SNIList, m.Role, m.Mode)
+		for p := range set {
+			out[p] = true
+			out[p+1] = true
+		}
+	}
+	for raw := range parsePortSet(strings.Join(extra, " ")) {
+		out[raw] = true
+		out[raw+1] = true
+	}
+	return out
+}
+
+// pickRandomPort selects an unused high TCP/UDP port. kind "fwd" also reserves
+// candidate+1 for the optional UDP forward inbound. The check callback does
+// the real socket probe (injectable for tests).
+func pickRandomPort(kind string, blocked map[int]bool, check func(port int) bool) (string, error) {
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	for i := 0; i < 500; i++ {
+		p := 20000 + rng.Intn(40000)
+		if blocked[p] || blocked[p+1] {
+			continue
+		}
+		if !check(p) {
+			continue
+		}
+		if kind == "fwd" && !check(p+1) {
+			continue
+		}
+		return strconv.Itoa(p), nil
+	}
+	return "", fmt.Errorf("no free random port found")
+}
+
+// POST /api/probe/random-port {kind:"tunnel"|"fwd", exclude:[...], mode}
+func apiProbeRandomPortHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Kind    string   `json:"kind"`
+		Mode    string   `json:"mode"`
+		Exclude []string `json:"exclude"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	kind := strings.ToLower(strings.TrimSpace(body.Kind))
+	if kind != "fwd" {
+		kind = "tunnel"
+	}
+	blocked := randomBlockedPorts(body.Exclude)
+	check := func(p int) bool {
+		sp := strconv.Itoa(p)
+		if kind == "fwd" {
+			free, _, _ := portIsFree(sp, "tcp")
+			return free
+		}
+		ft, _, _ := portIsFree(sp, "tcp")
+		if !ft {
+			return false
+		}
+		// tunnel port may be UDP (hysteria2) — require UDP free too.
+		fu, _, _ := portIsFree(sp, "udp")
+		return fu
+	}
+	port, err := pickRandomPort(kind, blocked, check)
+	if err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "port": port, "kind": kind})
 }
 
 func portIsFree(port, proto string) (free, busy bool, detail string) {
