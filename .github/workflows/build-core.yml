@@ -1,0 +1,90 @@
+name: build-core
+
+on:
+  push:
+    paths:
+      - 'core/**'
+      - '.github/workflows/build-core.yml'
+    tags:
+      - 'core-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: cargo test
+        run: cargo test --manifest-path core/Cargo.toml --verbose
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            asset: jooony-core-linux-amd64
+            cc: musl-gcc
+          - target: aarch64-unknown-linux-musl
+            asset: jooony-core-linux-arm64
+            cc: aarch64-linux-gnu-gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: ${{ matrix.target }}
+      - name: Install cross C toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools gcc-aarch64-linux-gnu
+      - name: Build release
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: aarch64-linux-gnu-gcc
+          AR_aarch64_unknown_linux_musl: aarch64-linux-gnu-ar
+        run: cargo build --release --manifest-path core/Cargo.toml --target ${{ matrix.target }}
+      - name: Stage artifact
+        run: |
+          mkdir -p dist
+          cp "core/target/${{ matrix.target }}/release/jooony-core" "dist/${{ matrix.asset }}"
+          chmod +x "dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/core-v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach binaries to core release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/jooony-core-linux-*
+          name: jooony-core ${{ github.ref_name }}
+          body: |
+            Automated musl builds of jooony-core ${{ github.ref_name }}.
+            - jooony-core-linux-amd64 (x86_64-unknown-linux-musl)
+            - jooony-core-linux-arm64 (aarch64-unknown-linux-musl)
+          # keep the Go panel release (v1.4.1) as the repo's Latest release
+          make_latest: false
+          token: ${{ secrets.GITHUB_TOKEN }}
