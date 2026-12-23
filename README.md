@@ -1,9 +1,17 @@
-# jooony-panel — v1.4.1
+# jooony-panel — v1.5.0
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)**.
 One command installs the panel, generates a password + `NODE_TOKEN`, and prints the Web Panel URL. No Docker, no bloated dependencies — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
 نسخهٔ فارسی: [README_FA.md](README_FA.md)
+
+## v1.5.0 highlights
+
+- **New «هسته جونی» (jooony-core) tab** — a separate, compact tab in the Warm Daylight navigation (now 5 short tabs: Dashboard / Core / Servers / Settings / Reports) for running the Rust chameleon core alongside existing tunnels. Existing sing-box / anytls / reality / sni-spoof / hysteria2 tunnels are untouched.
+- **Core binary manager** — checks `binPath("jooony-core")` and shows the installed version (`jooony-core version`); one-click **Install / Update** downloads the matching prebuilt binary (`jooony-core-linux-amd64` / `jooony-core-linux-arm64`) strictly from GitHub Releases (`core-v*`, default `core-v0.1.0`), `chmod +x`, verifies with `version`. Works for this node and for registered remote nodes.
+- **Isolated jooony-core tunnels** — separate systemd prefix `jc-tun-<id>.service` and config dir `$SB_DIR/core-tunnels/<id>/` (never collides with `sb-tun-*`), paired create across Iran (entry) and Foreign (exit) nodes, real keys from `jooony-core genkey`, forwarded ports reuse the v1.4.1 multi-port/range parser, `direct` and `reverse` directions, `tcp` / `tls` / `httpupgrade` / `ws` / `auto` transports with optional SNI + `ws_path`, IPv4 and IPv6 (bracketed) peers, and the 4 profiles (balanced / fast / stealth / extreme) with Iran/Exit min CPU/RAM recommendations loaded from `jooony-core --list-profiles` (static fallback before install). Config JSON matches `core/src/config.rs` exactly.
+- **Per-card actions** — Start / Stop / Restart, Health status from the loopback `health_listen` JSON, and paired Delete that cleans the local side even when the peer is offline.
+- **Offline node delete fix** — deleting a node (e.g. an unreachable/pending node stuck in «در انتظار اتصال») now always succeeds on the mother panel: the node record write is locked against concurrent refresh, no remote HTTP validation is performed, stale paired-tunnel references pointing at the deleted node are unlinked (reported back to the UI) without touching unrelated active tunnels or configs, and the UI confirms + surfaces errors instead of silently swallowing them.
 
 ## v1.4.1 highlights
 

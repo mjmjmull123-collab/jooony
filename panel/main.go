@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.4.1"
+const panelVersion = "1.5.0"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -2495,16 +2495,56 @@ func addServerNode(node map[string]interface{}) (string, error) {
 	return id, nil
 }
 
-func deleteServerNode(id string) error {
+// deleteServerNode removes a node record from the mother panel. It holds
+// nodeMu for the whole read-modify-write (so a concurrent refreshAllNodes can
+// never save the stale node list back and resurrect it) and NEVER contacts the
+// remote node: an offline / powered-off / stale-token node always deletes.
+// Paired tunnel metas pointing at the deleted node are unlinked (remote_*
+// fields cleared) so they no longer block on remote HTTP deletes; their configs
+// and services stay untouched.
+func deleteServerNode(id string) ([]string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("node id required")
+	}
+	nodeMu.Lock()
 	res := readServers()
 	nodes := res["nodes"].([]map[string]interface{})
 	filtered := make([]map[string]interface{}, 0, len(nodes))
+	ip := ""
 	for _, n := range nodes {
-		if n["id"] != id {
-			filtered = append(filtered, n)
+		if nodeID(n) == id {
+			ip = nodeStr(n, "ip")
+			continue
+		}
+		filtered = append(filtered, n)
+	}
+	err := saveServers(filtered)
+	nodeMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return unlinkNodeTunnels(id, ip), nil
+}
+
+// unlinkNodeTunnels clears stale paired references to a deleted node on
+// sb-tun-* tunnel metas. Unrelated tunnels are left untouched.
+func unlinkNodeTunnels(nid, nip string) []string {
+	var unlinked []string
+	for _, m := range listTunnelMetas() {
+		if m.RemoteTunnelID == "" && m.RemoteNodeID == "" && m.RemoteNodeIP == "" {
+			continue
+		}
+		match := (nid != "" && m.RemoteNodeID == nid) || (nip != "" && m.RemoteNodeIP == nip)
+		if !match {
+			continue
+		}
+		m.RemoteNodeID, m.RemoteNodeIP, m.RemoteTunnelID = "", "", ""
+		if err := saveTunnelMeta(m); err == nil {
+			unlinked = append(unlinked, m.ID)
 		}
 	}
-	return saveServers(filtered)
+	return unlinked
 }
 
 // DELETE /api/servers/{id} — remove node (also wired under PANEL_PATH prefix)
@@ -2516,12 +2556,16 @@ func apiServersDeleteHandler(w http.ResponseWriter, r *http.Request, id string) 
 	if !requireAuth(w, r) {
 		return
 	}
-	if err := deleteServerNode(id); err != nil {
+	unlinked, err := deleteServerNode(id)
+	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "id": id})
+	if unlinked == nil {
+		unlinked = []string{}
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "id": id, "unlinked_tunnels": unlinked})
 }
 
 // GET /download/jooony-panel-linux-{arch} — serve this panel's own running
@@ -2760,6 +2804,8 @@ func main() {
 	mux.HandleFunc("/api/tunnels/watchdog", apiTunnelsWatchdogHandler)
 	mux.HandleFunc("/api/tunnels/health", apiTunnelsHealthHandler)
 	mux.HandleFunc("/api/tunnels/find", apiTunnelsFindHandler)
+	mux.HandleFunc("/api/core", apiCoreHandler)
+	mux.HandleFunc("/api/core/", apiCoreHandler)
 	mux.HandleFunc("/api/tuning/probe-pair", apiTuningProbePairHandler)
 	mux.HandleFunc("/api/tuning/", apiTuningHandler)
 	mux.HandleFunc("/install-node.sh", apiInstallNodeScriptHandler)
@@ -2792,6 +2838,10 @@ func main() {
 			default:
 				// API routes under prefix
 				// Net/http won't re-route, so handle inline
+				if sub == "api/core" || strings.HasPrefix(sub, "api/core/") {
+					apiCoreDispatch(w, r, strings.TrimPrefix(sub, "api/"))
+					return
+				}
 				if strings.HasPrefix(sub, "api/servers/") {
 					id := strings.TrimPrefix(sub, "api/servers/")
 					if id != "" && !strings.Contains(id, "/") && r.Method == http.MethodDelete {

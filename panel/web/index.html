@@ -534,6 +534,17 @@ details.acc[open] > summary{margin-bottom:10px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
+/* ---------- jooony-core tab ---------- */
+.jc-form{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+.jc-form .field input,.jc-form .field select{height:42px;border-radius:11px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);font-size:13.5px;padding:0 12px;width:100%;font-family:inherit}
+.jc-form .field input{direction:ltr;text-align:left}
+.jc-form .jc-full{grid-column:1/-1}
+.jc-row{display:flex;gap:10px;flex-wrap:wrap}
+.jc-row .field{flex:1;min-width:130px}
+.jc-row .field select,.jc-row .field input{height:40px;border-radius:11px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);font-size:13px;padding:0 10px;width:100%;font-family:inherit}
+#panel-core details.card summary{cursor:pointer;font-size:13px;font-weight:800;color:var(--accent);list-style:none}
+#panel-core details.card summary::-webkit-details-marker{display:none}
+@media (max-width:520px){.jc-form{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -562,7 +573,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.4.1</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.5.0</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -573,6 +584,7 @@ details.acc[open] > summary{margin-bottom:10px}
 
   <nav class="top-nav" role="tablist">
     <button class="tab active" data-tab="overview"><span class="icon">◉</span><span data-i18n="tabOverview">داشبورد</span></button>
+    <button class="tab" data-tab="core"><span class="icon">◈</span><span data-i18n="tabCore">هسته جونی</span></button>
     <button class="tab" data-tab="servers"><span class="icon">▤</span><span data-i18n="tabServers">سرورها</span></button>
     <button class="tab" data-tab="settings"><span class="icon">⚙</span><span data-i18n="tabSettings">تنظیمات</span></button>
     <button class="tab" data-tab="reports"><span class="icon">▦</span><span data-i18n="tabReports">گزارش‌ها</span></button>
@@ -822,6 +834,46 @@ details.acc[open] > summary{margin-bottom:10px}
       </div>
     </section>
 
+    <!-- jooony-core -->
+    <section class="panel" id="panel-core">
+      <div class="card" id="jcBinCard">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="jcTitle">هسته جونی (jooony-core)</div>
+          <span class="chip" id="jcBinChip">—</span>
+        </div>
+        <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
+        <div class="jc-row">
+          <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.0"></div>
+        </div>
+        <div class="btn-row" style="margin-top:10px;align-items:center">
+          <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
+          <span id="jcInstallMsg" class="hint"></span>
+        </div>
+      </div>
+
+      <details class="card section-gap" id="jcNewCard">
+        <summary data-i18n="jcNewTitle">+ تانل هسته جونی جدید</summary>
+        <div class="jc-form" style="margin-top:12px">
+          <div class="field"><label data-i18n="jcName">نام</label><input id="jcName" placeholder="core1"></div>
+          <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
+          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport"><option>tcp</option><option>tls</option><option>httpupgrade</option><option>ws</option><option>auto</option></select></div>
+          <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
+          <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><input id="jcPort" placeholder="8443"></div>
+          <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
+          <div class="field"><label data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
+          <div class="field"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
+          <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
+          <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
+          <div class="jc-full hint" id="jcProfHint"></div>
+          <div class="jc-full"><button class="btn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
+        </div>
+        <div id="jcMsg" class="hint" style="margin-top:8px"></div>
+      </details>
+
+      <div id="jcList" class="section-gap"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+    </section>
+
     <!-- Servers -->
     <section class="panel" id="panel-servers">
       <div class="card">
@@ -995,6 +1047,7 @@ details.acc[open] > summary{margin-bottom:10px}
 
   <nav class="bottom-nav" role="tablist">
     <button class="tab bottom-nav-item active" data-tab="overview"><span class="icon">◉</span><span class="label" data-i18n="tabOverview">داشبورد</span></button>
+    <button class="tab bottom-nav-item" data-tab="core"><span class="icon">◈</span><span class="label" data-i18n="tabCore">هسته جونی</span></button>
     <button class="tab bottom-nav-item" data-tab="servers"><span class="icon">▤</span><span class="label" data-i18n="tabServers">سرورها</span></button>
     <button class="tab bottom-nav-item" data-tab="settings"><span class="icon">⚙</span><span class="label" data-i18n="tabSettings">تنظیمات</span></button>
     <button class="tab bottom-nav-item" data-tab="reports"><span class="icon">▦</span><span class="label" data-i18n="tabReports">گزارش‌ها</span></button>
@@ -1007,6 +1060,13 @@ var I18N = {
     loginTitle:"ورود به پنل", loginSub:"مدیریت تانل‌ها و وضعیت سرور", password:"رمز عبور",
     loginBtn:"ورود", wrongPass:"رمز عبور اشتباه است", logout:"خروج",
     tabOverview:"داشبورد", tabTunnels:"تونل‌ها", tabServers:"سرورها", tabSettings:"تنظیمات", tabReports:"گزارش‌ها",
+    tabCore:"هسته جونی", jcTitle:"هسته جونی (jooony-core)", jcTarget:"هدف نصب", jcTag:"تگ انتشار (GitHub Releases)",
+    jcInstall:"نصب / به‌روزرسانی", jcInstalled:"نصب‌شده", jcNotInstalled:"نصب نشده", jcInstallOk:"نصب شد ✓", jcInstalling:"در حال دانلود و نصب…",
+    jcNewTitle:"+ تانل هسته جونی جدید", jcName:"نام", jcMode:"جهت", jcDirect:"مستقیم (ایران → خارج)", jcReverse:"معکوس (خارج → ایران)",
+    jcTransport:"ترنسپورت", jcProfile:"پروفایل", jcTunPort:"پورت تانل", jcPorts:"پورت‌های فوروارد", jcSniL:"SNI (اختیاری)", jcWsL:"ws_path (اختیاری)",
+    jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده",
+    jcHealthBtn:"سلامت", jcDelConfirm:"تانل هسته جونی حذف شود؟", jcSelfTarget:"همین سرور",
+    jcRec:"ایران: %s هسته/%s مگ · خارج: %s هسته/%s مگ", jcNoServers:"ابتدا سرورها را در تب سرورها اضافه/ثبت کنید",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
     repTunnels:"وضعیت تانل‌ها", repProbe:"آخرین سنجش مسیر", repOptimizer:"آخرین وضعیت بهینه‌سازی", repSni:"وضعیت SNI",
@@ -1164,6 +1224,13 @@ var I18N = {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
     loginBtn:"Sign in", wrongPass:"Wrong password", logout:"Logout",
     tabOverview:"Overview", tabTunnels:"Tunnels", tabServers:"Servers", tabSettings:"Settings", tabReports:"Reports",
+    tabCore:"Core", jcTitle:"Jooony Core (هسته جونی)", jcTarget:"Install target", jcTag:"Release tag (GitHub Releases)",
+    jcInstall:"Install / Update", jcInstalled:"Installed", jcNotInstalled:"Not installed", jcInstallOk:"Installed ✓", jcInstalling:"Downloading & installing…",
+    jcNewTitle:"+ New jooony-core tunnel", jcName:"Name", jcMode:"Direction", jcDirect:"direct (Iran → Foreign)", jcReverse:"reverse (Foreign → Iran)",
+    jcTransport:"Transport", jcProfile:"Profile", jcTunPort:"Tunnel port", jcPorts:"Forward ports", jcSniL:"SNI (optional)", jcWsL:"ws_path (optional)",
+    jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet",
+    jcHealthBtn:"Health", jcDelConfirm:"Delete jooony-core tunnel?", jcSelfTarget:"This server",
+    jcRec:"Iran: %s vCPU/%s MB · Exit: %s vCPU/%s MB", jcNoServers:"Register servers in the Servers tab first",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
     repTunnels:"Tunnel health", repProbe:"Latest path probe", repOptimizer:"Latest optimizer status", repSni:"SNI status",
@@ -1407,6 +1474,191 @@ document.getElementById("loginForm").addEventListener("submit", async function(e
   }
 });
 
+/* ---- jooony-core tab ---- */
+var _jcProfiles = [];
+function jcVal(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
+function jcMsg(txt, bad){ var el = document.getElementById("jcMsg"); if(!el) return; el.textContent = txt || ""; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
+function jcProfHint(){
+  var d = I18N[lang], sel = jcVal("jcProfile"), el = document.getElementById("jcProfHint");
+  if(!el) return;
+  var p = _jcProfiles.filter(function(x){ return x && x.name === sel; })[0];
+  if(!p || !p.recommended){ el.textContent = ""; return; }
+  var r = p.recommended.iran || {}, rx = p.recommended.exit || {};
+  el.textContent = (d.jcRec || "").replace("%s", r.vcpu).replace("%s", r.ram_mb).replace("%s", rx.vcpu).replace("%s", rx.ram_mb);
+}
+function jcFillSelect(id, items){
+  var el = document.getElementById(id);
+  if(!el) return;
+  var cur = el.value;
+  el.innerHTML = items.map(function(it){ return '<option value="' + esc(it.v) + '">' + esc(it.t) + '</option>'; }).join("");
+  if(cur && items.some(function(it){ return it.v === cur; })) el.value = cur;
+}
+function loadCore(){
+  loadJCInfo();
+  loadJCTunnels();
+  fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    var d = I18N[lang];
+    _serversCache = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
+    var opts = _serversCache.filter(function(n){ return n && n.ip; }).map(function(n){
+      return {v: n.id, t: (n.name || n.ip) + " (" + (n.ip || "") + ")" + (n.is_self ? " · " + (d.jcSelfTarget || "") : "")};
+    });
+    jcFillSelect("jcEntry", opts);
+    jcFillSelect("jcExit", opts);
+    jcFillSelect("jcTarget", [{v:"", t: d.jcSelfTarget || "This server"}].concat(opts));
+    if(!opts.length) jcMsg(d.jcNoServers || "", true);
+  }).catch(function(){});
+}
+function loadJCInfo(){
+  var d = I18N[lang];
+  fetch("/api/core", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j || !j.ok) return;
+    var chip = document.getElementById("jcBinChip");
+    if(chip){
+      chip.textContent = j.installed ? ((d.jcInstalled || "Installed") + " v" + j.version) : (d.jcNotInstalled || "Not installed");
+      chip.className = "chip " + (j.installed ? "ok" : "bad");
+    }
+    var bp = document.getElementById("jcBinPath");
+    if(bp) bp.textContent = (j.bin_path || "") + " · " + (j.arch || "");
+    _jcProfiles = Array.isArray(j.profiles) ? j.profiles : [];
+    var ps = document.getElementById("jcProfile");
+    if(ps){
+      var cur = ps.value;
+      ps.innerHTML = _jcProfiles.map(function(p){
+        var lbl = (lang === "fa" ? (p.label_fa || p.name) : (p.label_en || p.name));
+        return '<option value="' + esc(p.name) + '">' + esc(lbl) + ' (' + esc(p.name) + ')</option>';
+      }).join("");
+      if(cur && _jcProfiles.some(function(p){ return p.name === cur; })) ps.value = cur;
+    }
+    jcProfHint();
+  }).catch(function(){});
+}
+function jcInstall(btn){
+  var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
+  var tag = jcVal("jcTag") || "core-v0.1.0", sid = jcVal("jcTarget");
+  if(btn) btn.disabled = true;
+  if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
+  fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(msg){
+      msg.textContent = (j && j.ok) ? ((d.jcInstallOk || "Installed") + " v" + (j.version || "")) : ((j && j.error) || "error");
+      msg.style.color = (j && j.ok) ? "var(--ok)" : "var(--bad)";
+    }
+    loadJCInfo();
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    if(msg){ msg.textContent = (e && e.message) || "error"; msg.style.color = "var(--bad)"; }
+  });
+}
+function loadJCTunnels(){
+  var el = document.getElementById("jcList");
+  if(!el) return;
+  var d = I18N[lang];
+  fetch("/api/core/tunnels", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j || !j.ok){ el.innerHTML = '<div class="empty">' + esc((j && j.error) || "error") + '</div>'; return; }
+    var ts = j.tunnels || [];
+    if(!ts.length){ el.innerHTML = '<div class="card"><div class="empty">' + esc(d.jcNone || "No jooony-core tunnels") + '</div></div>'; return; }
+    var html = '';
+    ts.forEach(function(t){
+      var id = t.id || "";
+      var safe = String(id).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      var up = t.active === true;
+      html += '<div class="card jc-card" data-jc="' + esc(id) + '">';
+      html += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:15px">' + esc(t.name || id) + '</div>';
+      html += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (up ? "ok" : "") + '">' + esc(up ? (d.active || "فعال") : (t.state || "inactive")) + '</span>';
+      html += '<span class="chip accent">' + esc(t.mode === "reverse" ? (d.jcReverse || "reverse") : (d.jcDirect || "direct")) + '</span>';
+      html += '<span class="chip">' + esc(t.transport || "") + '</span><span class="chip">' + esc(t.profile || "") + '</span></div></div>';
+      html += '<span class="chip ltr-num">' + esc(t.unit || "") + '</span></div>';
+      html += '<div class="dash-meta" style="margin-top:8px"><span>' + esc(d.jcTunPort || "Port") + ': <b class="ltr-num">' + esc(t.tunnel_port || "") + '</b></span>';
+      html += '<span>' + esc(d.jcPorts || "Ports") + ': <b class="ltr-num">' + esc(t.ports || "") + '</b></span>';
+      if(t.peer_ip) html += '<span>peer: <b class="ltr-num">' + esc(t.peer_ip) + '</b></span>';
+      html += '</div>';
+      html += '<div class="btn-row" style="margin-top:8px">';
+      html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'start\',this)">' + esc(d.tunStart || d.start || "Start") + '</button>';
+      html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'stop\',this)">' + esc(d.tunStop || d.stop || "Stop") + '</button>';
+      html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'restart\',this)">' + esc(d.tunRestart || d.restart || "Restart") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent)" onclick="jcHealth(\'' + safe + '\',this)">' + esc(d.jcHealthBtn || "Health") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--bad);color:var(--bad)" onclick="jcDelete(\'' + safe + '\')">' + esc(d.tunDeleteCard || d.srvDel || "Delete") + '</button>';
+      html += '</div><div id="jcH_' + esc(id) + '" class="hint" style="margin-top:6px"></div></div>';
+    });
+    el.innerHTML = html;
+  }).catch(function(e){ el.innerHTML = '<div class="card"><div class="empty">' + esc((e && e.message) || "error") + '</div></div>'; });
+}
+function jcAction(id, action, btn){
+  if(btn) btn.disabled = true;
+  fetch("/api/core/tunnels/action", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id, action: action})})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    var h = document.getElementById("jcH_" + id);
+    if(j && !j.ok && h){ h.textContent = j.error || "error"; h.style.color = "var(--bad)"; }
+    loadJCTunnels();
+  }).catch(function(){ if(btn) btn.disabled = false; });
+}
+function jcHealth(id, btn){
+  var h = document.getElementById("jcH_" + id);
+  if(btn) btn.disabled = true;
+  fetch("/api/core/health?id=" + encodeURIComponent(id), {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!h) return;
+    if(!j || !j.ok){ h.textContent = (j && j.error) || "error"; h.style.color = "var(--bad)"; return; }
+    var hh = j.health || {}, txt = "";
+    if(hh && hh.ok){
+      txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
+      h.style.color = "var(--ok)";
+    } else {
+      txt = (j.state || "inactive") + (j.health_error ? " · " + j.health_error : "");
+      h.style.color = j.active ? "var(--warn)" : "var(--muted)";
+    }
+    h.textContent = txt;
+  }).catch(function(e){ if(btn) btn.disabled = false; if(h){ h.textContent = (e && e.message) || "error"; h.style.color = "var(--bad)"; } });
+}
+function jcCreate(btn){
+  var d = I18N[lang];
+  var body = {
+    name: jcVal("jcName"), mode: jcVal("jcMode"), transport: jcVal("jcTransport"),
+    profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"),
+    sni: jcVal("jcSni"), ws_path: jcVal("jcWsPath"), entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit")
+  };
+  if(btn) btn.disabled = true;
+  jcMsg("…", false);
+  fetch("/api/core/tunnels/create", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify(body)})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(j && j.ok){
+      jcMsg((d.jcInstallOk || "OK") + " — " + (j.unit || ""), false);
+      var nm = document.getElementById("jcName"); if(nm) nm.value = "";
+      loadJCTunnels();
+    } else {
+      jcMsg((j && j.error) || "error", true);
+    }
+  }).catch(function(e){ if(btn) btn.disabled = false; jcMsg((e && e.message) || "error", true); });
+}
+function jcDelete(id){
+  var d = I18N[lang];
+  if(!confirm(d.jcDelConfirm || "Delete?")) return;
+  fetch("/api/core/tunnels/delete", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id})})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+  .then(function(j){
+    if(j && j.ok && j.remote_ok === false && j.remote_error){
+      alert((lang === "fa" ? "حذف محلی انجام شد؛ سمت مقابل: " : "Local deleted; peer: ") + j.remote_error);
+    } else if(!j || !j.ok){
+      alert((j && j.error) || (lang === "fa" ? "حذف ناموفق بود" : "Delete failed"));
+    }
+    loadJCTunnels();
+  }).catch(function(e){ alert((e && e.message) || "error"); });
+}
+
 /* ---- tabs ---- */
 document.querySelectorAll(".tab").forEach(function(t){
   t.addEventListener("click", function(){
@@ -1417,6 +1669,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     if(p) p.classList.add("active");
     var tab = t.getAttribute("data-tab");
     if(tab === "settings"){ checkUpdate(); loadTuningTargets(); }
+    if(tab === "core"){ loadCore(); }
     if(tab === "servers"){ loadServers(); }
     if(tab === "overview"){ loadDashNodes(); loadSNI(); refreshTunnel(); }
     if(tab === "reports"){ renderReports(); loadLogs(); loadTunnels(); loadSNI(); loadDashNodes(); }
@@ -1620,7 +1873,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.4.1";
+var panelVersion = "1.5.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -4228,9 +4481,19 @@ function copySrvInstallCmd(btn){
 }
 
 function deleteServer(id){
+  var fa = lang === "fa";
+  if(!confirm(fa ? "این نود حذف شود؟" : "Delete this node?")) return;
   fetch("/api/servers/" + encodeURIComponent(id), {method:"DELETE", credentials:"same-origin"})
-  .then(function(r){ return r.json(); })
-  .then(function(j){ if(j && j.ok) loadServers(); }).catch(function(){});
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+  .then(function(j){
+    if(j && j.ok){
+      var u = (j.unlinked_tunnels && j.unlinked_tunnels.length) ? j.unlinked_tunnels.join(", ") : "";
+      if(u) alert((fa ? "نود حذف شد. ارجاع تانل‌های جفت‌شده آزاد شد: " : "Node deleted. Unlinked paired tunnels: ") + u);
+      loadServers();
+    } else {
+      alert((j && j.error) || (fa ? "حذف نود ناموفق بود" : "Delete failed"));
+    }
+  }).catch(function(e){ alert((e && e.message) || "error"); });
 }
 
 function updateAllNodes(){
