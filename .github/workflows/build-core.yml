@@ -70,6 +70,7 @@ jobs:
             case "$a" in
               --target=*) ;;
               -target) skip=1 ;;
+              *fix-cortex-a53-843419*) ;;  # rustc aarch64 flag zig's linker rejects
               *) out+=("$a") ;;
             esac
           done
