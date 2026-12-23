@@ -1,0 +1,17 @@
+name: build-core-release
+
+# Tag-only trigger: a push filter combining `paths` and `tags` would only fire
+# for the tag side, so branch pushes live in build-core.yml and tags call it.
+on:
+  push:
+    tags:
+      - 'core-v*'
+
+jobs:
+  call:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/build-core.yml
+    with:
+      release: true
+    secrets: inherit
