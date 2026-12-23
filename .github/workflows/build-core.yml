@@ -74,7 +74,8 @@ jobs:
               *) out+=("$a") ;;
             esac
           done
-          exec zig cc -target aarch64-linux-musl "${out[@]}"
+          # rustc supplies its own musl crt objects; skip zig's to avoid duplicate _start/_init
+          exec zig cc -target aarch64-linux-musl -nostartfiles "${out[@]}"
           EOF
           sudo tee /usr/local/bin/aarch64-musl-ar >/dev/null <<'EOF'
           #!/bin/sh
