@@ -516,6 +516,14 @@ func randomBlockedPorts(extra []string) map[int]bool {
 			out[p+1] = true
 		}
 	}
+	// jooony-core tunnels (jc-tun-*) reserve tunnel port, forward ports and
+	// their loopback health port.
+	for _, m := range listJCMetas() {
+		for p := range jcTunnelPorts(m) {
+			out[p] = true
+			out[p+1] = true
+		}
+	}
 	for raw := range parsePortSet(strings.Join(extra, " ")) {
 		out[raw] = true
 		out[raw+1] = true

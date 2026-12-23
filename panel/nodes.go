@@ -215,7 +215,13 @@ func ensureSelfRegistered() error {
 	for _, n := range nodes {
 		if n["id"] == selfNodeID {
 			n["name"] = me["name"]
-			n["ip"] = me["ip"]
+			// Never overwrite a known public IP with the 127.0.0.1 fallback
+			// (detectLocalIPs returns "" on NAT/private-only hosts).
+			meIP, _ := me["ip"].(string)
+			oldIP := nodeStr(n, "ip")
+			if meIP != "" && (meIP != "127.0.0.1" || oldIP == "" || oldIP == "127.0.0.1") {
+				n["ip"] = meIP
+			}
 			n["port"] = me["port"]
 			n["role"] = me["role"]
 			applySelfMetrics(n)

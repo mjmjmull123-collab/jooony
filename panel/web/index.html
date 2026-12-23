@@ -573,7 +573,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.5.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.5.1</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -844,7 +844,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.0"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.1"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -855,18 +855,23 @@ details.acc[open] > summary{margin-bottom:10px}
       <details class="card section-gap" id="jcNewCard">
         <summary data-i18n="jcNewTitle">+ تانل هسته جونی جدید</summary>
         <div class="jc-form" style="margin-top:12px">
+          <div id="jcEditBar" class="jc-full hidden" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--accent);border-radius:10px">
+            <span id="jcEditName" style="font-weight:700;color:var(--accent)"></span>
+            <button class="svc-btn" type="button" onclick="jcCancelEdit()" data-i18n="jcCancelEdit">انصراف از ویرایش</button>
+          </div>
           <div class="field"><label data-i18n="jcName">نام</label><input id="jcName" placeholder="core1"></div>
           <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
-          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport"><option>tcp</option><option>tls</option><option>httpupgrade</option><option>ws</option><option>auto</option></select></div>
+          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="tls" data-i18n="jcTrTls">tls</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="auto" data-i18n="jcTrAuto">auto</option></select></div>
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
-          <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><input id="jcPort" placeholder="8443"></div>
+          <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
           <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
-          <div class="field"><label data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
-          <div class="field"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
+          <div class="field hidden" id="jcSniField"><label data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
+          <div class="field hidden" id="jcWsField"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
           <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
           <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
-          <div class="jc-full hint" id="jcProfHint"></div>
-          <div class="jc-full"><button class="btn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
+          <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
+          <div class="jc-full hint" id="jcProfHint" style="white-space:pre-line"></div>
+          <div class="jc-full"><button class="btn" id="jcCreateBtn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
         </div>
         <div id="jcMsg" class="hint" style="margin-top:8px"></div>
       </details>
@@ -1067,6 +1072,13 @@ var I18N = {
     jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده",
     jcHealthBtn:"سلامت", jcDelConfirm:"تانل هسته جونی حذف شود؟", jcSelfTarget:"همین سرور",
     jcRec:"ایران: %s هسته/%s مگ · خارج: %s هسته/%s مگ", jcNoServers:"ابتدا سرورها را در تب سرورها اضافه/ثبت کنید",
+    jcTrTcp:"tcp", jcTrTls:"tls", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto",
+    jcRandom:"🎲 تصادفی", jcEditBtn:"ویرایش", jcSaveBtn:"ذخیره تغییرات", jcCancelEdit:"انصراف از ویرایش", jcEditMode:"حالت ویرایش: %s",
+    jcRegen:"تولید مجدد کلیدها (نشست فعلی قطع می‌شود)",
+    jcPingBtn:"پینگ / دسترسی",
+    jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"خاموش",
+    jcProfileNote:"پروفایل‌ها فقط این موارد را تغییر می‌دهند: Padding (طول رکورد)، Jitter (تأخیر تصادفی فرگمنت)، Fragmentation (اندازهٔ تکه‌های ارسال)، Chaff (رکورد بی‌مصرف دوره‌ای) و تعداد نشست/اندازهٔ فریم که مستقیم روی مصرف CPU/RAM اثر دارد. Mux به‌صورت داخلی در هسته فعال است و توسط همان پروفایل به‌طور خودکار تنظیم می‌شود؛ نیازی به سوییچ جداگانهٔ tcpmux/wsmux نیست.",
+    jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
     repTunnels:"وضعیت تانل‌ها", repProbe:"آخرین سنجش مسیر", repOptimizer:"آخرین وضعیت بهینه‌سازی", repSni:"وضعیت SNI",
@@ -1231,6 +1243,13 @@ var I18N = {
     jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet",
     jcHealthBtn:"Health", jcDelConfirm:"Delete jooony-core tunnel?", jcSelfTarget:"This server",
     jcRec:"Iran: %s vCPU/%s MB · Exit: %s vCPU/%s MB", jcNoServers:"Register servers in the Servers tab first",
+    jcTrTcp:"tcp", jcTrTls:"tls", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto",
+    jcRandom:"🎲 Random", jcEditBtn:"Edit", jcSaveBtn:"Save changes", jcCancelEdit:"Cancel edit", jcEditMode:"Edit mode: %s",
+    jcRegen:"Regenerate keys (drops the current session)",
+    jcPingBtn:"Ping / Reachability",
+    jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"off",
+    jcProfileNote:"Profiles only change: Padding (record length), Jitter (random fragment delay), Fragmentation (chunk size), Chaff (periodic dummy records), and sessions/frame size which drive CPU/RAM usage. Mux is built into the core and auto-tuned by the profile — no separate tcpmux/wsmux toggle is needed.",
+    jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
     repTunnels:"Tunnel health", repProbe:"Latest path probe", repOptimizer:"Latest optimizer status", repSni:"SNI status",
@@ -1476,15 +1495,34 @@ document.getElementById("loginForm").addEventListener("submit", async function(e
 
 /* ---- jooony-core tab ---- */
 var _jcProfiles = [];
+var _jcProfilesAll = [];
+var _jcList = [];
+var _jcEdit = null;
 function jcVal(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
 function jcMsg(txt, bad){ var el = document.getElementById("jcMsg"); if(!el) return; el.textContent = txt || ""; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
+function jcT(k, fb){ var d = I18N[lang] || {}; return (d[k] !== undefined) ? d[k] : fb; }
 function jcProfHint(){
-  var d = I18N[lang], sel = jcVal("jcProfile"), el = document.getElementById("jcProfHint");
+  var el = document.getElementById("jcProfHint");
   if(!el) return;
-  var p = _jcProfiles.filter(function(x){ return x && x.name === sel; })[0];
-  if(!p || !p.recommended){ el.textContent = ""; return; }
-  var r = p.recommended.iran || {}, rx = p.recommended.exit || {};
-  el.textContent = (d.jcRec || "").replace("%s", r.vcpu).replace("%s", r.ram_mb).replace("%s", rx.vcpu).replace("%s", rx.ram_mb);
+  var sel = jcVal("jcProfile");
+  var p = (_jcProfilesAll || []).filter(function(x){ return x && x.name === sel; })[0];
+  if(!p && sel) p = (_jcProfiles || []).filter(function(x){ return x && x.name === sel; })[0];
+  var lines = [];
+  if(p){
+    var pad = p.padding || {}, fr = p.fragmentation || {}, ch = p.chaff || {};
+    var r = (p.recommended && p.recommended.iran) || {}, rx = (p.recommended && p.recommended.exit) || {};
+    var row = [];
+    row.push(jcT("jcPad", "Padding") + ": " + (pad.min != null ? pad.min : 0) + "–" + (pad.max != null ? pad.max : 0));
+    row.push(jcT("jcFrag", "Fragmentation") + ": " + (fr.chunk > 0 ? (fr.chunk + "B / " + (fr.jitter_ms || 0) + "ms") : jcT("jcOff", "off")));
+    row.push(jcT("jcChaff", "Chaff") + ": " + (ch.max_ms > 0 ? ((ch.min_ms / 1000) + "–" + (ch.max_ms / 1000) + "s") : jcT("jcOff", "off")));
+    row.push(jcT("jcSess", "Sessions") + ": " + (p.sessions != null ? p.sessions : "—"));
+    lines.push(row.join(" · "));
+    if(r.vcpu != null){
+      lines.push((jcT("jcRec", "") || "").replace("%s", r.vcpu).replace("%s", r.ram_mb).replace("%s", rx.vcpu).replace("%s", rx.ram_mb));
+    }
+  }
+  lines.push(jcT("jcProfileNote", ""));
+  el.textContent = lines.join("\n");
 }
 function jcFillSelect(id, items){
   var el = document.getElementById(id);
@@ -1493,6 +1531,55 @@ function jcFillSelect(id, items){
   el.innerHTML = items.map(function(it){ return '<option value="' + esc(it.v) + '">' + esc(it.t) + '</option>'; }).join("");
   if(cur && items.some(function(it){ return it.v === cur; })) el.value = cur;
 }
+function jcEnsureOption(sel, val, label){
+  if(!sel) return;
+  for(var i = 0; i < sel.options.length; i++){ if(sel.options[i].value === val) return; }
+  var o = document.createElement("option");
+  o.value = val; o.textContent = label || val;
+  sel.appendChild(o);
+}
+function jcRenderProfiles(selected){
+  var ps = document.getElementById("jcProfile");
+  if(!ps) return;
+  var cur = selected || ps.value;
+  var list = (_jcProfilesAll || []).filter(function(p){ return p && (p.name !== "fast" || p.name === cur); });
+  if(!list.length) list = (_jcProfiles || []).slice();
+  ps.innerHTML = list.map(function(p){
+    var lbl = (lang === "fa" ? (p.label_fa || p.name) : (p.label_en || p.name));
+    return '<option value="' + esc(p.name) + '">' + esc(lbl) + ' (' + esc(p.name) + ')</option>';
+  }).join("");
+  if(cur && list.some(function(p){ return p.name === cur; })) ps.value = cur;
+  else if(list.length) ps.value = list[0].name;
+  jcProfHint();
+}
+function jcApplyTransportUI(fill){
+  var tr = jcVal("jcTransport");
+  var sniF = document.getElementById("jcSniField"), wsF = document.getElementById("jcWsField");
+  var showSni = (tr === "tls" || tr === "httpupgrade" || tr === "ws" || tr === "auto");
+  var showWs = (tr === "httpupgrade" || tr === "ws" || tr === "auto");
+  if(sniF) sniF.classList.toggle("hidden", !showSni);
+  if(wsF) wsF.classList.toggle("hidden", !showWs);
+  if(fill){
+    var sni = document.getElementById("jcSni"), ws = document.getElementById("jcWsPath");
+    if(showSni && sni && !sni.value.trim()) sni.value = "www.microsoft.com";
+    if(showWs && ws && !ws.value.trim()) ws.value = "/jooony";
+  }
+}
+function jcOnTransportChange(){ jcApplyTransportUI(true); }
+function jcResetForm(){
+  _jcEdit = null;
+  ["jcName", "jcPort", "jcPorts", "jcSni", "jcWsPath"].forEach(function(id){
+    var el = document.getElementById(id); if(el) el.value = "";
+  });
+  var ts = document.getElementById("jcTransport"); if(ts) ts.value = "tcp";
+  var rg = document.getElementById("jcRegenKeys"); if(rg) rg.checked = false;
+  var bar = document.getElementById("jcEditBar"); if(bar) bar.classList.add("hidden");
+  var rr = document.getElementById("jcRegenRow"); if(rr) rr.classList.add("hidden");
+  var b = document.getElementById("jcCreateBtn"); if(b) b.textContent = jcT("jcCreateBtn", "Create core tunnel");
+  jcRenderProfiles("balanced");
+  jcApplyTransportUI(false);
+}
+function jcCancelEdit(){ jcResetForm(); jcMsg("", false); }
 function loadCore(){
   loadJCInfo();
   loadJCTunnels();
@@ -1523,22 +1610,14 @@ function loadJCInfo(){
     }
     var bp = document.getElementById("jcBinPath");
     if(bp) bp.textContent = (j.bin_path || "") + " · " + (j.arch || "");
-    _jcProfiles = Array.isArray(j.profiles) ? j.profiles : [];
-    var ps = document.getElementById("jcProfile");
-    if(ps){
-      var cur = ps.value;
-      ps.innerHTML = _jcProfiles.map(function(p){
-        var lbl = (lang === "fa" ? (p.label_fa || p.name) : (p.label_en || p.name));
-        return '<option value="' + esc(p.name) + '">' + esc(lbl) + ' (' + esc(p.name) + ')</option>';
-      }).join("");
-      if(cur && _jcProfiles.some(function(p){ return p.name === cur; })) ps.value = cur;
-    }
-    jcProfHint();
+    _jcProfilesAll = Array.isArray(j.profiles) ? j.profiles : [];
+    _jcProfiles = _jcProfilesAll.filter(function(p){ return p && p.name !== "fast"; });
+    jcRenderProfiles();
   }).catch(function(){});
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.1.0", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.1.1", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -1564,6 +1643,7 @@ function loadJCTunnels(){
   .then(function(j){
     if(!j || !j.ok){ el.innerHTML = '<div class="empty">' + esc((j && j.error) || "error") + '</div>'; return; }
     var ts = j.tunnels || [];
+    _jcList = ts;
     if(!ts.length){ el.innerHTML = '<div class="card"><div class="empty">' + esc(d.jcNone || "No jooony-core tunnels") + '</div></div>'; return; }
     var html = '';
     ts.forEach(function(t){
@@ -1584,7 +1664,9 @@ function loadJCTunnels(){
       html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'start\',this)">' + esc(d.tunStart || d.start || "Start") + '</button>';
       html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'stop\',this)">' + esc(d.tunStop || d.stop || "Stop") + '</button>';
       html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'restart\',this)">' + esc(d.tunRestart || d.restart || "Restart") + '</button>';
-      html += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent)" onclick="jcHealth(\'' + safe + '\',this)">' + esc(d.jcHealthBtn || "Health") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent)" onclick="jcPing(\'' + safe + '\',this)">' + esc(d.jcPingBtn || "Ping") + '</button>';
+      html += '<button class="svc-btn" onclick="jcHealth(\'' + safe + '\',this)">' + esc(d.jcHealthBtn || "Health") + '</button>';
+      html += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent)" onclick="jcEdit(\'' + safe + '\')">' + esc(d.jcEditBtn || "Edit") + '</button>';
       html += '<button class="svc-btn" style="border-color:var(--bad);color:var(--bad)" onclick="jcDelete(\'' + safe + '\')">' + esc(d.tunDeleteCard || d.srvDel || "Delete") + '</button>';
       html += '</div><div id="jcH_' + esc(id) + '" class="hint" style="margin-top:6px"></div></div>';
     });
@@ -1622,22 +1704,107 @@ function jcHealth(id, btn){
     h.textContent = txt;
   }).catch(function(e){ if(btn) btn.disabled = false; if(h){ h.textContent = (e && e.message) || "error"; h.style.color = "var(--bad)"; } });
 }
+function jcPing(id, btn){
+  var h = document.getElementById("jcH_" + id);
+  if(btn) btn.disabled = true;
+  fetch("/api/core/tunnels/ping?id=" + encodeURIComponent(id), {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!h) return;
+    if(!j || !j.ok){ h.textContent = (j && j.error) || "error"; h.style.color = "var(--bad)"; return; }
+    var vmap = {
+      ok: jcT("jcVOk", "Healthy — session active"),
+      handshake: jcT("jcVHandshake", "Port reachable, handshake failed"),
+      unreachable: jcT("jcVUnreachable", "Port unreachable"),
+      waiting_peer: jcT("jcVWaiting", "Listener up, waiting for peer"),
+      listen_failed: jcT("jcVListenFailed", "Not listening"),
+      stopped: jcT("jcVStopped", "Service stopped")
+    };
+    var tcp = j.tcp_ok ? "OK" : (j.tcp_error || "fail");
+    h.textContent = "sessions: " + (j.sessions != null ? j.sessions : "—") + " · TCP " + (j.target || "") + ": " + tcp + " · " + (vmap[j.verdict] || j.verdict || "");
+    h.style.color = (j.sessions > 0) ? "var(--ok)" : (j.tcp_ok ? "var(--warn)" : "var(--bad)");
+  }).catch(function(e){ if(btn) btn.disabled = false; if(h){ h.textContent = (e && e.message) || "error"; h.style.color = "var(--bad)"; } });
+}
+function jcRandomPort(btn){
+  if(btn) btn.disabled = true;
+  var ex = [];
+  if(_jcEdit){
+    var t = _jcList.filter(function(x){ return x && x.id === _jcEdit; })[0];
+    if(t){ if(t.tunnel_port) ex.push(t.tunnel_port); if(t.ports) ex.push(t.ports); }
+  }
+  fetch("/api/probe/random-port", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({kind:"tunnel", exclude:ex, mode:"jooony-core"})})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(j && j.ok && j.port){ var p = document.getElementById("jcPort"); if(p) p.value = j.port; }
+    else jcMsg((j && j.error) || "error", true);
+  }).catch(function(e){ if(btn) btn.disabled = false; jcMsg((e && e.message) || "error", true); });
+}
+function jcEdit(id){
+  var t = _jcList.filter(function(x){ return x && x.id === id; })[0];
+  if(!t) return;
+  _jcEdit = id;
+  var setVal = function(el, v){ var e = document.getElementById(el); if(e) e.value = v || ""; };
+  setVal("jcName", t.name || id);
+  setVal("jcPort", t.tunnel_port);
+  setVal("jcPorts", t.ports);
+  setVal("jcSni", t.sni);
+  setVal("jcWsPath", t.ws_path);
+  var ms = document.getElementById("jcMode");
+  if(ms) ms.value = (t.mode === "reverse") ? "reverse" : "direct";
+  var ts = document.getElementById("jcTransport");
+  if(ts){
+    if(t.transport === "ws") jcEnsureOption(ts, "ws", "ws (legacy)");
+    ts.value = t.transport || "tcp";
+    if(ts.value !== (t.transport || "tcp")) ts.value = "tcp";
+  }
+  jcRenderProfiles(t.profile || "balanced");
+  var selfNode = (_serversCache || []).filter(function(n){ return n && n.is_self; })[0];
+  var selfID = selfNode ? selfNode.id : "";
+  var peerID = t.peer_node_id || "";
+  if(!peerID && t.peer_ip){
+    var pn = (_serversCache || []).filter(function(n){ return n && n.ip === t.peer_ip && !n.is_self; })[0];
+    if(pn) peerID = pn.id;
+  }
+  var eSel = document.getElementById("jcEntry"), xSel = document.getElementById("jcExit");
+  if(t.role === "entry"){ if(eSel) eSel.value = selfID; if(xSel) xSel.value = peerID; }
+  else { if(xSel) xSel.value = selfID; if(eSel) eSel.value = peerID; }
+  var bar = document.getElementById("jcEditBar"), nm = document.getElementById("jcEditName");
+  if(nm) nm.textContent = (jcT("jcEditMode", "Edit mode: %s") || "").replace("%s", t.name || id);
+  if(bar) bar.classList.remove("hidden");
+  var rr = document.getElementById("jcRegenRow"); if(rr) rr.classList.remove("hidden");
+  var rg = document.getElementById("jcRegenKeys"); if(rg) rg.checked = false;
+  var b = document.getElementById("jcCreateBtn"); if(b) b.textContent = jcT("jcSaveBtn", "Save changes");
+  jcApplyTransportUI(false);
+  var det = document.getElementById("jcNewCard");
+  if(det){ det.open = true; try{ det.scrollIntoView({behavior:"smooth", block:"start"}); }catch(e){} }
+  jcMsg("", false);
+}
 function jcCreate(btn){
   var d = I18N[lang];
+  var tr = jcVal("jcTransport");
+  var showSni = (tr !== "tcp");
+  var showWs = (tr === "httpupgrade" || tr === "ws" || tr === "auto");
+  var rg = document.getElementById("jcRegenKeys");
   var body = {
-    name: jcVal("jcName"), mode: jcVal("jcMode"), transport: jcVal("jcTransport"),
+    id: _jcEdit || "",
+    name: jcVal("jcName"), mode: jcVal("jcMode"), transport: tr,
     profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"),
-    sni: jcVal("jcSni"), ws_path: jcVal("jcWsPath"), entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit")
+    sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
+    entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
+    regen_keys: !!(_jcEdit && rg && rg.checked)
   };
   if(btn) btn.disabled = true;
   jcMsg("…", false);
-  fetch("/api/core/tunnels/create", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify(body)})
+  var url = _jcEdit ? "/api/core/tunnels/update" : "/api/core/tunnels/create";
+  fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify(body)})
   .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
   .then(function(j){
     if(btn) btn.disabled = false;
     if(j && j.ok){
       jcMsg((d.jcInstallOk || "OK") + " — " + (j.unit || ""), false);
-      var nm = document.getElementById("jcName"); if(nm) nm.value = "";
+      jcResetForm();
       loadJCTunnels();
     } else {
       jcMsg((j && j.error) || "error", true);
@@ -1873,7 +2040,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.5.0";
+var panelVersion = "1.5.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){

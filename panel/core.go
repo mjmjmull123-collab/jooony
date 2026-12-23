@@ -23,11 +23,15 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.1.0"
+	coreTagDefault  = "core-v0.1.1"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
-	coreFwdListen   = "::"
+	// Bind IPv4 wildcard explicitly: "[::]" relies on net.ipv6.bindv6only=0,
+	// and on hosts with bindv6only=1 (or IPv6 disabled) IPv4 peers get
+	// connection refused while the unit still looks healthy (sessions: 0).
+	coreListenHost = "0.0.0.0"
+	coreFwdListen  = "0.0.0.0"
 )
 
 var (
@@ -229,7 +233,7 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		cfg.Peer = net.JoinHostPort(m.PeerIP, m.TunnelPort)
 		cfg.FwdPorts = m.Ports
 	} else {
-		cfg.Listen = net.JoinHostPort("::", m.TunnelPort)
+		cfg.Listen = net.JoinHostPort(coreListenHost, m.TunnelPort)
 	}
 	if healthPort > 0 {
 		cfg.HealthListen = fmt.Sprintf("127.0.0.1:%d", healthPort)
@@ -310,8 +314,18 @@ func applyJCLocal(id string, m jcMeta) (int, error) {
 		if out, err := systemctlWithTimeout(20*time.Second, "daemon-reload"); err != nil {
 			return 0, fmt.Errorf("systemctl daemon-reload failed: %s", strings.TrimSpace(string(out)))
 		}
-		if out, err := systemctlWithTimeout(20*time.Second, "enable", "--now", m.Unit); err != nil {
-			return 0, fmt.Errorf("systemctl enable --now %s failed: %s", m.Unit, strings.TrimSpace(string(out)))
+		if out, err := systemctlWithTimeout(20*time.Second, "enable", m.Unit); err != nil {
+			return 0, fmt.Errorf("systemctl enable %s failed: %s", m.Unit, strings.TrimSpace(string(out)))
+		}
+		// Re-applying an existing tunnel (edit / re-apply) must restart the
+		// active unit; `enable --now` leaves an already-active unit on its
+		// stale config.
+		if systemdUnitActive(m.Unit) == "active" {
+			if out, err := systemctlWithTimeout(20*time.Second, "restart", m.Unit); err != nil {
+				return 0, fmt.Errorf("systemctl restart %s failed: %s", m.Unit, strings.TrimSpace(string(out)))
+			}
+		} else if out, err := systemctlWithTimeout(20*time.Second, "start", m.Unit); err != nil {
+			return 0, fmt.Errorf("systemctl start %s failed: %s", m.Unit, strings.TrimSpace(string(out)))
 		}
 	}
 	return m.HealthPort, nil
@@ -402,7 +416,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.1.0",
+  "core": "0.1.1",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"fast","label_en":"Fast","label_fa":"پرسرعت","padding":{"min":0,"max":0},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":60000,"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -472,6 +486,84 @@ func jcFetchHealth(port int) (map[string]interface{}, string) {
 	return j, ""
 }
 
+// jcTunnelPorts collects every local port a core tunnel occupies.
+func jcTunnelPorts(m jcMeta) map[int]bool {
+	out := map[int]bool{}
+	if n, err := strconv.Atoi(strings.TrimSpace(m.TunnelPort)); err == nil && n > 0 {
+		out[n] = true
+	}
+	for p := range parsePortSet(m.Ports) {
+		out[p] = true
+	}
+	if m.HealthPort > 0 {
+		out[m.HealthPort] = true
+	}
+	return out
+}
+
+// jcCheckConflicts rejects tunnel/fwd ports already used by another core
+// tunnel, an active sb-tun tunnel on this host, or the panel itself. The
+// tunnel being edited (excludeID) is skipped so its own ports never conflict.
+func jcCheckConflicts(excludeID string, tunnelPort int, portsSpec string) error {
+	used := map[int]bool{}
+	for _, p := range []int{22, 80, 443, atoiSafe(getPanelPort())} {
+		if p > 0 {
+			used[p] = true
+		}
+	}
+	for _, m := range listJCMetas() {
+		if m.ID == excludeID {
+			continue
+		}
+		for p := range jcTunnelPorts(m) {
+			used[p] = true
+		}
+	}
+	for _, m := range listTunnelMetas() {
+		if tunnelActive(m) != "active" {
+			continue
+		}
+		set := tunnelListenPortsRole(m.Role, m.Port, m.Ports)
+		expandSNIPorts(set, m.Port, m.SNIList, m.Role, m.Mode)
+		for p := range set {
+			used[p] = true
+		}
+	}
+	cand := map[int]bool{tunnelPort: true}
+	for p := range parsePortSet(portsSpec) {
+		cand[p] = true
+	}
+	var hits []int
+	for p := range cand {
+		if used[p] {
+			hits = append(hits, p)
+		}
+	}
+	if len(hits) > 0 {
+		sort.Ints(hits)
+		parts := make([]string, 0, len(hits))
+		for _, p := range hits {
+			parts = append(parts, strconv.Itoa(p))
+		}
+		return fmt.Errorf("پورت‌های تکراری با تانل/پنل دیگر: %s", strings.Join(parts, ", "))
+	}
+	return nil
+}
+
+// jcValidPeerIP rejects loopback/unspecified IPs for the remote peer: dialing
+// 127.0.0.1 yields sessions: 0 on every transport while everything looks up.
+func jcValidPeerIP(ip string) bool {
+	ip = strings.TrimSpace(ip)
+	if ip == "" || strings.EqualFold(ip, "localhost") {
+		return false
+	}
+	p := net.ParseIP(ip)
+	if p == nil {
+		return strings.Contains(ip, ".") // allow hostnames, reject garbage singleton
+	}
+	return !p.IsLoopback() && !p.IsUnspecified()
+}
+
 // ---------- HTTP handlers ----------
 
 func apiCoreDispatch(w http.ResponseWriter, r *http.Request, p string) {
@@ -488,8 +580,12 @@ func apiCoreDispatch(w http.ResponseWriter, r *http.Request, p string) {
 		apiCoreApplyHandler(w, r)
 	case "core/tunnels/action":
 		apiCoreActionHandler(w, r)
+	case "core/tunnels/update":
+		apiCoreCreateHandler(w, r)
 	case "core/tunnels/delete":
 		apiCoreDeleteHandler(w, r)
+	case "core/tunnels/ping":
+		apiCorePingHandler(w, r)
 	case "core/health":
 		apiCoreHealthHandler(w, r)
 	default:
@@ -584,7 +680,8 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "tunnels": out})
 }
 
-// POST /api/core/tunnels/create — mother-side paired creation.
+// POST /api/core/tunnels/create — mother-side paired creation. Passing "id"
+// edits that tunnel in place (same id + keys unless regen_keys is true).
 func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -594,6 +691,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		ID         string `json:"id"`
 		Name       string `json:"name"`
 		Mode       string `json:"mode"`
 		Transport  string `json:"transport"`
@@ -604,6 +702,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		WsPath     string `json:"ws_path"`
 		EntryID    string `json:"entry_id"`
 		ExitID     string `json:"exit_id"`
+		RegenKeys  bool   `json:"regen_keys"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -649,6 +748,24 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "سرور ایران و سرور خارج را انتخاب کنید"})
 		return
 	}
+	editID := strings.TrimSpace(req.ID)
+	var oldLocal jcMeta
+	if editID != "" {
+		if !tunIDRe.MatchString(editID) {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid tunnel id"})
+			return
+		}
+		om, oerr := readJCMeta(editID)
+		if oerr != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
+			return
+		}
+		oldLocal = om
+	}
+	if err := jcCheckConflicts(editID, portNum, ports); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
 	nodeMu.Lock()
 	res := readServers()
 	nodes := res["nodes"].([]map[string]interface{})
@@ -669,18 +786,36 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "node ip missing"})
 		return
 	}
-	// Both keypairs are generated locally with the real `jooony-core genkey`.
-	kEntry, err := coreGenKey()
-	if err != nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+	// The dialing side dials its peer's IP; a loopback/unspecified peer is
+	// always a misconfiguration (self-IP detection fallback) → sessions: 0.
+	dialPeerIP, dialPeerName := exitIP, "خارج"
+	if !jcDialer("entry", mode) {
+		dialPeerIP, dialPeerName = entryIP, "ایران"
+	}
+	if !jcValidPeerIP(dialPeerIP) {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": fmt.Sprintf(
+			"آی‌پی سرور %s (%s) لوکال/نامعتبر است؛ در تب سرورها آی‌پی عمومی سرور را اصلاح کنید", dialPeerName, dialPeerIP)})
 		return
 	}
-	kExit, err := coreGenKey()
-	if err != nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-		return
+	id := editID
+	regen := editID == "" || req.RegenKeys
+	var entryKey, entryPub, exitKey, exitPub, psk string
+	if regen {
+		kEntry, err := coreGenKey()
+		if err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		kExit, err := coreGenKey()
+		if err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		entryKey, entryPub, exitKey, exitPub, psk = kEntry["key"], kEntry["public"], kExit["key"], kExit["public"], kEntry["psk"]
 	}
-	id := allocJCID(req.Name)
+	if id == "" {
+		id = allocJCID(req.Name)
+	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		name = id
@@ -688,14 +823,14 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	common := jcMeta{
 		Name: name, Mode: mode, Transport: transport, Profile: profile,
 		TunnelPort: strings.TrimSpace(req.TunnelPort), Ports: ports,
-		Sni: strings.TrimSpace(req.Sni), WsPath: wsPath, Psk: kEntry["psk"],
+		Sni: strings.TrimSpace(req.Sni), WsPath: wsPath, Psk: psk,
 		PeerPaired: true,
 	}
 	entryM := common
-	entryM.ID, entryM.Role, entryM.Key, entryM.PeerKey = id, "entry", kEntry["key"], kExit["public"]
+	entryM.ID, entryM.Role, entryM.Key, entryM.PeerKey = id, "entry", entryKey, exitPub
 	entryM.PeerIP, entryM.PeerNodeID, entryM.PeerNodeIP = exitIP, exitID, exitIP
 	exitM := common
-	exitM.ID, exitM.Role, exitM.Key, exitM.PeerKey = id, "exit", kExit["key"], kEntry["public"]
+	exitM.ID, exitM.Role, exitM.Key, exitM.PeerKey = id, "exit", exitKey, entryPub
 	exitM.PeerIP, exitM.PeerNodeID, exitM.PeerNodeIP = entryIP, entryID, entryIP
 
 	var localMeta, remoteMeta jcMeta
@@ -705,6 +840,19 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	} else {
 		localMeta, remoteMeta, remoteNode = exitM, entryM, entry
 	}
+	if editID != "" {
+		localMeta.Created, localMeta.HealthPort = oldLocal.Created, oldLocal.HealthPort
+		if localMeta.Role != oldLocal.Role {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "نقش سرور محلی برای این تانل قابل تغییر نیست"})
+			return
+		}
+		if !regen {
+			// Preserve keys; the remote side keeps its own keypair because the
+			// incoming Key/PeerKey are empty and apiCoreApplyHandler merges them.
+			localMeta.Key, localMeta.PeerKey, localMeta.Psk = oldLocal.Key, oldLocal.PeerKey, oldLocal.Psk
+			remoteMeta.Key, remoteMeta.PeerKey, remoteMeta.Psk = "", "", oldLocal.Psk
+		}
+	}
 	if _, err := applyJCLocal(id, localMeta); err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
@@ -712,22 +860,23 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	rj, rerr := nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
 		map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
 	if rerr != "" {
-		_ = removeJCLocal(id)
+		if editID == "" {
+			_ = removeJCLocal(id)
+		} else {
+			_, _ = applyJCLocal(id, oldLocal)
+		}
 		writeJSON(w, map[string]interface{}{
 			"ok": false, "error": "remote node: " + rerr, "id": id,
 			"remote_node": nodeStr(remoteNode, "name"),
 		})
 		return
 	}
-	if rj != nil {
-		if rm, ok := rj["meta"].(map[string]interface{}); ok && rm["id"] != nil {
-			remoteMeta.HealthPort = int(parseFloatSafe(fmt.Sprint(rm["health_port"])))
-		}
-	}
+	_ = rj
 	writeJSON(w, map[string]interface{}{
 		"ok": true, "id": id, "unit": jcUnitName(id), "role": localMeta.Role,
 		"mode": mode, "transport": transport, "profile": profile,
 		"remote_node": nodeStr(remoteNode, "name"), "peer_ip": remoteMeta.PeerIP,
+		"edit": editID != "",
 	})
 }
 
@@ -770,6 +919,31 @@ func apiCoreApplyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	m := req.Meta
 	m.ID = req.ID
+	if old, oerr := readJCMeta(req.ID); oerr == nil {
+		// Edit without key regeneration arrives with empty Key/PeerKey/Psk;
+		// keep the peer's existing keypair and identity.
+		if m.Created == "" {
+			m.Created = old.Created
+		}
+		if m.HealthPort == 0 {
+			m.HealthPort = old.HealthPort
+		}
+		if strings.TrimSpace(m.Key) == "" {
+			m.Key = old.Key
+		}
+		if strings.TrimSpace(m.PeerKey) == "" {
+			m.PeerKey = old.PeerKey
+		}
+		if strings.TrimSpace(m.Psk) == "" {
+			m.Psk = old.Psk
+		}
+		if m.Transport == "" {
+			m.Transport = old.Transport
+		}
+		if m.Profile == "" {
+			m.Profile = old.Profile
+		}
+	}
 	if m.Mode != "direct" && m.Mode != "reverse" {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad mode"})
 		return
@@ -907,5 +1081,89 @@ func apiCoreHealthHandler(w http.ResponseWriter, r *http.Request) {
 			out["health"] = hj
 		}
 	}
+	writeJSON(w, out)
+}
+
+// GET /api/core/tunnels/ping?id= — combines the loopback health session
+// count with a quick TCP reachability probe so users can tell a firewall/
+// reachability problem apart from a handshake problem.
+func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !authForAPI(w, r) {
+		return
+	}
+	id := r.URL.Query().Get("id")
+	meta, err := readJCMeta(id)
+	if err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
+		return
+	}
+	active, state := jcSystemState(id)
+	out := map[string]interface{}{
+		"ok": true, "id": id, "active": active, "state": state,
+		"role": meta.Role, "mode": meta.Mode, "transport": meta.Transport,
+		"profile": meta.Profile, "tunnel_port": meta.TunnelPort,
+		"peer_ip": meta.PeerIP,
+	}
+	sessions := 0
+	if active && meta.HealthPort > 0 {
+		if hj, herr := jcFetchHealth(meta.HealthPort); herr != "" {
+			out["health_error"] = herr
+		} else {
+			out["health"] = hj
+			if v, ok := hj["sessions"].(float64); ok {
+				sessions = int(v)
+			}
+		}
+	}
+	out["sessions"] = sessions
+	dialer := jcDialer(meta.Role, meta.Mode)
+	var tcpOK bool
+	var tcpErr string
+	if dialer {
+		target := net.JoinHostPort(meta.PeerIP, meta.TunnelPort)
+		out["target"] = target
+		if meta.PeerIP == "" || meta.TunnelPort == "" {
+			tcpErr = "peer address unknown"
+		} else if conn, err := net.DialTimeout("tcp", target, 2*time.Second); err != nil {
+			tcpErr = err.Error()
+		} else {
+			_ = conn.Close()
+			tcpOK = true
+		}
+	} else {
+		local := net.JoinHostPort("127.0.0.1", meta.TunnelPort)
+		out["target"] = local
+		if conn, err := net.DialTimeout("tcp", local, 2*time.Second); err != nil {
+			tcpErr = err.Error()
+		} else {
+			_ = conn.Close()
+			tcpOK = true
+		}
+		out["local_listen"] = tcpOK
+	}
+	out["tcp_ok"] = tcpOK
+	if tcpErr != "" {
+		out["tcp_error"] = tcpErr
+	}
+	verdict := "stopped"
+	if active {
+		switch {
+		case sessions > 0:
+			verdict = "ok"
+		case dialer && tcpOK:
+			verdict = "handshake"
+		case dialer:
+			verdict = "unreachable"
+		case tcpOK:
+			verdict = "waiting_peer"
+		default:
+			verdict = "listen_failed"
+		}
+	}
+	out["verdict"] = verdict
 	writeJSON(w, out)
 }
