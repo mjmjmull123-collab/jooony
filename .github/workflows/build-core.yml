@@ -37,7 +37,7 @@ jobs:
             cc: musl-gcc
           - target: aarch64-unknown-linux-musl
             asset: jooony-core-linux-arm64
-            cc: aarch64-musl-cc
+            cc: aarch64-linux-musl-gcc
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -52,22 +52,17 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends musl-tools
-      - name: Install zig (aarch64 musl cross cc)
+      - name: Fetch aarch64 musl cross toolchain
         if: matrix.target == 'aarch64-unknown-linux-musl'
         run: |
-          # zig ships bundled musl headers/libc for aarch64: no glibc/musl sysroot juggling
-          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz -o zig.tar.xz
-          tar xJf zig.tar.xz -C /opt
-          sudo ln -sf /opt/zig-linux-x86_64-0.13.0/zig /usr/local/bin/zig
-          printf '#!/bin/sh\nexec zig cc -target aarch64-linux-musl "$@"\n' | sudo tee /usr/local/bin/aarch64-musl-cc >/dev/null
-          printf '#!/bin/sh\nexec zig ar "$@"\n' | sudo tee /usr/local/bin/aarch64-musl-ar >/dev/null
-          sudo chmod +x /usr/local/bin/aarch64-musl-cc /usr/local/bin/aarch64-musl-ar
+          curl -fsSL --retry 3 https://musl.cc/aarch64-linux-musl-cross.tgz | tar xz -C /opt
+          echo "/opt/aarch64-linux-musl-cross/bin" >> "$GITHUB_PATH"
       - name: Build release
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
-          CC_aarch64_unknown_linux_musl: aarch64-musl-cc
-          AR_aarch64_unknown_linux_musl: aarch64-musl-ar
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-musl-cc
+          CC_aarch64_unknown_linux_musl: aarch64-linux-musl-gcc
+          AR_aarch64_unknown_linux_musl: aarch64-linux-musl-ar
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-linux-musl-gcc
         run: cargo build --release --manifest-path core/Cargo.toml --target ${{ matrix.target }}
       - name: Stage artifact
         run: |
