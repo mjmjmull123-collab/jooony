@@ -228,7 +228,7 @@ async fn run_entry(
         let pool = pool.clone();
         joins.push(tokio::spawn(async move {
             loop {
-                let client = match lst.accept().await {
+                let (client, _) = match lst.accept().await {
                     Ok(c) => c,
                     Err(_) => {
                         tokio::time::sleep(Duration::from_millis(100)).await;
