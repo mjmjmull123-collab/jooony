@@ -180,6 +180,7 @@ pub struct Stream {
     cur: Vec<u8>,
     pos: usize,
     fin: bool,
+    waiting: bool,
 }
 
 impl Stream {
@@ -191,6 +192,34 @@ impl Stream {
             cur: Vec::new(),
             pos: 0,
             fin: false,
+            waiting: false,
+        }
+    }
+
+    /// Queue a frame; on a full queue register the task waker via a helper
+    /// task awaiting `Sender::reserve`, so poll-based writers never stall.
+    fn send_or_wait(&mut self, cx: &mut Context<'_>, f: Vec<u8>) -> Poll<std::io::Result<()>> {
+        match self.out.try_send(f) {
+            Ok(()) => {
+                self.waiting = false;
+                Poll::Ready(Ok(()))
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => Poll::Ready(Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "mux session closed",
+            ))),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                if !self.waiting {
+                    self.waiting = true;
+                    let out = self.out.clone();
+                    let waker = cx.waker().clone();
+                    tokio::spawn(async move {
+                        let _ = out.reserve().await;
+                        waker.wake();
+                    });
+                }
+                Poll::Pending
+            }
         }
     }
 }
@@ -239,16 +268,10 @@ impl AsyncWrite for Stream {
         }
         let n = buf.len().min(MAX_DATA);
         let id = self.id;
-        match self.out.poll_reserve(cx) {
+        match self.send_or_wait(cx, frame(T_DATA, id, &buf[..n])) {
+            Poll::Ready(Ok(())) => Poll::Ready(Ok(n)),
+            Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
             Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(_)) => Poll::Ready(Err(std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "mux session closed",
-            ))),
-            Poll::Ready(Ok(permit)) => {
-                permit.send(frame(T_DATA, id, &buf[..n]));
-                Poll::Ready(Ok(n))
-            }
         }
     }
     fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
@@ -262,17 +285,12 @@ impl AsyncWrite for Stream {
             return Poll::Ready(Ok(()));
         }
         let id = self.id;
-        match self.out.poll_reserve(cx) {
+        match self.send_or_wait(cx, frame(T_FIN, id, &[])) {
+            Poll::Ready(_) => {
+                self.fin = true;
+                Poll::Ready(Ok(()))
+            }
             Poll::Pending => Poll::Pending,
-            Poll::Ready(Err(_)) => {
-                self.fin = true;
-                Poll::Ready(Ok(()))
-            }
-            Poll::Ready(Ok(permit)) => {
-                permit.send(frame(T_FIN, id, &[]));
-                self.fin = true;
-                Poll::Ready(Ok(()))
-            }
         }
     }
 }
@@ -293,7 +311,7 @@ mod tests {
     #[tokio::test]
     async fn mux_multiplexes_streams() {
         let (x, y) = tokio::io::duplex(256 * 1024);
-        let mut a = spawn(BoxIo::new(x), 1);
+        let a = spawn(BoxIo::new(x), 1);
         let mut b = spawn(BoxIo::new(y), 0);
 
         let mut s1 = a.handle.open(8080).unwrap();

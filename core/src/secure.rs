@@ -207,7 +207,7 @@ pub async fn wrap(mut io: BoxIo, keys: Keys, initiator: bool, dpi: DpiParams) ->
     let noise = Arc::new(Mutex::new(state));
     let (mut r, mut w) = tokio::io::split(io);
     let (client, pump) = tokio::io::duplex(dpi.frame_size.max(4096).saturating_mul(4));
-    let (pr, mut pw) = tokio::io::split(pump);
+    let (mut pr, mut pw) = tokio::io::split(pump);
 
     // reader task: wire -> decrypt -> strip padding -> plaintext pipe
     let noise_r = noise.clone();

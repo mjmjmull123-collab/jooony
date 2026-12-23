@@ -80,14 +80,11 @@ pub async fn bind_tcp(addr: &str) -> io::Result<TcpListener> {
             format!("listen address must be ip:port or [ipv6]:port, got '{addr}'"),
         )
     })?;
+    // NOTE: tokio's TcpSocket exposes no set_only_v6; Linux defaults
+    // net.ipv6.bindv6only=0 so [::] listeners accept IPv4-mapped clients too.
     let sock = match sa {
         SocketAddr::V4(_) => TcpSocket::new_v4()?,
-        SocketAddr::V6(_) => {
-            let s = TcpSocket::new_v6()?;
-            // [::] accepts IPv4-mapped clients too (dual-stack)
-            s.set_only_v6(false)?;
-            s
-        }
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
     };
     let _ = sock.set_reuseaddr(true);
     sock.bind(sa)?;
@@ -419,13 +416,13 @@ where
 
     let (mut sink, mut stream) = ws.split();
     let (a, b) = tokio::io::duplex(128 * 1024);
-    let (mut br, mut bw) = tokio::io::split(b);
+    let (mut pr, mut pw) = tokio::io::split(b);
 
-    // plaintext -> ws binary frames
+    // plaintext -> ws binary frames (read side of the duplex pipe)
     tokio::spawn(async move {
         let mut buf = vec![0u8; 32 * 1024];
         loop {
-            match bw.read(&mut buf).await {
+            match pr.read(&mut buf).await {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
                     if sink.send(Message::Binary(buf[..n].to_vec())).await.is_err() {
@@ -437,12 +434,12 @@ where
         let _ = sink.close().await;
     });
 
-    // ws binary frames -> plaintext
+    // ws binary frames -> plaintext (write side of the duplex pipe)
     tokio::spawn(async move {
         loop {
             match stream.next().await {
                 Some(Ok(Message::Binary(b))) => {
-                    if br.write_all(&b).await.is_err() {
+                    if pw.write_all(&b).await.is_err() {
                         break;
                     }
                 }
