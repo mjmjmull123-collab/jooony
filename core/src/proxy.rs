@@ -439,20 +439,24 @@ mod tests {
     async fn roundtrip(fwd: u16, payload: &[u8]) -> std::io::Result<Vec<u8>> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
-            match TcpStream::connect(("127.0.0.2", fwd)).await {
-                Ok(mut s) => {
-                    s.write_all(payload).await?;
-                    let mut out = vec![0u8; payload.len()];
-                    tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut out))
-                        .await
-                        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??;
-                    return Ok(out);
-                }
+            let res = async {
+                let mut s = TcpStream::connect(("127.0.0.2", fwd)).await?;
+                s.write_all(payload).await?;
+                let mut out = vec![0u8; payload.len()];
+                tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut out))
+                    .await
+                    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "read timeout"))??;
+                Ok::<Vec<u8>, std::io::Error>(out)
+            }
+            .await;
+            match res {
+                Ok(out) => return Ok(out),
                 Err(e) => {
+                    // early eof right after startup: tunnel session not pooled yet
                     if tokio::time::Instant::now() >= deadline {
                         return Err(e);
                     }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    tokio::time::sleep(Duration::from_millis(150)).await;
                 }
             }
         }
