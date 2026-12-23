@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.4.0"
+const panelVersion = "1.4.1"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -1721,6 +1721,13 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, sniList, hypass, obf
 			return nil, fmt.Errorf("invalid reality SNI port %q: must be 1-65535", dp)
 		}
 		portNum = n
+	}
+	if strings.TrimSpace(ports) != "" {
+		var verr error
+		ports, verr = validateFwdPortsForMode(mode, ports)
+		if verr != nil {
+			return nil, verr
+		}
 	}
 	inbounds, err := buildForwardInbounds(ports, fwdUdp)
 	if err != nil {

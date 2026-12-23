@@ -1,9 +1,16 @@
-# jooony-panel — v1.4.0
+# jooony-panel — v1.4.1
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)**.
 One command installs the panel, generates a password + `NODE_TOKEN`, and prints the Web Panel URL. No Docker, no bloated dependencies — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
 نسخهٔ فارسی: [README_FA.md](README_FA.md)
+
+## v1.4.1 highlights
+
+- **Multi-port & port-range forwarding in one tunnel** — Step 4 now accepts a single port (`2340`), a comma list (`2083,2340,8990`), a range (`2000-2005`), or a mix (`2083, 2000-2005`). Ports are trimmed, deduplicated, sorted ascending and capped at 64 per tunnel with clear Persian validation errors.
+- **Shared Go parser + live UI preview** — the backend normalizes/ranges into explicit direct forward inbounds for anytls, reality, and hysteria2 (Entry binds every forwarded port over the single tunnel core; Exit routes every target port through its direct outbound). Single-port state stays 100% backward compatible (`"2340"` is unchanged). Step 4 shows a live parsed chip preview with port count, resolves every forwarded port in conflict checks, edit self-exclusion, random free port, and ping/watchdog listener checks.
+- **sni-spoof guard** — multi-port input is rejected cleanly with a Persian message on both sides instead of emitting a broken single-port config.
+- **Compact port chips on tunnel cards** — contiguous runs collapse to ranges (e.g. `2000-2005`) so cards stay readable on mobile; the Warm Daylight 4-tab UI is unchanged.
 
 ## v1.4.0 highlights
 

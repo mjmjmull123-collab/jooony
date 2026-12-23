@@ -301,6 +301,21 @@ input::placeholder,textarea::placeholder{color:#9A9389}
 .refresh-sel{border:1px solid var(--stroke2);background:#fff;color:var(--fg);border-radius:9px;padding:0 10px;font-size:12px;height:34px;outline:none;cursor:pointer}
 .refresh-sel:focus{border-color:var(--accent)}
 
+/* ---------- Port chips / preview ---------- */
+.port-chips{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.port-chip{
+  display:inline-flex;align-items:center;font-size:10.5px;font-weight:700;
+  padding:2px 7px;border-radius:999px;white-space:nowrap;
+  background:var(--accent-tint);color:var(--accent-hover);border:1px solid #F1D6BF;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;
+}
+.port-chip.tun{background:var(--bg);color:var(--fg);border-color:var(--stroke2)}
+.port-chip.more{background:var(--bg);color:var(--muted);border-color:var(--stroke)}
+.port-preview{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;min-height:22px}
+.port-preview-msg{font-size:11px;color:var(--muted)}
+.port-preview-err{font-size:11.5px;color:var(--bad);font-weight:700}
+.port-preview-count{font-size:10.5px;font-weight:800;color:var(--accent);background:var(--accent-tint);border:1px solid #F1D6BF;border-radius:999px;padding:2px 8px;white-space:nowrap}
+
 /* ---------- Tunnels ---------- */
 .tun-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .tun-head .btn{width:auto;margin-top:0;min-height:40px;border-radius:12px;padding:0 18px}
@@ -547,7 +562,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.4.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.4.1</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -753,8 +768,10 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label>
             <div class="port-in-row"><input id="s5TunPort" value="8443" placeholder="8443" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandTun" onclick="s5RandomPort('tunnel',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
           </div>
-          <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت فوروارد (مثلاً 2340)</label>
-            <div class="port-in-row"><input id="s5FwdPorts" placeholder="2340" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandFwd" onclick="s5RandomPort('fwd',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
+          <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت‌های فوروارد (تک یا چندتایی / بازه)</label>
+            <div class="port-in-row"><input id="s5FwdPorts" placeholder="2340 یا 2083,2340,2000-2005" dir="ltr" oninput="updateFwdPreview()"><button type="button" class="btn-ghost port-rand" id="s5RandFwd" onclick="s5RandomPort('fwd',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
+            <div class="hint5" style="margin:6px 0 0" data-i18n="s5FwdHint">یک پورت (2340)، چند پورت با کاما (2083,2340,8990) یا بازه (2000-2005) — حداکثر ۶۴ پورت.</div>
+            <div id="s5FwdPreview" class="port-preview"></div>
           </div>
           <div style="display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap">
             <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0">
@@ -1078,7 +1095,7 @@ var I18N = {
     s5PickEngineManually:"انتخاب دستی موتور", s5ManualPick:"انتخاب دستی / رد کردن",
     s5Back:"بازگشت", s5Next:"بعدی",
     s5Step3:"تنظیمات پروتکل", s5FieldSni:"SNI", s5FieldPort:"پورت گوش",
-    s5Step4:"نام و پورت‌ها", s5FieldTunName:"نام تانل", s5FieldTunPort:"پورت تانل", s5FieldFwdPorts:"پورت فوروارد (مثلاً 2340)",
+    s5Step4:"نام و پورت‌ها", s5FieldTunName:"نام تانل", s5FieldTunPort:"پورت تانل", s5FieldFwdPorts:"پورت‌های فوروارد (تک یا چندتایی / بازه)",
     s5BtnCheckPorts:"بررسی پورت‌ها", s5Step5:"مرور و تایید", s5BtnCreate:"تایید و ساخت تانل", s5Creating:"در حال ساخت تانل…",
     s5Created:"تانل ساخته شد ✓", s5CodeNote:"کد اتصال SB2 (فقط از سمت ایران)",
     s5ProbeResultTitle:"نتایج مسیرسنج جفت سرور", s5BestMatch:"بهترین وجود دارد:",
@@ -1123,7 +1140,16 @@ var I18N = {
     wdModeAuto:"اجازه ری‌استارت ایمن خودکار (اول خارج، تایید بالا بودن، بعد ایران)",
     s5ConnectIpAdv:"آی‌پی اتصال دستی (پیشرفته/اختیاری)", s5ConnectIpHintAdv:"خالی بگذارید تا به آی‌پی واقعی سرور خروجی وصل شود. فقط در شرایط خاص پر کنید.",
     s5ProbeHonestNote:"تست کامل نیاز به شنود فعال در سمت مقصد است؛ مقادیر بالا از مسیرسنج واقعی هستند",
-    s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)",
+    s5Score:"امتیاز: %s/۱۰۰", s5SideStatus:"وضعیت طرفین", s5FwdUdp:"فوروارد UDP هم فعال شود (پورت +1)", s5FwdHint:"یک پورت (2340)، چند پورت با کاما (2083,2340,8990) یا بازه (2000-2005) — حداکثر ۶۴ پورت.",
+    s5FwdCount:"%s پورت", s5FwdReady:"معتبر", s5FwdInvalid:"پورت‌ها نامعتبرند",
+    s5ErrPortEmpty:"حداقل یک پورت فوروارد لازم است",
+    s5ErrPortToken:"پورت نامعتبر: %s (مثال: 2340 یا 2083,2340 یا 2000-2005)",
+    s5ErrPortRange:"بازهٔ پورت نامعتبر است: %s (مثال: 2000-2005)",
+    s5ErrPortBounds:"پورت خارج از بازهٔ مجاز (1 تا 65535): %s",
+    s5ErrPortInverted:"بازهٔ پورت معکوس است: %s (شروع باید کوچک‌تر از پایان باشد)",
+    s5ErrPortCap:"تعداد پورت‌ها بیش از حد مجاز است (حداکثر ۶۴ پورت در هر تانل)",
+    s5SniOnePort:"موتور sni-spoof فقط از یک پورت فوروارد پشتیبانی می‌کند؛ لطفاً یک پورت وارد کنید.",
+    s5FwdAdded:"پورت آزاد اضافه شد: %s",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
     srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی سرور", srvPanelPort:"پورت پنل (اختیاری)",
     srvMakeCode:"ساخت کد عضویت", srvCopyCmd:"کپی دستور", srvCopyDone:"کپی شد ✓", srvSave:"ذخیره تغییرات", srvEdit:"ویرایش", srvPing:"پینگ",
@@ -1224,7 +1250,7 @@ var I18N = {
     s5PickEngineManually:"Pick engine manually", s5ManualPick:"Pick manually / skip",
     s5Back:"Back", s5Next:"Next",
     s5Step3:"Protocol settings", s5FieldSni:"SNI", s5FieldPort:"Listen port",
-    s5Step4:"Name & ports", s5FieldTunName:"Tunnel name", s5FieldTunPort:"Tunnel port", s5FieldFwdPorts:"Forward port (e.g. 2340)",
+    s5Step4:"Name & ports", s5FieldTunName:"Tunnel name", s5FieldTunPort:"Tunnel port", s5FieldFwdPorts:"Forward ports (single, list or range)",
     s5BtnCheckPorts:"Check ports", s5Step5:"Review & confirm", s5BtnCreate:"Confirm & create tunnel", s5Creating:"Creating tunnel…",
     s5Created:"Tunnel created ✓", s5CodeNote:"SB2 connect code (Iran side only)",
     s5ProbeResultTitle:"Pair probe results", s5BestMatch:"Best match:",
@@ -1269,7 +1295,16 @@ var I18N = {
     wdModeAuto:"Allow safe automatic restart (Exit first, verified up, then Entry)",
     s5ConnectIpAdv:"Manual connect IP (advanced / optional)", s5ConnectIpHintAdv:"Leave empty to connect to the real Exit server IP. Only fill for special cases.",
     s5ProbeHonestNote:"Full UDP/throughput testing needs an active listener on the peer; values above are real probe measurements.",
-    s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)",
+    s5Score:"Score: %s/100", s5SideStatus:"Per-side status", s5FwdUdp:"Forward UDP too (port +1)", s5FwdHint:"One port (2340), a comma list (2083,2340,8990), or a range (2000-2005) — max 64 ports.",
+    s5FwdCount:"%s ports", s5FwdReady:"Valid", s5FwdInvalid:"Invalid ports",
+    s5ErrPortEmpty:"At least one forwarded port is required",
+    s5ErrPortToken:"Invalid port: %s (e.g. 2340, 2083,2340 or 2000-2005)",
+    s5ErrPortRange:"Invalid port range: %s (e.g. 2000-2005)",
+    s5ErrPortBounds:"Port out of range (1-65535): %s",
+    s5ErrPortInverted:"Inverted port range: %s (start must be lower than end)",
+    s5ErrPortCap:"Too many ports (maximum 64 ports per tunnel)",
+    s5SniOnePort:"sni-spoof supports only a single forwarded port; please enter one port.",
+    s5FwdAdded:"Free port added: %s",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
     srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP (IPv4/IPv6)", srvPanelPort:"Panel Port (optional)",
     srvMakeCode:"Generate Join Code", srvCopyCmd:"Copy Command", srvCopyDone:"Copied ✓", srvSave:"Save Changes", srvEdit:"Edit", srvPing:"Ping",
@@ -1585,7 +1620,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.4.0";
+var panelVersion = "1.4.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -1989,6 +2024,7 @@ function s5Reset(){
   document.getElementById("s5PortMsg").textContent = "";
   document.getElementById("s5ProbeResult").innerHTML = "";
   document.getElementById("s5PortResult").innerHTML = "";
+  var fprev = document.getElementById("s5FwdPreview"); if(fprev) fprev.innerHTML = "";
   document.getElementById("s5ProtoFields").innerHTML = "";
   document.getElementById("s5ManualPick").style.display = "none";
   document.getElementById("s5Next2").disabled = true;
@@ -2365,6 +2401,7 @@ function selectS5Engine(eng){
   if(pbox) pbox.innerHTML = "";
   var abox = document.getElementById("s5AdvFields3");
   if(abox) abox.innerHTML = "";
+  if(typeof updateFwdPreview === "function") updateFwdPreview();
 }
 
 document.getElementById("s5Next1").addEventListener("click", function(){ runProbe(); });
@@ -2502,15 +2539,119 @@ document.getElementById("s5Next3").addEventListener("click", function(){
   }
   s5.fragment = valS5("s5Fragment") || s5.fragment;
   s5Go(4);
+  if(typeof updateFwdPreview === "function") updateFwdPreview();
 });
 
-function s5PortTokens(raw){
-  var out = [];
-  String(raw || "").split(/[\s,]+/).forEach(function(t){
-    t = t.replace(/\/.*$/, "").replace(/=.*$/, "").replace(/:.*$/, "");
-    if(/^\d+$/.test(t) && out.indexOf(t) < 0) out.push(t);
-  });
+function parseFwdSpec(raw){
+  var d = I18N[lang];
+  var str = String(raw == null ? "" : raw).trim();
+  if(!str) return {ok:false, ports:[], hasMapping:false, error:d.s5ErrPortEmpty || "empty"};
+  function fail(key, arg){
+    var msg = d[key] || key;
+    if(arg != null) msg = msg.replace("%s", String(arg));
+    return {ok:false, ports:[], hasMapping:false, error:msg};
+  }
+  var tokens = str.split(/[,\s]+/).filter(function(t){ return t !== ""; });
+  var seen = {}, list = [], hasMapping = false;
+  function addPort(n, tok){
+    if(n < 1 || n > 65535) return fail("s5ErrPortBounds", tok);
+    if(!seen[n]){
+      seen[n] = true;
+      list.push(n);
+      if(list.length > 64) return fail("s5ErrPortCap", "");
+    }
+    return null;
+  }
+  for(var i = 0; i < tokens.length; i++){
+    var tok = tokens[i];
+    if(tok.indexOf("=") >= 0){
+      hasMapping = true;
+      var left = tok.split("=")[0];
+      if(!/^\d+$/.test(left)) return fail("s5ErrPortToken", tok);
+      var e = addPort(parseInt(left, 10), tok);
+      if(e) return e;
+      continue;
+    }
+    if(tok.indexOf("-") >= 0){
+      var m = /^(\d+)-(\d+)$/.exec(tok);
+      if(!m) return fail("s5ErrPortRange", tok);
+      var a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+      if(a < 1 || a > 65535 || b < 1 || b > 65535) return fail("s5ErrPortBounds", tok);
+      if(b < a) return fail("s5ErrPortInverted", tok);
+      for(var n = a; n <= b; n++){
+        var er = addPort(n, tok);
+        if(er) return er;
+      }
+      continue;
+    }
+    if(!/^\d+$/.test(tok)) return fail("s5ErrPortToken", tok);
+    var e2 = addPort(parseInt(tok, 10), tok);
+    if(e2) return e2;
+  }
+  if(!list.length) return fail("s5ErrPortEmpty", "");
+  list.sort(function(x, y){ return x - y; });
+  return {ok:true, ports:list, hasMapping:hasMapping, error:""};
+}
+
+function compactPortNums(nums){
+  var sorted = (nums || []).slice().sort(function(a, b){ return a - b; });
+  var out = [], i = 0;
+  while(i < sorted.length){
+    var a = sorted[i], b = a;
+    while(i + 1 < sorted.length && sorted[i + 1] === b + 1){ i++; b = sorted[i]; }
+    out.push(a === b ? String(a) : (a + "-" + b));
+    i++;
+  }
   return out;
+}
+
+function compactFwdRanges(raw){
+  var r = parseFwdSpec(raw);
+  return r.ok ? compactPortNums(r.ports) : [];
+}
+
+function portChipsHTML(raw, maxChips, cls){
+  var ranges = compactFwdRanges(raw);
+  if(!ranges.length) return "";
+  var lim = maxChips || 12;
+  var html = "";
+  ranges.slice(0, lim).forEach(function(x){
+    html += '<span class="port-chip' + (cls ? " " + cls : "") + '">' + esc(x) + '</span>';
+  });
+  if(ranges.length > lim) html += '<span class="port-chip more">+' + (ranges.length - lim) + '</span>';
+  return html;
+}
+
+function updateFwdPreview(){
+  var box = document.getElementById("s5FwdPreview");
+  if(!box) return;
+  var d = I18N[lang];
+  var raw = valS5("s5FwdPorts");
+  if(!String(raw || "").trim()){
+    box.innerHTML = '<span class="port-preview-msg">' + esc(d.s5FwdHint || "") + '</span>';
+    return;
+  }
+  var r = parseFwdSpec(raw);
+  if(!r.ok){
+    box.innerHTML = '<span class="port-preview-err">' + esc(r.error) + '</span>';
+    return;
+  }
+  if(s5.engine === "sni-spoof" && r.ports.length > 1){
+    box.innerHTML = '<span class="port-preview-err">' + esc(d.s5SniOnePort || "") + '</span>';
+    return;
+  }
+  var ranges = compactPortNums(r.ports);
+  var html = '<span class="port-preview-count">' + esc((d.s5FwdCount || "%s").replace("%s", String(r.ports.length))) + '</span>';
+  ranges.slice(0, 24).forEach(function(x){
+    html += '<span class="port-chip">' + esc(x) + '</span>';
+  });
+  if(ranges.length > 24) html += '<span class="port-chip more">+' + (ranges.length - 24) + '</span>';
+  box.innerHTML = html;
+}
+
+function s5PortTokens(raw){
+  var r = parseFwdSpec(raw);
+  return r.ok ? r.ports.map(function(n){ return String(n); }) : [];
 }
 
 function s5SelfSide(){
@@ -2585,10 +2726,18 @@ function s5PortVerdict(o){
 
 function checkPorts(){
   var tunPort = valS5("s5TunPort");
-  var fwdList = s5PortTokens(valS5("s5FwdPorts"));
+  var fwdParsed = parseFwdSpec(valS5("s5FwdPorts"));
+  var fwdList = fwdParsed.ok ? fwdParsed.ports.map(function(n){ return String(n); }) : [];
   var udpOn = !!(document.getElementById("s5FwdUdp") && document.getElementById("s5FwdUdp").checked);
-  if(!/^\d+$/.test(tunPort) || !fwdList.every(function(p){ return /^\d+$/.test(p); })){
-    s5Msg("s5PortMsg", "پورت‌ها نامعتبرند", true); return;
+  var tunNum = Number(tunPort);
+  if(!/^\d+$/.test(tunPort) || tunNum < 1 || tunNum > 65535){
+    s5Msg("s5PortMsg", lang === "fa" ? "پورت تانل نامعتبر است" : "Invalid tunnel port", true); return;
+  }
+  if(!fwdParsed.ok || !fwdList.length){
+    s5Msg("s5PortMsg", fwdParsed.error || I18N[lang].s5FwdInvalid || "invalid ports", true); return;
+  }
+  if(s5.engine === "sni-spoof" && fwdList.length > 1){
+    s5Msg("s5PortMsg", I18N[lang].s5SniOnePort || "sni-spoof: one port only", true); return;
   }
   var side = s5SelfSide();
   var localPorts = (side === "entry") ? fwdList.slice() : [tunPort];
@@ -2692,7 +2841,9 @@ document.getElementById("s5CheckPorts").addEventListener("click", function(){ ch
 
 function s5RandomPort(kind, btn){
   var d = I18N[lang];
-  var other = (kind === "tunnel") ? s5PortTokens(valS5("s5FwdPorts")) : (valS5("s5TunPort") ? [valS5("s5TunPort")] : []);
+  var fwdRaw = valS5("s5FwdPorts");
+  var existingFwd = s5PortTokens(fwdRaw);
+  var other = (kind === "tunnel") ? existingFwd.slice() : (valS5("s5TunPort") ? [valS5("s5TunPort")] : []);
   if(btn) btn.disabled = true;
   fetch("/api/probe/random-port", {
     method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
@@ -2701,8 +2852,22 @@ function s5RandomPort(kind, btn){
     if(btn) btn.disabled = false;
     if(!j || !j.ok){ s5Msg("s5PortMsg", (j && j.error) || "no free port", true); return; }
     var inp = document.getElementById(kind === "tunnel" ? "s5TunPort" : "s5FwdPorts");
-    if(inp) inp.value = j.port;
-    s5Msg("s5PortMsg", (lang === "fa" ? "پورت تصادفی آزاد: " : "Random free port: ") + j.port, false);
+    if(!inp) return;
+    if(kind === "fwd" && String(fwdRaw || "").trim() !== ""){
+      var r = parseFwdSpec(fwdRaw);
+      if(!r.ok){ inp.value = String(j.port); }
+      else if(!r.hasMapping){
+        var merged = parseFwdSpec(r.ports.concat([Number(j.port)]).join(","));
+        inp.value = merged.ok ? merged.ports.join(",") : (String(j.port));
+      } else {
+        inp.value = String(fwdRaw).trim() + " " + j.port;
+      }
+      s5Msg("s5PortMsg", (d.s5FwdAdded || "%s").replace("%s", j.port), false);
+    } else {
+      inp.value = j.port;
+      s5Msg("s5PortMsg", (lang === "fa" ? "پورت تصادفی آزاد: " : "Random free port: ") + j.port, false);
+    }
+    updateFwdPreview();
     document.getElementById("s5Next4").disabled = true;
   }).catch(function(e){ if(btn) btn.disabled = false; s5Msg("s5PortMsg", "error: " + e, true); });
 }
@@ -2725,8 +2890,19 @@ function renderS5Summary(){
 }
 
 document.getElementById("s5Next4").addEventListener("click", function(){
+  var fwdParsed = parseFwdSpec(valS5("s5FwdPorts"));
+  if(!fwdParsed.ok || !fwdParsed.ports.length){
+    s5Msg("s5PortMsg", fwdParsed.error || I18N[lang].s5FwdInvalid || "invalid ports", true); return;
+  }
+  if(s5.engine === "sni-spoof" && fwdParsed.ports.length > 1){
+    s5Msg("s5PortMsg", I18N[lang].s5SniOnePort || "sni-spoof: one port only", true); return;
+  }
   s5.port = valS5("s5TunPort");
-  s5.fwdPorts = valS5("s5FwdPorts");
+  var tunNum = Number(s5.port);
+  if(!/^\d+$/.test(s5.port) || tunNum < 1 || tunNum > 65535){
+    s5Msg("s5PortMsg", lang === "fa" ? "پورت تانل نامعتبر است" : "Invalid tunnel port", true); return;
+  }
+  s5.fwdPorts = fwdParsed.hasMapping ? valS5("s5FwdPorts").trim() : fwdParsed.ports.join(",");
   s5.tunName = valS5("s5TunName");
   var fu = document.getElementById("s5FwdUdp"); s5.fwdUdp = !!(fu && fu.checked);
   if(!s5.tunName){ s5Msg("s5PortMsg", "نام تانل الزامی است", true); return; }
@@ -2913,6 +3089,7 @@ function openSetup5Edit(){
   var xp = document.getElementById("s5ExitIp"); if(xp) xp.value = s5.exitIp;
   var tp = document.getElementById("s5TunPort"); if(tp) tp.value = s5.port;
   var fp = document.getElementById("s5FwdPorts"); if(fp) fp.value = s5.fwdPorts;
+  if(typeof updateFwdPreview === "function") updateFwdPreview();
   var tn = document.getElementById("s5TunName"); if(tn) tn.value = s5.tunName;
   loadServersSelects().then(function(){
     s5SetSelect("s5EntrySrv", s5.entryIp);
@@ -3118,16 +3295,15 @@ function renderTunnelList(tunnels){
     var pr = _tunPingRes[id];
     var pingTxt = pr ? pr.text : (d.tunPingNow || "Ping");
     var pingCol = pr ? pr.color : "var(--muted)";
-    var compactPorts = (lang === "fa")
-      ? ("تانل " + (t.port || "—") + " · فوروارد " + (t.ports || "—"))
-      : ("T " + (t.port || "—") + " · F " + (t.ports || "—"));
+    var tunPortChip = t.port ? ('<span class="port-chip tun" title="' + esc(d.tunTunPort || "T") + '">' + esc(String(t.port)) + '</span>') : "";
+    var fwdChips = portChipsHTML(t.ports || "", 10, "");
     var autoVal = (t.auto_restart && t.auto_restart !== "off") ? t.auto_restart : "off";
     html += '<div class="card tun-card' + (open ? ' open' : '') + '" style="margin:0" data-tun="' + esc(id) + '">';
     html += '<div class="tun-row" onclick="toggleTunCard(event,\'' + safeId + '\')">';
     html += '<div class="tun-row-main"><div class="tun-name">' + esc(name) + '</div>';
     html += '<span class="badge ltr-num">' + esc(t.mode || "—") + '</span>';
     html += '<span class="badge ' + (active ? "ok" : "bad") + '"><span class="dot"></span>' + esc(stateTxt) + '</span></div>';
-    html += '<div class="tun-row-meta"><span class="ltr-num tun-ports">' + esc(compactPorts) + '</span>';
+    html += '<div class="tun-row-meta"><span class="ltr-num tun-ports port-chips">' + tunPortChip + fwdChips + '</span>';
     html += '<span class="tun-pill ltr-num" id="tunPill_' + esc(id) + '" style="color:' + esc(pingCol) + ';border-color:' + esc(pingCol) + '">' + esc(pingTxt) + '</span>';
     html += '<span class="tun-chev">▾</span></div></div>';
     html += '<div class="tun-body"><div class="tun-kv">';
@@ -3137,6 +3313,8 @@ function renderTunnelList(tunnels){
     html += '<span class="k">unit</span><span class="v mono">' + esc(t.unit || "") + '</span>';
     if(t.connect_ip) html += '<span class="k">' + esc(d.s5ConnectIp || "Connect IP") + '</span><span class="v">' + esc(t.connect_ip) + '</span>';
     html += '</div>';
+    var allFwdChips = portChipsHTML(t.ports || "", 16, "");
+    if(allFwdChips) html += '<div class="tun-wd-line port-chips" style="margin-top:6px"><span style="font-size:11px;color:var(--muted)">' + esc(d.tunPortsLabel || "پورت‌ها") + ':</span>' + allFwdChips + '</div>';
     if(!t.legacy){
       html += '<div class="tun-auto-row"><label for="tunAuto_' + esc(id) + '">' + esc(d.autoRestartTitle || "Auto-restart") + '</label><select id="tunAuto_' + esc(id) + '" onchange="setAutoRestart(\'' + safeId + '\',this)">';
       autoOpts.forEach(function(o){

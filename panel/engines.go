@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -55,67 +56,163 @@ func validPortNum(s string) bool {
 
 func validHostName(s string) bool { return hostRe.MatchString(s) }
 
-// normPorts normalises "443,8443 10000-10005 443=127.0.0.1:2096" into the
-// space-separated token list jooony.sh keeps in state.conf PORTS.
-func normPorts(raw string) (string, error) {
-	var out []string
-	seen := map[string]bool{}
-	add := func(t string) {
-		if seen[t] {
-			return
-		}
-		seen[t] = true
-		out = append(out, t)
+// maxForwardPorts caps the total expanded forwarded ports per tunnel.
+const maxForwardPorts = 64
+
+var plainPortRe = regexp.MustCompile(`^[0-9]{1,5}$`)
+
+// parseForwardPorts parses a port/range spec: "2340", "2083,2340,8990",
+// "2000-2005", or mixed "2083, 2000-2005". It trims whitespace, deduplicates,
+// sorts ascending and caps the expanded count at maxForwardPorts.
+func parseForwardPorts(raw string) ([]int, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, fmt.Errorf("حداقل یک پورت فوروارد لازم است")
 	}
+	seen := map[int]bool{}
 	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
 	}) {
+		t := strings.TrimSpace(tok)
+		if t == "" {
+			continue
+		}
+		if i := strings.IndexByte(t, '-'); i >= 0 {
+			// Exactly one dash, digits on both sides (reject 2000-2005-3000, -5, 2000-).
+			a, b := t[:i], t[i+1:]
+			if strings.HasPrefix(t, "-") || strings.Contains(b, "-") || !plainPortRe.MatchString(a) || !plainPortRe.MatchString(b) {
+				return nil, fmt.Errorf("بازهٔ پورت نامعتبر است: %q (مثال: 2000-2005)", t)
+			}
+			an, _ := strconv.Atoi(a)
+			bn, _ := strconv.Atoi(b)
+			if an < 1 || an > 65535 || bn < 1 || bn > 65535 {
+				return nil, fmt.Errorf("پورت خارج از بازهٔ مجاز (1 تا 65535): %q", t)
+			}
+			if bn < an {
+				return nil, fmt.Errorf("بازهٔ پورت معکوس است: %q (شروع باید کوچک‌تر از پایان باشد)", t)
+			}
+			for n := an; n <= bn; n++ {
+				if !seen[n] {
+					seen[n] = true
+					if len(seen) > maxForwardPorts {
+						return nil, fmt.Errorf("تعداد پورت‌ها بیش از حد مجاز است (حداکثر %d پورت در هر تانل)", maxForwardPorts)
+					}
+				}
+			}
+			continue
+		}
+		if !plainPortRe.MatchString(t) {
+			return nil, fmt.Errorf("پورت نامعتبر: %q (مثال: 2340 یا 2083,2340 یا 2000-2005)", t)
+		}
+		n, _ := strconv.Atoi(t)
+		if n < 1 || n > 65535 {
+			return nil, fmt.Errorf("پورت خارج از بازهٔ مجاز (1 تا 65535): %q", t)
+		}
+		if !seen[n] {
+			seen[n] = true
+			if len(seen) > maxForwardPorts {
+				return nil, fmt.Errorf("تعداد پورت‌ها بیش از حد مجاز است (حداکثر %d پورت در هر تانل)", maxForwardPorts)
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil, fmt.Errorf("حداقل یک پورت فوروارد لازم است")
+	}
+	out := make([]int, 0, len(seen))
+	for n := range seen {
+		out = append(out, n)
+	}
+	sort.Ints(out)
+	return out, nil
+}
+
+// normPorts normalises "443,8443 10000-10005 443=127.0.0.1:2096" into the
+// space-separated token list jooony.sh keeps in state.conf PORTS.
+// Plain ports/ranges are deduplicated, sorted ascending and capped at 64;
+// legacy listen=host:port mappings are preserved (sorted by listen port).
+func normPorts(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", fmt.Errorf("حداقل یک پورت فوروارد لازم است")
+	}
+	var mappingTokens []string
+	var numericPart []string
+	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}) {
+		tok = strings.TrimSpace(tok)
 		if tok == "" {
 			continue
 		}
 		if strings.Contains(tok, "=") {
 			if !mapRe.MatchString(tok) {
-				return "", fmt.Errorf("invalid port mapping %q", tok)
+				return "", fmt.Errorf("نگاشت پورت نامعتبر است: %q", tok)
 			}
 			parts := strings.SplitN(tok, "=", 2)
 			if !validPortNum(parts[0]) {
-				return "", fmt.Errorf("invalid listen port in %q", tok)
+				return "", fmt.Errorf("پورت شنود در نگاشت نامعتبر است: %q", tok)
 			}
-			tgt, tp := parts[1], parts[1]
+			tp := parts[1]
 			if i := strings.LastIndexByte(parts[1], ':'); i >= 0 {
 				tp = parts[1][i+1:]
 			}
 			if !validPortNum(tp) {
-				return "", fmt.Errorf("invalid target port in %q", tok)
+				return "", fmt.Errorf("پورت مقصد در نگاشت نامعتبر است: %q", tok)
 			}
-			_ = tgt
-			add(tok)
+			mappingTokens = append(mappingTokens, tok)
 			continue
 		}
-		if i := strings.IndexByte(tok, '-'); i > 0 {
-			a, b := tok[:i], tok[i+1:]
-			if !validPortNum(a) || !validPortNum(b) {
-				return "", fmt.Errorf("invalid port range %q", tok)
-			}
-			an, _ := strconv.Atoi(a)
-			bn, _ := strconv.Atoi(b)
-			if bn < an || bn-an > 1000 {
-				return "", fmt.Errorf("invalid port range %q", tok)
-			}
-			for n := an; n <= bn; n++ {
-				add(strconv.Itoa(n))
-			}
-			continue
+		numericPart = append(numericPart, tok)
+	}
+	var out []string
+	seen := map[string]bool{}
+	if len(numericPart) > 0 {
+		ports, err := parseForwardPorts(strings.Join(numericPart, ","))
+		if err != nil {
+			return "", err
 		}
-		if !validPortNum(tok) {
-			return "", fmt.Errorf("invalid port %q", tok)
+		if len(ports)+len(mappingTokens) > maxForwardPorts {
+			return "", fmt.Errorf("تعداد پورت‌ها بیش از حد مجاز است (حداکثر %d پورت در هر تانل)", maxForwardPorts)
 		}
-		add(tok)
+		for _, n := range ports {
+			t := strconv.Itoa(n)
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+		}
+	} else if len(mappingTokens) > maxForwardPorts {
+		return "", fmt.Errorf("تعداد پورت‌ها بیش از حد مجاز است (حداکثر %d پورت در هر تانل)", maxForwardPorts)
+	}
+	sort.SliceStable(mappingTokens, func(i, j int) bool {
+		a, _ := strconv.Atoi(strings.SplitN(mappingTokens[i], "=", 2)[0])
+		b, _ := strconv.Atoi(strings.SplitN(mappingTokens[j], "=", 2)[0])
+		return a < b
+	})
+	for _, m := range mappingTokens {
+		if !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
 	}
 	if len(out) == 0 {
-		return "", fmt.Errorf("at least one forwarded port is required")
+		return "", fmt.Errorf("حداقل یک پورت فوروارد لازم است")
 	}
 	return strings.Join(out, " "), nil
+}
+
+// validateFwdPortsForMode normalises the forwarded-port spec and rejects
+// multi-port lists for engines that can only forward one port cleanly
+// (sni-spoof).
+func validateFwdPortsForMode(mode, raw string) (string, error) {
+	norm, err := normPorts(raw)
+	if err != nil {
+		return "", err
+	}
+	if panelMode(mode) == "sni-spoof" {
+		if len(strings.Fields(norm)) > 1 {
+			return "", fmt.Errorf("موتور sni-spoof فقط از یک پورت فوروارد پشتیبانی می‌کند؛ لطفاً یک پورت وارد کنید (مثال: 2340)")
+		}
+	}
+	return norm, nil
 }
 
 // sniPort: Reality/SNI-Spoof inbound port for a given SNI (PORT + index).
@@ -760,10 +857,41 @@ func b64decode(s string) ([]byte, error) { return base64.StdEncoding.DecodeStrin
 // for each forwarded port (matching the "Forward UDP too (port +1)" toggle).
 func buildForwardInbounds(ports string, fwdUdp bool) ([]map[string]interface{}, error) {
 	var inbounds []map[string]interface{}
-	if ports == "" {
+	if strings.TrimSpace(ports) == "" {
 		return inbounds, nil
 	}
+	normed, nerr := normPorts(ports)
+	if nerr != nil {
+		return nil, nerr
+	}
+	ports = normed
+	usedListen := map[int]bool{}
+	// Pre-mark every base listen port so multi-port ranges with fwdUdp never
+	// emit two inbounds on the same listen port (companion p+1 of port p would
+	// otherwise collide with base port p+1).
+	for _, p := range strings.Fields(ports) {
+		ls := p
+		if eq := strings.IndexByte(p, '='); eq >= 0 {
+			ls = p[:eq]
+		}
+		if n, err := strconv.Atoi(ls); err == nil {
+			usedListen[n] = true
+		}
+	}
+	// We still need to know whether a companion port is itself a base port.
+	baseListen := map[int]bool{}
+	for k, v := range usedListen {
+		if v {
+			baseListen[k] = true
+		}
+	}
+	// usedListen tracks ports actually emitted; start empty, base ports added below.
+	usedListen = map[int]bool{}
 	add := func(ln, tp int, addr string, udp bool) error {
+		if usedListen[ln] {
+			return nil
+		}
+		usedListen[ln] = true
 		tag := "fwd-" + strconv.Itoa(ln)
 		if udp {
 			tag += "-udp"
@@ -801,8 +929,10 @@ func buildForwardInbounds(ports string, fwdUdp bool) ([]map[string]interface{}, 
 				if u > 65535 {
 					return nil, fmt.Errorf("udp forward port %d exceeds 65535", u)
 				}
-				if err := add(ln+1, u, addr, true); err != nil {
-					return nil, err
+				if !baseListen[ln+1] {
+					if err := add(ln+1, u, addr, true); err != nil {
+						return nil, err
+					}
 				}
 			}
 		} else {
@@ -818,8 +948,10 @@ func buildForwardInbounds(ports string, fwdUdp bool) ([]map[string]interface{}, 
 				if u > 65535 {
 					return nil, fmt.Errorf("udp forward port %d exceeds 65535", u)
 				}
-				if err := add(ln+1, ln+1, "127.0.0.1", true); err != nil {
-					return nil, err
+				if !baseListen[ln+1] {
+					if err := add(ln+1, ln+1, "127.0.0.1", true); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}
@@ -901,7 +1033,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		}
 		if fwdPorts != "" {
 			var perr error
-			fwdPorts, perr = normPorts(fwdPorts)
+			fwdPorts, perr = validateFwdPortsForMode(mode, fwdPorts)
 			if perr != nil {
 				return nil, bad("%s", perr.Error())
 			}
@@ -967,7 +1099,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 		ports = sc["PORTS"]
 	}
 	if ports != "" {
-		ports, err = normPorts(ports)
+		ports, err = validateFwdPortsForMode(mode, ports)
 		if err != nil {
 			return nil, bad("%s", err.Error())
 		}
@@ -1039,8 +1171,20 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 	sc := getStateConf()
 	if req.Role == "foreign" {
 		// Foreign side is a plain Reality server (same inbounds as Reality mode).
+		// sni-spoof itself only supports one forwarded port cleanly.
 		sub := *req
 		sub.Mode = "reality"
+		fwdRaw := strings.TrimSpace(sub.Ports)
+		if fwdRaw == "" {
+			fwdRaw = strings.TrimSpace(sc["PORTS"])
+		}
+		if fwdRaw != "" {
+			norm, perr := validateFwdPortsForMode("sni-spoof", fwdRaw)
+			if perr != nil {
+				return nil, bad("%s", perr.Error())
+			}
+			sub.Ports = norm
+		}
 		res, err := applyDirect(&sub)
 		if err != nil {
 			return nil, err
@@ -1063,7 +1207,7 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 		ports = sc["PORTS"]
 	}
 	if ports != "" {
-		ports, err = normPorts(ports)
+		ports, err = validateFwdPortsForMode("sni-spoof", ports)
 		if err != nil {
 			return nil, bad("%s", err.Error())
 		}
@@ -1769,7 +1913,7 @@ func applyAnyTLS(req *tunnelReq) (map[string]interface{}, error) {
 		}
 		if fwdPorts != "" {
 			var perr error
-			fwdPorts, perr = normPorts(fwdPorts)
+			fwdPorts, perr = validateFwdPortsForMode(mode, fwdPorts)
 			if perr != nil {
 				return nil, bad("%s", perr.Error())
 			}
@@ -1825,7 +1969,7 @@ func applyAnyTLS(req *tunnelReq) (map[string]interface{}, error) {
 		ports = sc["PORTS"]
 	}
 	if ports != "" {
-		ports, err = normPorts(ports)
+		ports, err = validateFwdPortsForMode(mode, ports)
 		if err != nil {
 			return nil, bad("%s", err.Error())
 		}
