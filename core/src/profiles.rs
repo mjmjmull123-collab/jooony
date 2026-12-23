@@ -18,6 +18,10 @@ pub struct Profile {
     pub chaff_max_ms: u64,
     pub sessions: usize,
     pub frame_size: usize,
+    /// mux tuning: per-stream queue, session output queue, max DATA frame
+    pub stream_q: usize,
+    pub out_q: usize,
+    pub max_data: usize,
     pub iran_vcpu: u32,
     pub iran_ram_mb: u32,
     pub exit_vcpu: u32,
@@ -37,32 +41,59 @@ pub const PROFILES: [Profile; 4] = [
         chaff_max_ms: 0,
         sessions: 2,
         frame_size: 32768,
+        stream_q: 128,
+        out_q: 512,
+        max_data: 32768,
         iran_vcpu: 1,
         iran_ram_mb: 512,
         exit_vcpu: 1,
         exit_ram_mb: 512,
     },
     Profile {
-        name: "fast",
-        label_en: "Fast",
-        label_fa: "پرسرعت",
-        padding_min: 0,
-        padding_max: 0,
+        name: "gaming",
+        label_en: "Gaming",
+        label_fa: "گیمینگ / پینگ پایین",
+        // fixed minimal padding, zero jitter, no fragmentation, no chaff
+        padding_min: 8,
+        padding_max: 8,
         fragment: 0,
         fragment_jitter_ms: 0,
         chaff_min_ms: 0,
         chaff_max_ms: 0,
         sessions: 2,
-        frame_size: 60000,
+        frame_size: 16384,
+        stream_q: 128,
+        out_q: 512,
+        max_data: 16384,
         iran_vcpu: 1,
         iran_ram_mb: 512,
         exit_vcpu: 1,
         exit_ram_mb: 512,
     },
     Profile {
+        name: "throughput",
+        label_en: "Throughput",
+        label_fa: "پهنای باند بالا / دانلود",
+        padding_min: 4,
+        padding_max: 16,
+        fragment: 0,
+        fragment_jitter_ms: 0,
+        chaff_min_ms: 0,
+        chaff_max_ms: 0,
+        sessions: 4,
+        frame_size: 60000,
+        stream_q: 256,
+        out_q: 1024,
+        max_data: 65536,
+        iran_vcpu: 2,
+        iran_ram_mb: 1024,
+        exit_vcpu: 2,
+        exit_ram_mb: 1024,
+    },
+    Profile {
         name: "stealth",
         label_en: "Stealth",
-        label_fa: "ضد-DPI",
+        label_fa: "ضد-DPI سنگین",
         padding_min: 32,
         padding_max: 192,
         fragment: 512,
@@ -71,33 +102,28 @@ pub const PROFILES: [Profile; 4] = [
         chaff_max_ms: 45000,
         sessions: 2,
         frame_size: 16384,
+        stream_q: 96,
+        out_q: 512,
+        max_data: 16384,
         iran_vcpu: 2,
         iran_ram_mb: 1024,
         exit_vcpu: 2,
         exit_ram_mb: 1024,
     },
-    Profile {
-        name: "extreme",
-        label_en: "Extreme",
-        label_fa: "حداکثر قدرت",
-        padding_min: 64,
-        padding_max: 384,
-        fragment: 256,
-        fragment_jitter_ms: 12,
-        chaff_min_ms: 4000,
-        chaff_max_ms: 12000,
-        sessions: 4,
-        frame_size: 16384,
-        iran_vcpu: 2,
-        iran_ram_mb: 2048,
-        exit_vcpu: 4,
-        exit_ram_mb: 2048,
-    },
 ];
+
+/// Legacy profile names kept as aliases so old configs never crash.
+const ALIASES: [(&str, &str); 2] = [("fast", "gaming"), ("extreme", "stealth")];
 
 pub fn get(name: &str) -> Option<&'static Profile> {
     let n = name.trim().to_ascii_lowercase();
-    PROFILES.iter().find(|p| p.name == n)
+    if let Some(p) = PROFILES.iter().find(|p| p.name == n) {
+        return Some(p);
+    }
+    ALIASES
+        .iter()
+        .find(|(a, _)| *a == n)
+        .and_then(|(_, target)| PROFILES.iter().find(|p| p.name == *target))
 }
 
 /// Runtime parameters actually used by `secure` / `proxy`.
@@ -111,6 +137,9 @@ pub struct DpiParams {
     pub chaff_max_ms: u64,
     pub sessions: usize,
     pub frame_size: usize,
+    pub stream_q: usize,
+    pub out_q: usize,
+    pub max_data: usize,
 }
 
 impl DpiParams {
@@ -124,6 +153,9 @@ impl DpiParams {
             chaff_max_ms: profile.chaff_max_ms,
             sessions: profile.sessions,
             frame_size: profile.frame_size,
+            stream_q: profile.stream_q,
+            out_q: profile.out_q,
+            max_data: profile.max_data,
         };
         if let Some(v) = o.padding_min {
             p.padding_min = v;
@@ -157,6 +189,9 @@ impl DpiParams {
         p.fragment_jitter_ms = p.fragment_jitter_ms.min(1000);
         p.chaff_min_ms = p.chaff_min_ms.min(p.chaff_max_ms);
         p.sessions = p.sessions.clamp(1, 16);
+        p.stream_q = p.stream_q.clamp(16, 1024);
+        p.out_q = p.out_q.clamp(64, 4096);
+        p.max_data = p.max_data.clamp(4096, 65536);
         p
     }
 }
@@ -174,6 +209,7 @@ pub fn list_json() -> String {
                 "chaff": {"min_ms": p.chaff_min_ms, "max_ms": p.chaff_max_ms},
                 "sessions": p.sessions,
                 "frame_size": p.frame_size,
+                "mux": {"stream_q": p.stream_q, "out_q": p.out_q, "max_data": p.max_data},
                 "recommended": {
                     "iran": {"vcpu": p.iran_vcpu, "ram_mb": p.iran_ram_mb},
                     "exit": {"vcpu": p.exit_vcpu, "ram_mb": p.exit_ram_mb}
@@ -181,8 +217,12 @@ pub fn list_json() -> String {
             })
         })
         .collect();
-    serde_json::to_string_pretty(&json!({"core": crate::VERSION, "profiles": profiles}))
-        .unwrap_or_else(|_| "{}".to_string())
+    serde_json::to_string_pretty(&json!({
+        "core": crate::VERSION,
+        "profiles": profiles,
+        "aliases": {"fast": "gaming", "extreme": "stealth"}
+    }))
+    .unwrap_or_else(|_| "{}".to_string())
 }
 
 #[cfg(test)]
@@ -195,32 +235,52 @@ mod tests {
         let arr = j["profiles"].as_array().unwrap();
         assert_eq!(arr.len(), 4);
         let names: Vec<&str> = arr.iter().map(|p| p["name"].as_str().unwrap()).collect();
-        assert_eq!(names, vec!["balanced", "fast", "stealth", "extreme"]);
+        assert_eq!(names, vec!["balanced", "gaming", "throughput", "stealth"]);
         for p in arr {
             assert!(p["recommended"]["iran"]["vcpu"].as_u64().unwrap() >= 1);
             assert!(p["recommended"]["exit"]["ram_mb"].as_u64().unwrap() >= 512);
             assert!(!p["label_fa"].as_str().unwrap().is_empty());
         }
-        assert_eq!(get("FAST").unwrap().name, "fast");
+        assert_eq!(get("GAMING").unwrap().name, "gaming");
         assert!(get("nope").is_none());
     }
 
     #[test]
-    fn profile_tiers_escalate() {
-        let fast = get("fast").unwrap();
+    fn legacy_aliases_map() {
+        assert_eq!(get("fast").unwrap().name, "gaming");
+        assert_eq!(get("extreme").unwrap().name, "stealth");
+        assert_eq!(get(" Fast ").unwrap().name, "gaming");
+    }
+
+    #[test]
+    fn profiles_are_distinct() {
+        let balanced = get("balanced").unwrap();
+        let gaming = get("gaming").unwrap();
+        let throughput = get("throughput").unwrap();
         let stealth = get("stealth").unwrap();
-        let extreme = get("extreme").unwrap();
-        assert_eq!(fast.padding_max, 0);
-        assert!(stealth.padding_max > fast.padding_max);
-        assert!(stealth.fragment > 0 && stealth.chaff_max_ms > 0);
-        assert!(extreme.padding_max > stealth.padding_max);
-        assert!(extreme.fragment < stealth.fragment);
-        assert!(extreme.sessions > stealth.sessions);
+        // gaming: fixed minimal padding, no jitter, no fragmentation, no chaff
+        assert_eq!(gaming.padding_min, gaming.padding_max);
+        assert!(gaming.padding_max <= balanced.padding_max);
+        assert_eq!(gaming.fragment, 0);
+        assert_eq!(gaming.fragment_jitter_ms, 0);
+        assert_eq!(gaming.chaff_max_ms, 0);
+        // throughput: bigger pool + buffers than balanced, no frag/chaff
+        assert!(throughput.sessions > balanced.sessions);
+        assert!(throughput.stream_q > balanced.stream_q);
+        assert!(throughput.out_q > balanced.out_q);
+        assert!(throughput.max_data >= balanced.max_data);
+        assert_eq!(throughput.fragment, 0);
+        assert_eq!(throughput.chaff_max_ms, 0);
+        // stealth: random padding, jitter, fragmentation, idle chaff
+        assert!(stealth.padding_max > stealth.padding_min);
+        assert!(stealth.fragment > 0);
+        assert!(stealth.fragment_jitter_ms > 0);
+        assert!(stealth.chaff_max_ms > 0);
     }
 
     #[test]
     fn overrides_apply_and_clamp() {
-        let base = get("fast").unwrap();
+        let base = get("gaming").unwrap();
         let o = Overrides {
             padding_min: Some(10),
             padding_max: Some(1),

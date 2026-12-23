@@ -75,10 +75,10 @@ pub struct Config {
     /// optional pre-shared secret bound into the Noise handshake (prologue)
     #[serde(default)]
     pub psk: String,
-    /// forwarded ports on the dialing side: "8080", "8080,8443", "8000-8005"
+    /// forwarded ports bound on the entry (Iran) side: "8080", "8080,8443", "8000-8005"
     #[serde(default)]
     pub fwd_ports: String,
-    /// bind host for forwarded listeners on the dialing side
+    /// bind host for forwarded listeners on the entry side
     #[serde(default = "d_fwd_listen")]
     pub fwd_listen: String,
     #[serde(default = "d_sni")]
@@ -111,7 +111,7 @@ impl Config {
         self.transport_names()?;
         if crate::profiles::get(&self.profile).is_none() {
             bail!(
-                "unknown profile '{}' (balanced|fast|stealth|extreme)",
+                "unknown profile '{}' (balanced|gaming|throughput|stealth; aliases: fast, extreme)",
                 self.profile
             );
         }
@@ -125,9 +125,6 @@ impl Config {
             if self.peer.trim().is_empty() {
                 bail!("peer is required on the dialing side");
             }
-            if self.fwd_ports_parsed()?.is_empty() {
-                bail!("fwd_ports is required on the dialing side");
-            }
         } else {
             if self.listen.trim().is_empty() {
                 bail!("listen is required on the listening side");
@@ -139,11 +136,17 @@ impl Config {
                 )
             })?;
         }
+        // Forward listeners always bind on the entry (Iran) node, in BOTH modes.
+        if self.role == "entry" && self.fwd_ports_parsed()?.is_empty() {
+            bail!("fwd_ports is required on the entry side");
+        }
         Ok(())
     }
 
-    /// true when this node dials the tunnel sessions (and listens on fwd_ports).
+    /// true when this node dials the tunnel transport sessions.
     /// direct: Entry(Iran) dials Exit(Foreign); reverse: Exit(Foreign) dials Entry(Iran).
+    /// Forwarding direction is independent of this: entry always listens on
+    /// fwd_ports, exit always dials 127.0.0.1:<port>.
     pub fn is_dialer(&self) -> Result<bool> {
         match (self.role.as_str(), self.mode.as_str()) {
             ("entry", "direct") | ("exit", "reverse") => Ok(true),
@@ -332,6 +335,27 @@ mod tests {
             "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p"
         }));
         assert!(no_fwd.validate().is_err());
+
+        // reverse: entry listens for the tunnel but STILL owns fwd_ports;
+        // exit dials the tunnel and must NOT need fwd_ports.
+        let rev_entry = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "reverse", "transport": "tcp",
+            "listen": "0.0.0.0:8443", "peer": "", "key": "k", "peer_key": "p",
+            "fwd_ports": "2340"
+        }));
+        assert!(!rev_entry.is_dialer().unwrap());
+        rev_entry.validate().unwrap();
+        let rev_entry_no_fwd = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "reverse", "transport": "tcp",
+            "listen": "0.0.0.0:8443", "peer": "", "key": "k", "peer_key": "p"
+        }));
+        assert!(rev_entry_no_fwd.validate().is_err());
+        let rev_exit = base_cfg(serde_json::json!({
+            "role": "exit", "mode": "reverse", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p"
+        }));
+        assert!(rev_exit.is_dialer().unwrap());
+        rev_exit.validate().unwrap();
     }
 
     #[test]

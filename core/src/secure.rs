@@ -311,13 +311,16 @@ mod tests {
             assert_eq!(kind, KIND_DATA);
             assert_eq!(payload, &data[..]);
         }
-        // fast profile has zero padding: record is exactly header+data
-        let fast = dpi("fast");
-        let rec = encode_record(KIND_DATA, b"xyz", &fast);
-        assert_eq!(rec.len(), 6);
+        // gaming profile: minimal fixed padding, still round-trips
+        let gaming = dpi("gaming");
+        let rec = encode_record(KIND_DATA, b"xyz", &gaming);
+        assert_eq!(rec.len(), 8);
+        assert_eq!(gaming.padding_min, gaming.padding_max);
         assert_eq!(decode_record(&rec).unwrap(), (KIND_DATA, &b"xyz"[..]));
+        // legacy alias for the same profile
+        assert_eq!(dpi("fast").padding_max, gaming.padding_max);
         // chaff record round-trips as empty payload
-        let ch = encode_record(KIND_CHAFF, &[], &fast);
+        let ch = encode_record(KIND_CHAFF, &[], &gaming);
         assert_eq!(decode_record(&ch).unwrap(), (KIND_CHAFF, &[][..]));
         // truncated body is rejected
         assert!(decode_record(&[KIND_DATA, 0, 9, 1, 2]).is_err());

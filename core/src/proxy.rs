@@ -1,14 +1,20 @@
 //! Session pool, direct/reverse forwarding and the optional health endpoint.
+//!
+//! Role vs transport direction:
+//!   - who DIALS the tunnel transport depends on `mode`
+//!     (direct: entry dials exit; reverse: exit dials entry).
+//!   - who binds `fwd_ports` (0.0.0.0:<port>) is ALWAYS `role=entry`.
+//!   - who dials `127.0.0.1:<port>` (local services) is ALWAYS `role=exit`.
 
 use anyhow::{bail, Context, Result};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::config::{join_host_port, Config};
-use crate::mux::{self, MuxHandle, MuxSession};
+use crate::mux::{self, MuxHandle, MuxSession, MuxTune};
 use crate::profiles::{self, DpiParams};
 use crate::secure::{self, Keys};
 use crate::transport::{self, Transport};
@@ -47,7 +53,24 @@ impl Pool {
     }
 }
 
-/// Entry point: validate config, build transport, run dialer or listener side.
+/// Stream-id parity: the entry (stream-opening) side uses odd ids, exit even.
+fn parity(role: &str) -> u32 {
+    if role == "entry" {
+        1
+    } else {
+        0
+    }
+}
+
+fn tune_of(dpi: &DpiParams) -> MuxTune {
+    MuxTune {
+        stream_q: dpi.stream_q,
+        out_q: dpi.out_q,
+        max_data: dpi.max_data,
+    }
+}
+
+/// Entry point: validate config, build transport, run entry or exit side.
 pub async fn run(cfg: Config) -> Result<()> {
     cfg.validate()?;
     let profile = profiles::get(&cfg.profile)
@@ -89,10 +112,10 @@ pub async fn run(cfg: Config) -> Result<()> {
         });
     }
 
-    if dialer {
-        run_dialer(cfg, dpi, keys, tr, pool, sessions).await
+    if cfg.role == "entry" {
+        run_entry(cfg, dpi, keys, tr, dialer, pool, sessions).await
     } else {
-        run_listener(cfg, dpi, keys, tr, sessions).await
+        run_exit(cfg, dpi, keys, tr, dialer, sessions).await
     }
 }
 
@@ -101,59 +124,104 @@ async fn dial_session(
     peer: &str,
     keys: &Keys,
     dpi: &DpiParams,
+    role: &str,
 ) -> Result<MuxSession> {
     let io = tr.dial(peer).await.context("transport dial")?;
     let sec = secure::wrap(io, keys.clone(), true, dpi.clone())
         .await
         .context("noise handshake")?;
-    Ok(mux::spawn(sec, 1))
+    Ok(mux::spawn_tuned(sec, parity(role), tune_of(dpi)))
 }
 
-/// Dialing side: keep `overrides.sessions` (profile) sessions alive, and
-/// forward every fwd_port client onto a multiplexed stream.
-async fn run_dialer(
+/// Entry side (Iran): owns the forward listeners on `fwd_ports` and opens
+/// mux data streams towards the exit, regardless of direct/reverse mode.
+async fn run_entry(
     cfg: Config,
     dpi: DpiParams,
     keys: Keys,
     tr: Arc<dyn Transport>,
+    dialer: bool,
     pool: Arc<Pool>,
     sessions: Arc<AtomicUsize>,
 ) -> Result<()> {
     let ports = cfg.fwd_ports_parsed().context("fwd_ports")?;
     if ports.is_empty() {
-        bail!("dialing side needs fwd_ports");
+        bail!("entry side needs fwd_ports");
     }
+    let tune = tune_of(&dpi);
 
-    for _ in 0..dpi.sessions {
-        let tr = tr.clone();
-        let cfg = cfg.clone();
+    let mut tunnel_joins = Vec::new();
+    if dialer {
+        // direct mode: entry dials the exit
+        for _ in 0..dpi.sessions {
+            let tr = tr.clone();
+            let cfg = cfg.clone();
+            let keys = keys.clone();
+            let dpi = dpi.clone();
+            let pool = pool.clone();
+            let sessions = sessions.clone();
+            tunnel_joins.push(tokio::spawn(async move {
+                loop {
+                    match dial_session(&tr, &cfg.peer, &keys, &dpi, "entry").await {
+                        Ok(sess) => {
+                            pool.add(sess.handle.clone());
+                            sessions.fetch_add(1, Ordering::Relaxed);
+                            let _ = sess.reader.await;
+                            sessions.fetch_sub(1, Ordering::Relaxed);
+                            sess.writer.abort();
+                        }
+                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e}", cfg.peer),
+                    }
+                    tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
+                }
+            }));
+        }
+    } else {
+        // reverse mode: exit dials entry; entry accepts and still opens streams
+        let mut lst = tr
+            .listen(&cfg.listen)
+            .await
+            .with_context(|| format!("listen {}", cfg.listen))?;
+        println!("[jooony-core] listening on {} ({})", cfg.listen, tr.name());
         let keys = keys.clone();
         let dpi = dpi.clone();
         let pool = pool.clone();
         let sessions = sessions.clone();
-        tokio::spawn(async move {
+        tunnel_joins.push(tokio::spawn(async move {
             loop {
-                match dial_session(&tr, &cfg.peer, &keys, &dpi).await {
-                    Ok(sess) => {
-                        pool.add(sess.handle.clone());
-                        sessions.fetch_add(1, Ordering::Relaxed);
-                        let _ = sess.reader.await;
-                        sessions.fetch_sub(1, Ordering::Relaxed);
-                        sess.writer.abort();
+                let io = match lst.accept().await {
+                    Ok(x) => x,
+                    Err(_) => {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
                     }
-                    Err(e) => eprintln!("[jooony-core] dial {} failed: {e}", cfg.peer),
-                }
-                tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
+                };
+                let keys = keys.clone();
+                let dpi = dpi.clone();
+                let pool = pool.clone();
+                let sessions = sessions.clone();
+                tokio::spawn(async move {
+                    // invalid handshakes are dropped silently (no bytes written back)
+                    let sec = match secure::wrap(io, keys, false, dpi).await {
+                        Ok(s) => s,
+                        Err(_) => return,
+                    };
+                    sessions.fetch_add(1, Ordering::Relaxed);
+                    let _guard = SessionGuard(sessions.clone());
+                    let mut sess = mux::spawn_tuned(sec, 1, tune);
+                    pool.add(sess.handle.clone());
+                    let _ = sess.reader.await;
+                    sess.writer.abort();
+                });
             }
-        });
+        }));
     }
 
-    let tcp: Arc<dyn Transport> = Arc::new(transport::TcpTransport);
+    // Forward listeners: ALWAYS bound on entry, in both direct and reverse.
     let mut joins = Vec::new();
     for port in ports {
         let addr = join_host_port(&cfg.fwd_listen, port);
-        let mut lst = tcp
-            .listen(&addr)
+        let mut lst = TcpListener::bind(&addr)
             .await
             .with_context(|| format!("bind forward listener {addr}"))?;
         println!("[jooony-core] forwarding {addr} -> tunnel port {port}");
@@ -167,6 +235,7 @@ async fn run_dialer(
                         continue;
                     }
                 };
+                let _ = client.set_nodelay(true);
                 let pool = pool.clone();
                 tokio::spawn(async move {
                     let h = match pool.pick() {
@@ -190,50 +259,89 @@ async fn run_dialer(
     Ok(())
 }
 
-/// Listening side: accept tunnel sessions, then dial 127.0.0.1:<port> for
-/// every stream the dialer opens.
-async fn run_listener(
+/// Serve incoming mux streams on the exit side: each stream dials
+/// 127.0.0.1:<port> on the foreign node and pipes bytes.
+async fn serve_exit(mut sess: MuxSession) {
+    while let Some((port, mut st)) = sess.incoming.recv().await {
+        tokio::spawn(async move {
+            let target = format!("127.0.0.1:{port}");
+            if let Ok(mut tcp) = TcpStream::connect(&target).await {
+                let _ = tcp.set_nodelay(true);
+                let _ = tokio::io::copy_bidirectional(&mut tcp, &mut st).await;
+            }
+        });
+    }
+    sess.writer.abort();
+}
+
+/// Exit side (foreign): never binds fwd_ports. In reverse mode it dials the
+/// tunnel transport; in direct mode it listens for the entry.
+async fn run_exit(
     cfg: Config,
     dpi: DpiParams,
     keys: Keys,
     tr: Arc<dyn Transport>,
+    dialer: bool,
     sessions: Arc<AtomicUsize>,
 ) -> Result<()> {
-    let mut lst = tr
-        .listen(&cfg.listen)
-        .await
-        .with_context(|| format!("listen {}", cfg.listen))?;
-    println!("[jooony-core] listening on {} ({})", cfg.listen, tr.name());
-    loop {
-        let io = match lst.accept().await {
-            Ok(x) => x,
-            Err(_) => {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                continue;
-            }
-        };
-        let keys = keys.clone();
-        let dpi = dpi.clone();
-        let sessions = sessions.clone();
-        tokio::spawn(async move {
-            // invalid handshakes are dropped silently (no bytes written back)
-            let sec = match secure::wrap(io, keys, false, dpi).await {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-            sessions.fetch_add(1, Ordering::Relaxed);
-            let _guard = SessionGuard(sessions.clone());
-            let mut sess = mux::spawn(sec, 0);
-            while let Some((port, mut st)) = sess.incoming.recv().await {
-                tokio::spawn(async move {
-                    let target = format!("127.0.0.1:{port}");
-                    if let Ok(mut tcp) = TcpStream::connect(&target).await {
-                        let _ = tokio::io::copy_bidirectional(&mut tcp, &mut st).await;
+    if dialer {
+        // reverse mode: exit dials entry, then accepts the streams entry opens
+        let mut joins = Vec::new();
+        for _ in 0..dpi.sessions {
+            let tr = tr.clone();
+            let cfg = cfg.clone();
+            let keys = keys.clone();
+            let dpi = dpi.clone();
+            let sessions = sessions.clone();
+            joins.push(tokio::spawn(async move {
+                loop {
+                    match dial_session(&tr, &cfg.peer, &keys, &dpi, "exit").await {
+                        Ok(sess) => {
+                            sessions.fetch_add(1, Ordering::Relaxed);
+                            serve_exit(sess).await;
+                            sessions.fetch_sub(1, Ordering::Relaxed);
+                        }
+                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e}", cfg.peer),
                     }
-                });
-            }
-            sess.writer.abort();
-        });
+                    tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
+                }
+            }));
+        }
+        for j in joins {
+            let _ = j.await;
+        }
+        Ok(())
+    } else {
+        // direct mode: exit listens for the entry
+        let tune = tune_of(&dpi);
+        let mut lst = tr
+            .listen(&cfg.listen)
+            .await
+            .with_context(|| format!("listen {}", cfg.listen))?;
+        println!("[jooony-core] listening on {} ({})", cfg.listen, tr.name());
+        loop {
+            let io = match lst.accept().await {
+                Ok(x) => x,
+                Err(_) => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            };
+            let keys = keys.clone();
+            let dpi = dpi.clone();
+            let sessions = sessions.clone();
+            tokio::spawn(async move {
+                // invalid handshakes are dropped silently (no bytes written back)
+                let sec = match secure::wrap(io, keys, false, dpi).await {
+                    Ok(s) => s,
+                    Err(_) => return,
+                };
+                sessions.fetch_add(1, Ordering::Relaxed);
+                let _guard = SessionGuard(sessions.clone());
+                let sess = mux::spawn_tuned(sec, 0, tune);
+                serve_exit(sess).await;
+            });
+        }
     }
 }
 
@@ -297,7 +405,6 @@ async fn health_server(addr: &str, st: Health) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
-    use tokio::net::TcpListener;
 
     fn free_port() -> u16 {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -351,48 +458,60 @@ mod tests {
         }
     }
 
+    fn mk_cfg(
+        role: &str,
+        mode: &str,
+        my: &serde_json::Value,
+        other: &serde_json::Value,
+        psk: &serde_json::Value,
+        tunnel_port: u16,
+        fwd_port: u16,
+        fwd_listen: &str,
+        profile: &str,
+        peer: String,
+    ) -> Config {
+        serde_json::from_value::<Config>(json!({
+            "role": role,
+            "mode": mode,
+            "transport": "tcp",
+            "profile": profile,
+            "listen": format!("127.0.0.1:{tunnel_port}"),
+            "peer": peer,
+            "key": my["key"],
+            "peer_key": other["public"],
+            "psk": psk["psk"],
+            "fwd_ports": fwd_port.to_string(),
+            "fwd_listen": fwd_listen,
+        }))
+        .unwrap()
+    }
+
     /// Loopback E2E for both directions:
-    /// direct  -> entry (Iran) dials exit (foreign)
-    /// reverse -> exit (foreign) dials entry (Iran)
+    /// direct  -> entry (Iran) dials exit (foreign), entry binds fwd_ports
+    /// reverse -> exit (foreign) dials entry (Iran), entry still binds fwd_ports
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn loopback_direct_and_reverse() {
-        for (dialer_role, listener_role, mode) in [
-            ("entry", "exit", "direct"),
-            ("exit", "entry", "reverse"),
-        ] {
+        for (entry_dialer, mode) in [(true, "direct"), (false, "reverse")] {
             let a = crate::keygen().unwrap();
             let b = crate::keygen().unwrap();
             let tunnel_port = free_port();
             let fwd_port = free_port();
             echo_server(fwd_port).await;
 
-            let mk = |role: &str, my: &serde_json::Value, other: &serde_json::Value, peer: String| {
-                serde_json::from_value::<Config>(json!({
-                    "role": role,
-                    "mode": mode,
-                    "transport": "tcp",
-                    "profile": "fast",
-                    "listen": format!("127.0.0.1:{tunnel_port}"),
-                    "peer": peer,
-                    "key": my["key"],
-                    "peer_key": other["public"],
-                    "psk": a["psk"],
-                    "fwd_ports": fwd_port.to_string(),
-                    "fwd_listen": "127.0.0.2",
-                }))
-                .unwrap()
+            let (entry_peer, exit_peer) = if entry_dialer {
+                (format!("127.0.0.1:{tunnel_port}"), String::new())
+            } else {
+                (String::new(), format!("127.0.0.1:{tunnel_port}"))
             };
-            let listener_cfg = mk(listener_role, &b, &a, String::new());
-            let dialer_cfg = mk(
-                dialer_role,
-                &a,
-                &b,
-                format!("127.0.0.1:{tunnel_port}"),
+            let entry_cfg = mk_cfg(
+                "entry", mode, &a, &b, &a, tunnel_port, fwd_port, "127.0.0.2", "balanced", entry_peer,
+            );
+            let exit_cfg = mk_cfg(
+                "exit", mode, &b, &a, &a, tunnel_port, fwd_port, "0.0.0.0", "balanced", exit_peer,
             );
 
-            let lh = tokio::spawn(run(listener_cfg));
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            let dh = tokio::spawn(run(dialer_cfg));
+            let eh = tokio::spawn(run(entry_cfg));
+            let xh = tokio::spawn(run(exit_cfg));
             tokio::time::sleep(Duration::from_millis(400)).await;
 
             let got = tokio::time::timeout(Duration::from_secs(8), roundtrip(fwd_port, b"hello-jooony"))
@@ -401,9 +520,93 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{mode}: {e}"));
             assert_eq!(&got, b"hello-jooony", "{mode}");
 
-            dh.abort();
-            lh.abort();
+            eh.abort();
+            xh.abort();
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
+    }
+
+    /// Regression for the live crash on Finland (core 0.1.1):
+    /// `role=exit mode=reverse side=dialer ... bind forward listener 0.0.0.0:2340:
+    /// Address in use (os error 98)` — 3x-ui already owns 2340 on the exit.
+    /// Here a mock HTTP backend holds 127.0.0.1:<fwd_port> and the exit is
+    /// configured with fwd_listen=127.0.0.1 + the same fwd_port, so the old
+    /// code's exit-side bind is a guaranteed EADDRINUSE (same ip:port). New
+    /// code must never bind on exit and serve HTTP 200 over the tunnel.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reverse_exit_never_binds_fwd_port() {
+        let http_backend = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let fwd_port = http_backend.local_addr().unwrap().port();
+        // verify the exact collision the old code would hit
+        assert!(
+            std::net::TcpListener::bind(("127.0.0.1", fwd_port)).is_err(),
+            "mock backend must own 127.0.0.1:{fwd_port}"
+        );
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = match http_backend.accept().await {
+                    Ok(x) => x,
+                    Err(_) => break,
+                };
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf).await;
+                    let _ = s
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                        .await;
+                    let _ = s.shutdown().await;
+                });
+            }
+        });
+
+        // Occupy the wildcard port the way 3x-ui does on the exit host — but on
+        // a different loopback address so the entry's forward listener can bind.
+        let a = crate::keygen().unwrap();
+        let b = crate::keygen().unwrap();
+        let tunnel_port = free_port();
+
+        let entry_cfg = mk_cfg(
+            "entry", "reverse", &a, &b, &a, tunnel_port, fwd_port, "127.0.0.2", "gaming", String::new(),
+        );
+        // exit config carries fwd_ports/fwd_listen exactly like the panel sends it
+        let exit_cfg = mk_cfg(
+            "exit", "reverse", &b, &a, &a, tunnel_port, fwd_port, "127.0.0.1", "gaming",
+            format!("127.0.0.1:{tunnel_port}"),
+        );
+
+        let eh = tokio::spawn(run(entry_cfg));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let xh = tokio::spawn(run(exit_cfg));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+
+        // must still be running (no early EADDRINUSE exit)
+        assert!(!xh.is_finished(), "exit crashed: {}", "reverse exit must not bind fwd_port");
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        let body = loop {
+            match TcpStream::connect(("127.0.0.2", fwd_port)).await {
+                Ok(mut s) => {
+                    s.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+                    let mut out = Vec::new();
+                    tokio::time::timeout(Duration::from_secs(4), s.read_to_end(&mut out))
+                        .await
+                        .expect("read timeout")
+                        .unwrap();
+                    break String::from_utf8_lossy(&out).to_string();
+                }
+                Err(e) => {
+                    if tokio::time::Instant::now() >= deadline {
+                        panic!("connect to entry fwd listener failed: {e}");
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        };
+        assert!(body.starts_with("HTTP/1.1 200 OK"), "unexpected response: {body:?}");
+        assert!(body.ends_with("ok"), "unexpected body: {body:?}");
+
+        eh.abort();
+        xh.abort();
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }

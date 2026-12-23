@@ -26,6 +26,24 @@ const MAX_FRAME: usize = 1 << 24;
 const STREAM_Q: usize = 128;
 const MAX_DATA: usize = 64 * 1024;
 
+/// Per-profile mux tuning (queue depths / max DATA payload).
+#[derive(Debug, Clone, Copy)]
+pub struct MuxTune {
+    pub stream_q: usize,
+    pub out_q: usize,
+    pub max_data: usize,
+}
+
+impl Default for MuxTune {
+    fn default() -> Self {
+        MuxTune {
+            stream_q: STREAM_Q,
+            out_q: 512,
+            max_data: MAX_DATA,
+        }
+    }
+}
+
 fn frame(typ: u8, id: u32, payload: &[u8]) -> Vec<u8> {
     let mut v = Vec::with_capacity(HDR + payload.len());
     v.push(typ);
@@ -61,6 +79,7 @@ pub struct MuxHandle {
     streams: Arc<Mutex<HashMap<u32, mpsc::Sender<Vec<u8>>>>>,
     next_id: Arc<AtomicU32>,
     closed: Arc<AtomicBool>,
+    tune: MuxTune,
 }
 
 impl MuxHandle {
@@ -73,20 +92,24 @@ impl MuxHandle {
             return None;
         }
         let id = self.next_id.fetch_add(2, Ordering::Relaxed);
-        let (dtx, drx) = mpsc::channel::<Vec<u8>>(STREAM_Q);
+        let (dtx, drx) = mpsc::channel::<Vec<u8>>(self.tune.stream_q);
         lock(&self.streams).insert(id, dtx);
         if self.tx.try_send(frame(T_OPEN, id, &port.to_be_bytes())).is_err() {
             lock(&self.streams).remove(&id);
             return None;
         }
-        Some(Stream::new(id, self.tx.clone(), drx))
+        Some(Stream::new(id, self.tx.clone(), drx, self.tune.max_data))
     }
 }
 
-/// `parity` = 1 for the opening/dialing side, 0 for the accepting side.
+/// `parity` = 1 for the stream-opening side (entry), 0 for the accepting side (exit).
 pub fn spawn(io: BoxIo, parity: u32) -> MuxSession {
+    spawn_tuned(io, parity, MuxTune::default())
+}
+
+pub fn spawn_tuned(io: BoxIo, parity: u32, tune: MuxTune) -> MuxSession {
     let (r, w) = tokio::io::split(io);
-    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(512);
+    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(tune.out_q);
     let streams: Arc<Mutex<HashMap<u32, mpsc::Sender<Vec<u8>>>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let closed = Arc::new(AtomicBool::new(false));
@@ -111,6 +134,7 @@ pub fn spawn(io: BoxIo, parity: u32) -> MuxSession {
     let streams_r = streams.clone();
     let closed_r = closed.clone();
     let out_tx_r = out_tx.clone();
+    let stream_q = tune.stream_q;
     let mut r = r;
     let reader = tokio::spawn(async move {
         loop {
@@ -134,9 +158,9 @@ pub fn spawn(io: BoxIo, parity: u32) -> MuxSession {
                         break;
                     }
                     let port = u16::from_be_bytes([payload[0], payload[1]]);
-                    let (dtx, drx) = mpsc::channel::<Vec<u8>>(STREAM_Q);
+                    let (dtx, drx) = mpsc::channel::<Vec<u8>>(stream_q);
                     lock(&streams_r).insert(id, dtx);
-                    let st = Stream::new(id, out_tx_r.clone(), drx);
+                    let st = Stream::new(id, out_tx_r.clone(), drx, tune.max_data);
                     if inc_tx.send((port, st)).await.is_err() {
                         break;
                     }
@@ -166,6 +190,7 @@ pub fn spawn(io: BoxIo, parity: u32) -> MuxSession {
             streams,
             next_id: Arc::new(AtomicU32::new(parity)),
             closed,
+            tune,
         },
         incoming: Incoming(inc_rx),
         reader,
@@ -177,6 +202,7 @@ pub struct Stream {
     id: u32,
     out: mpsc::Sender<Vec<u8>>,
     rx: mpsc::Receiver<Vec<u8>>,
+    max_data: usize,
     cur: Vec<u8>,
     pos: usize,
     fin: bool,
@@ -184,11 +210,12 @@ pub struct Stream {
 }
 
 impl Stream {
-    fn new(id: u32, out: mpsc::Sender<Vec<u8>>, rx: mpsc::Receiver<Vec<u8>>) -> Self {
+    fn new(id: u32, out: mpsc::Sender<Vec<u8>>, rx: mpsc::Receiver<Vec<u8>>, max_data: usize) -> Self {
         Stream {
             id,
             out,
             rx,
+            max_data: max_data.min(MAX_DATA),
             cur: Vec::new(),
             pos: 0,
             fin: false,
@@ -266,7 +293,7 @@ impl AsyncWrite for Stream {
         if buf.is_empty() {
             return Poll::Ready(Ok(0));
         }
-        let n = buf.len().min(MAX_DATA);
+        let n = buf.len().min(self.max_data);
         let id = self.id;
         match self.send_or_wait(cx, frame(T_DATA, id, &buf[..n])) {
             Poll::Ready(Ok(())) => Poll::Ready(Ok(n)),
