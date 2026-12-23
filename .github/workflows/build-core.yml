@@ -28,7 +28,7 @@ jobs:
 
   build:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -36,10 +36,10 @@ jobs:
         include:
           - target: x86_64-unknown-linux-musl
             asset: jooony-core-linux-amd64
-            cc: musl-gcc
+            os: ubuntu-latest
           - target: aarch64-unknown-linux-musl
             asset: jooony-core-linux-arm64
-            cc: aarch64-musl-cc
+            os: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -49,45 +49,14 @@ jobs:
         with:
           workspaces: core
           key: ${{ matrix.target }}
-      - name: Install musl-gcc (amd64 target)
-        if: matrix.target == 'x86_64-unknown-linux-musl'
+      - name: Install musl-tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends musl-tools
-      - name: Install zig (aarch64 musl cross cc)
-        if: matrix.target == 'aarch64-unknown-linux-musl'
-        run: |
-          curl -fsSL --max-time 240 https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz -o zig.tar.xz
-          tar xJf zig.tar.xz -C /opt
-          sudo ln -sf /opt/zig-linux-x86_64-0.13.0/zig /usr/local/bin/zig
-          # zig rejects the 'unknown' OS token cc-rs injects via --target=; strip it and pin the zig triple
-          sudo tee /usr/local/bin/aarch64-musl-cc >/dev/null <<'EOF'
-          #!/usr/bin/env bash
-          out=()
-          skip=0
-          for a in "$@"; do
-            if [ "$skip" = 1 ]; then skip=0; continue; fi
-            case "$a" in
-              --target=*) ;;
-              -target) skip=1 ;;
-              *fix-cortex-a53-843419*) ;;  # rustc aarch64 flag zig's linker rejects
-              *) out+=("$a") ;;
-            esac
-          done
-          # rustc supplies its own musl crt objects; skip zig's to avoid duplicate _start/_init
-          exec zig cc -target aarch64-linux-musl -nostdlib "${out[@]}"
-          EOF
-          sudo tee /usr/local/bin/aarch64-musl-ar >/dev/null <<'EOF'
-          #!/bin/sh
-          exec zig ar "$@"
-          EOF
-          sudo chmod +x /usr/local/bin/aarch64-musl-cc /usr/local/bin/aarch64-musl-ar
       - name: Build release
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
-          CC_aarch64_unknown_linux_musl: aarch64-musl-cc
-          AR_aarch64_unknown_linux_musl: aarch64-musl-ar
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: aarch64-musl-cc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: cargo build --release --manifest-path core/Cargo.toml --target ${{ matrix.target }}
       - name: Stage artifact
         run: |
