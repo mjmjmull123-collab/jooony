@@ -3,7 +3,7 @@
 //! Layers: outer transport (tcp/tls/httpupgrade/ws, auto fallback) ->
 //! Noise IK (snow) -> padded/fragmented/chaff records -> framed mux -> TCP forward.
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.1.1";
 
 pub mod config;
 pub mod mux;

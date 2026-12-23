@@ -58,6 +58,7 @@ pub async fn run(cfg: Config) -> Result<()> {
     let tr = transport::build(&cfg, &names)?;
     let dialer = cfg.is_dialer()?;
     let pool = Arc::new(Pool::default());
+    let sessions = Arc::new(AtomicUsize::new(0));
 
     println!(
         "jooony-core {} role={} mode={} side={} transport={} profile={} listen={} peer={}",
@@ -77,7 +78,7 @@ pub async fn run(cfg: Config) -> Result<()> {
             mode: cfg.mode.clone(),
             transport: names.join(","),
             profile: profile.name.to_string(),
-            pool: pool.clone(),
+            sessions: sessions.clone(),
             started: Instant::now(),
         };
         let addr = cfg.health_listen.trim().to_string();
@@ -89,9 +90,9 @@ pub async fn run(cfg: Config) -> Result<()> {
     }
 
     if dialer {
-        run_dialer(cfg, dpi, keys, tr, pool).await
+        run_dialer(cfg, dpi, keys, tr, pool, sessions).await
     } else {
-        run_listener(cfg, dpi, keys, tr).await
+        run_listener(cfg, dpi, keys, tr, sessions).await
     }
 }
 
@@ -116,6 +117,7 @@ async fn run_dialer(
     keys: Keys,
     tr: Arc<dyn Transport>,
     pool: Arc<Pool>,
+    sessions: Arc<AtomicUsize>,
 ) -> Result<()> {
     let ports = cfg.fwd_ports_parsed().context("fwd_ports")?;
     if ports.is_empty() {
@@ -128,12 +130,15 @@ async fn run_dialer(
         let keys = keys.clone();
         let dpi = dpi.clone();
         let pool = pool.clone();
+        let sessions = sessions.clone();
         tokio::spawn(async move {
             loop {
                 match dial_session(&tr, &cfg.peer, &keys, &dpi).await {
                     Ok(sess) => {
                         pool.add(sess.handle.clone());
+                        sessions.fetch_add(1, Ordering::Relaxed);
                         let _ = sess.reader.await;
+                        sessions.fetch_sub(1, Ordering::Relaxed);
                         sess.writer.abort();
                     }
                     Err(e) => eprintln!("[jooony-core] dial {} failed: {e}", cfg.peer),
@@ -192,6 +197,7 @@ async fn run_listener(
     dpi: DpiParams,
     keys: Keys,
     tr: Arc<dyn Transport>,
+    sessions: Arc<AtomicUsize>,
 ) -> Result<()> {
     let mut lst = tr
         .listen(&cfg.listen)
@@ -208,12 +214,15 @@ async fn run_listener(
         };
         let keys = keys.clone();
         let dpi = dpi.clone();
+        let sessions = sessions.clone();
         tokio::spawn(async move {
             // invalid handshakes are dropped silently (no bytes written back)
             let sec = match secure::wrap(io, keys, false, dpi).await {
                 Ok(s) => s,
                 Err(_) => return,
             };
+            sessions.fetch_add(1, Ordering::Relaxed);
+            let _guard = SessionGuard(sessions.clone());
             let mut sess = mux::spawn(sec, 0);
             while let Some((port, mut st)) = sess.incoming.recv().await {
                 tokio::spawn(async move {
@@ -228,13 +237,21 @@ async fn run_listener(
     }
 }
 
+struct SessionGuard(Arc<AtomicUsize>);
+
+impl Drop for SessionGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 #[derive(Clone)]
 struct Health {
     role: String,
     mode: String,
     transport: String,
     profile: String,
-    pool: Arc<Pool>,
+    sessions: Arc<AtomicUsize>,
     started: Instant,
 }
 
@@ -261,7 +278,7 @@ async fn health_server(addr: &str, st: Health) -> Result<()> {
                 "mode": st.mode,
                 "transport": st.transport,
                 "profile": st.profile,
-                "sessions": st.pool.count(),
+                "sessions": st.sessions.load(Ordering::Relaxed),
                 "uptime_s": st.started.elapsed().as_secs(),
             })
             .to_string();
