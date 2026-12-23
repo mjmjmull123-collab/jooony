@@ -1,9 +1,16 @@
-# jooony-panel — v1.3.1
+# jooony-panel — v1.4.0
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)**.
 One command installs the panel, generates a password + `NODE_TOKEN`, and prints the Web Panel URL. No Docker, no bloated dependencies — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
 نسخهٔ فارسی: [README_FA.md](README_FA.md)
+
+## v1.4.0 highlights
+
+- **Warm Daylight UI redesign** — airy ivory/cream canvas (`#FAF7F2`), white cards with warm sand borders (`#E8DFD3`), amber/terracotta primary accent (`#C26A27`), and emerald/amber/red semantic status tints. Single cohesive theme (no theme toggle).
+- **Mobile-first 4-tab navigation** — fixed bottom tab bar on phones (`<768px`) and a clean horizontal top bar on desktop with **Dashboard / Servers / Settings / Reports**. The dashboard now combines compact 2-up server health cards (online dot, thin CPU/RAM/Disk meters, ping, tuned chip), the tunnel accordion list with inline 3-mode watchdog controls, and a prominent rounded **+ Create Tunnel** button.
+- **Honest Reports tab** — a read-only activity view built only from live client/API state already fetched by the panel: tunnel health/latency/watchdog rows, latest path-probe metrics, optimizer status, SNI health, and the existing logs viewer, plus quick refresh and copy-report actions. No new backend endpoints, no fabricated percentages or timelines.
+- **Every existing flow preserved** — login, 5-step paired tunnel wizard (port checks, edit self-exclusion, random free port, UDP forward), ping/restart/edit/delete, orphan cleanup, server add modal + one-line join command, update badge/in-place updater, optimizer apply/rollback + pair probe + 3-mode watchdog + auto-restart timer. Zero backend or tunnel engine logic changed.
 
 ## v1.3.1 highlights
 

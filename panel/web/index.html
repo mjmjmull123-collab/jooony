@@ -6,547 +6,519 @@
 <title>Jooony Panel</title>
 <style>
 :root{
-  --bg:#07070c;
-  --bg2:#0c0c14;
-  --glass:rgba(255,255,255,.035);
-  --glass2:rgba(255,255,255,.055);
-  --stroke:rgba(255,255,255,.08);
-  --stroke2:rgba(255,255,255,.14);
-  --fg:#ececf1;
-  --muted:#8a8a9e;
-  --accent:#2dd4bf;
-  --accent2:#38bdf8;
-  --violet:#a78bfa;
-  --ok:#34d399;
-  --warn:#fbbf24;
-  --bad:#f87171;
-  --radius:16px;
+  --bg:#FAF7F2;
+  --bg2:#F5F0E8;
+  --card:#FFFFFF;
+  --glass:#FFFFFF;
+  --glass2:#FFFDF9;
+  --stroke:#E8DFD3;
+  --stroke2:#DED2C2;
+  --fg:#1F2421;
+  --muted:#6B655D;
+  --accent:#C26A27;
+  --accent2:#C26A27;
+  --accent-hover:#A8581D;
+  --accent-tint:#FEF3E6;
+  --ok:#059669;
+  --ok-tint:#ECFDF5;
+  --warn:#B45309;
+  --warn-tint:#FFFBEB;
+  --bad:#DC2626;
+  --bad-tint:#FEF2F2;
+  --violet:#8B6F47;
+  --radius:18px;
+  --shadow:0 1px 2px rgba(31,36,33,.04),0 8px 24px rgba(31,36,33,.04);
   --font:"Vazirmatn","Segoe UI",Tahoma,system-ui,-apple-system,sans-serif;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{min-height:100%;overflow-x:hidden}
+html,body{min-height:100%;overflow-x:hidden;background:var(--bg);color:var(--fg)}
 body{
-  background:
-    radial-gradient(900px 500px at 85% -10%, rgba(45,212,191,.12), transparent 60%),
-    radial-gradient(700px 450px at 0% 110%, rgba(167,139,250,.10), transparent 60%),
-    var(--bg);
-  color:var(--fg);
+  background:var(--bg);
   font-family:var(--font);
   font-size:15px;
-  line-height:1.65;
+  line-height:1.7;
   -webkit-font-smoothing:antialiased;
 }
 html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-serif}
 .hidden{display:none!important}
-
-/* numeric readouts stay LTR in RTL mode */
-.ltr-num{direction:ltr;unicode-bidi:embed}
+.ltr-num{direction:ltr;unicode-bidi:isolate}
+a{color:var(--accent)}
+button,input,select,textarea{font-family:inherit}
+input,select,textarea{color:var(--fg)}
+input::placeholder,textarea::placeholder{color:#9A9389}
 
 /* ---------- Login ---------- */
 .login-wrap{
   min-height:100vh;min-height:100dvh;
   display:flex;align-items:center;justify-content:center;
   padding:24px;
+  background:radial-gradient(700px 400px at 80% 0%, var(--accent-tint), transparent 65%),var(--bg);
 }
 .login-card{
   width:100%;max-width:380px;
-  background:var(--glass);
+  background:var(--card);
   border:1px solid var(--stroke);
-  border-radius:24px;
-  padding:36px 32px;
-  backdrop-filter:blur(18px);
-  -webkit-backdrop-filter:blur(18px);
-  box-shadow:0 24px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06);
+  border-radius:22px;
+  padding:32px 26px;
+  box-shadow:0 18px 50px rgba(31,36,33,.08);
 }
-.brand{
-  display:flex;align-items:center;gap:12px;font-weight:700;font-size:17px;letter-spacing:-.01em;
-}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;letter-spacing:-.01em}
 .brand .mark{
-  width:34px;height:34px;border-radius:10px;flex:0 0 auto;
-  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  width:34px;height:34px;border-radius:11px;flex:0 0 auto;
+  background:var(--accent);
   display:flex;align-items:center;justify-content:center;
-  color:#04121a;font-weight:800;font-size:16px;
-  box-shadow:0 4px 18px rgba(45,212,191,.35);
+  color:#fff;font-weight:800;font-size:16px;
 }
-.login-card h1{font-size:22px;font-weight:700;margin:22px 0 6px;letter-spacing:-.02em}
-.login-card p.sub{color:var(--muted);font-size:13.5px;margin-bottom:24px}
+.login-card h1{font-size:21px;font-weight:800;margin:22px 0 6px;letter-spacing:-.02em}
+.login-card p.sub{color:var(--muted);font-size:13.5px;margin-bottom:22px}
 .field label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:7px}
 .field input{
-  width:100%;height:46px;border-radius:12px;
+  width:100%;height:48px;border-radius:12px;
   border:1px solid var(--stroke2);
-  background:rgba(255,255,255,.04);
-  color:var(--fg);font-family:inherit;font-size:14.5px;
+  background:#fff;color:var(--fg);font-size:15px;
   padding:0 14px;outline:none;transition:border-color .15s, box-shadow .15s;
   direction:ltr;text-align:left;
 }
-.field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(45,212,191,.15)}
+.field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-tint)}
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
-  height:46px;padding:0 20px;border-radius:12px;border:none;
-  font-family:inherit;font-size:14.5px;font-weight:600;cursor:pointer;
-  background:linear-gradient(135deg,var(--accent),var(--accent2));
-  color:#04121a;transition:filter .15s, transform .1s;
-  width:100%;margin-top:18px;
+  min-height:44px;padding:0 18px;border-radius:12px;border:none;
+  font-size:14.5px;font-weight:700;cursor:pointer;
+  background:var(--accent);color:#fff;transition:background .15s, transform .1s;
+  width:100%;margin-top:16px;
 }
-.btn:hover{filter:brightness(1.08)}
+.btn:hover{background:var(--accent-hover)}
 .btn:active{transform:scale(.99)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
 .btn-ghost{
-  background:var(--glass2);color:var(--fg);border:1px solid var(--stroke2);
-  width:auto;height:38px;padding:0 14px;font-size:13px;font-weight:500;margin-top:0;
+  background:var(--card);color:var(--fg);border:1px solid var(--stroke2);
+  width:auto;min-height:36px;height:36px;padding:0 14px;font-size:13px;font-weight:600;margin-top:0;
 }
-.btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-tint)}
 .err{
   margin-top:14px;padding:10px 14px;border-radius:10px;
-  background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);
-  color:#fca5a5;font-size:13px;display:none;
+  background:var(--bad-tint);border:1px solid #F6C9C9;
+  color:var(--bad);font-size:13px;display:none;
 }
 .err.show{display:block}
 
-/* ---------- App shell ---------- */
+/* ---------- App shell / header ---------- */
 .topbar{
   position:sticky;top:0;z-index:50;
-  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap;
-  padding:14px 22px;
-  background:rgba(7,7,12,.72);
-  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:nowrap;
+  padding:10px 14px;
+  background:rgba(250,247,242,.92);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   border-bottom:1px solid var(--stroke);
 }
-.topbar .right{display:flex;align-items:center;gap:8px}
-.app-shell{
-  display:flex;
-  gap:14px;
-  padding:14px 18px;
+.topbar .right{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.ver-pill{
+  font-size:11px;font-weight:700;color:var(--accent);
+  background:var(--accent-tint);border:1px solid #F1D6BF;
+  border-radius:999px;padding:2px 8px;
 }
-[dir="ltr"] .app-shell{flex-direction:row}
-[dir="rtl"] .app-shell{flex-direction:row}
-.sidebar{
-  width:256px;
-  flex:0 0 256px;
-  display:flex;flex-direction:column;
-  background:var(--glass);
-  border:1px solid var(--stroke);
-  border-radius:16px;
-  padding:14px 10px;
+#updBadge{
+  font-size:11px;font-weight:700;padding:5px 9px;
+  background:var(--warn-tint);color:var(--warn);border:1px solid #F1D6A8;
+  border-radius:999px;cursor:pointer;
 }
-.sidebar-brand{
-  display:flex;align-items:center;gap:10px;
-  padding:0 6px 14px;margin-bottom:12px;
-  border-bottom:1px solid var(--stroke);
-  font-weight:700;font-size:16px;letter-spacing:-.01em;
+#langBtn{touch-action:manipulation}
+.app-shell{display:block;padding:12px 12px 88px}
+.main{min-width:0;max-width:100%;margin:0 auto;max-width:1080px}
+
+/* Desktop top horizontal nav */
+.top-nav{
+  display:none;align-items:center;gap:6px;
+  max-width:1080px;margin:12px auto 0;padding:4px;
+  background:var(--card);border:1px solid var(--stroke);border-radius:14px;
+  box-shadow:var(--shadow);
 }
-.sidebar-brand .mark{
-  width:32px;height:32px;border-radius:9px;flex:0 0 auto;
-  background:linear-gradient(135deg,var(--accent),var(--accent2));
-  color:#04121a;display:flex;align-items:center;justify-content:center;
-  font-weight:800;font-size:15px;box-shadow:0 4px 16px rgba(45,212,191,.35);
+.top-nav .tab{
+  flex:1;display:flex;align-items:center;justify-content:center;gap:8px;
+  height:42px;border:none;background:transparent;color:var(--muted);
+  border-radius:10px;font-size:13.5px;font-weight:700;cursor:pointer;transition:all .15s;
 }
-.sidebar-tabs{display:flex;flex-direction:column;gap:6px;margin-bottom:auto}
-.sidebar-item{
-  width:100%;display:flex;align-items:center;justify-content:flex-start;
-  gap:8px;padding:10px 12px;border-radius:10px;border:none;background:transparent;
-  color:#cbd5e1;font-family:inherit;font-size:13.5px;font-weight:500;text-align:left;
-  cursor:pointer;transition:all .15s;
-}
-[dir="rtl"] .sidebar-item{justify-content:flex-end;text-align:right}
-.sidebar-item:hover{color:var(--fg);background:rgba(255,255,255,.04)}
-.sidebar-item.active{
-  background:linear-gradient(135deg,var(--accent),var(--accent2));
-  color:#04121a;font-weight:600;
-  box-shadow:0 4px 14px rgba(45,212,191,.25);
-}
-.sidebar-spacer{flex:1}
-.sidebar-lang{
-  width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--stroke2);
-  background:var(--glass);color:var(--fg);font-family:inherit;font-size:12.5px;font-weight:600;
-  cursor:pointer;margin-top:6px;
-}
-.sidebar-lang:hover{border-color:var(--accent);color:var(--accent)}
+.top-nav .tab .icon{font-size:17px;line-height:1}
+.top-nav .tab:hover{color:var(--fg);background:var(--bg)}
+.top-nav .tab.active{background:var(--accent);color:#fff;box-shadow:0 4px 12px rgba(194,106,39,.22)}
+
+/* Mobile fixed bottom nav (<768px) */
 .bottom-nav{
-  position:fixed;bottom:0;left:0;right:0;height:64px;
-  display:none;align-items:center;justify-content:space-around;
-  background:rgba(7,7,12,.85);
-  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-  border-top:1px solid var(--stroke);z-index:60;padding:0 6px;
+  position:fixed;bottom:0;left:0;right:0;height:66px;
+  display:flex;align-items:stretch;justify-content:space-around;
+  background:rgba(255,255,255,.96);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-top:1px solid var(--stroke);z-index:60;padding:0 4px;
+  padding-bottom:env(safe-area-inset-bottom,0);
 }
-[dir="rtl"] .bottom-nav{flex-direction:row-reverse}
 .bottom-nav-item{
-  display:flex;flex-direction:column;align-items:center;gap:4px;
-  padding:6px 8px;border-radius:10px;border:none;background:transparent;
-  color:var(--muted);font-family:inherit;font-size:11px;font-weight:600;
-  cursor:pointer;transition:all .15s;min-width:64px;white-space:nowrap;
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  padding:6px 4px;border-radius:10px;border:none;background:transparent;
+  color:var(--muted);font-size:10.5px;font-weight:700;
+  cursor:pointer;transition:all .15s;min-width:0;white-space:nowrap;
 }
-.bottom-nav-item .icon{font-size:20px;line-height:1}
+.bottom-nav-item .icon{font-size:19px;line-height:1}
 .bottom-nav-item.active{color:var(--accent)}
-.bottom-nav-item.active .icon{filter:drop-shadow(0 0 6px rgba(45,212,191,.4))}
-#langBtn{display:none}
-@media (max-width: 899px){
-  .sidebar{display:none}
-  .bottom-nav{display:flex}
+.bottom-nav-item.active .icon{transform:translateY(-1px)}
+@media (min-width:768px){
+  .top-nav{display:flex}
+  .bottom-nav{display:none}
+  .app-shell{padding:14px 18px 40px}
+  .topbar{padding:12px 22px}
+}
+@media (max-width:767px){
   #langBtn{display:inline-flex}
-  #sidebarLangBtn{display:none}
-  .main{padding-bottom:78px}
-  .app-shell{padding:10px 12px}
-  .topbar{padding:12px 14px}
 }
 
-.panel{display:none;animation:fade .22s ease}
+.panel{display:none;animation:fade .2s ease}
 .panel.active{display:block}
 @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 
 /* ---------- Cards / grid ---------- */
-.grid{display:grid;gap:14px}
-.g4{grid-template-columns:repeat(4,1fr)}
-.g3{grid-template-columns:repeat(3,1fr)}
-.g2{grid-template-columns:repeat(2,1fr)}
-.srv-grid{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
-
+.grid{display:grid;gap:12px}
+.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.srv-grid{grid-template-columns:1fr}
+@media (min-width:768px){
+  .srv-grid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 .card{
-  background:var(--glass);
+  background:var(--card);
   border:1px solid var(--stroke);
   border-radius:var(--radius);
-  padding:20px;
+  padding:16px;
+  box-shadow:var(--shadow);
+  min-width:0;max-width:100%;
 }
-.card .label{font-size:12px;color:var(--muted);letter-spacing:.02em;margin-bottom:4px}
-.card .big{font-size:22px;font-weight:700;letter-spacing:-.02em;word-break:break-all}
-.card .big.mono{font-size:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.main{min-width:0;max-width:100%}
-.card{min-width:0;max-width:100%}
+.card + .card{margin-top:12px}
+.card .label{font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.card .big{font-size:20px;font-weight:800;letter-spacing:-.02em;word-break:break-word}
+.card .big.mono{font-size:15px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .srv-card{min-width:0}
 .grid > *{min-width:0}
-/* Tunnels list: 1-up on mobile, overflow-safe LTR tokens */
-#tunCards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.tun-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
-.tun-card{min-width:0;overflow-wrap:anywhere}
-.tun-card .tun-name{font-weight:700;font-size:15px;min-width:0;overflow-wrap:anywhere}
-.tun-card .kv{grid-template-columns:1fr}
-.tun-card .kv .row{min-width:0}
-.tun-card .kv .k{flex:0 0 auto;white-space:nowrap}
-.tun-card .kv .v{min-width:0;text-align:start;word-break:normal;overflow-wrap:anywhere}
-.tun-card .kv .v.ltr-num{direction:ltr;unicode-bidi:isolate;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tun-card .kv .v.tun-sni{white-space:normal;word-break:break-all}
-/* Compact collapsible tunnel rows */
-.tun-row{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;cursor:pointer;flex-wrap:wrap;min-width:0}
-.tun-row-main{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
-.tun-row-meta{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
-.tun-row .tun-ports{white-space:nowrap}
-.tun-pill{display:inline-flex;align-items:center;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--stroke2);border-radius:999px;padding:2px 8px;font-size:10.5px;color:var(--muted)}
-.tun-chev{font-size:11px;color:var(--muted);transition:transform .15s}
-.tun-card.open .tun-chev{transform:rotate(180deg)}
-.tun-body{display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--stroke)}
-.tun-card.open .tun-body{display:block}
+.card-title{
+  font-size:12px;font-weight:800;color:var(--muted);
+  margin-bottom:12px;letter-spacing:.04em;
+}
+.section-gap{margin-top:14px}
+.hint{font-size:12px;color:var(--muted);line-height:1.8}
+
+/* ---------- Dashboard summary ---------- */
+.dash-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}
+.dash-card{padding:14px;display:flex;flex-direction:column;gap:8px}
+.dash-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.dash-title{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;font-weight:800;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:#C9C0B4;flex:0 0 auto;display:inline-block}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-tint)}
+.dot.off{background:var(--bad);box-shadow:0 0 0 3px var(--bad-tint)}
+.dash-name{font-size:15px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dash-meta{font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.meter{margin-top:2px}
+.meter-top{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted);margin-bottom:4px}
+.meter-track{height:6px;border-radius:999px;background:var(--bg2);overflow:hidden;border:1px solid var(--stroke)}
+.meter-fill{height:100%;width:0%;border-radius:999px;background:var(--accent);transition:width .5s ease}
+.meter-fill.ok{background:var(--ok)}
+.meter-fill.warn{background:var(--warn)}
+.meter-fill.bad{background:var(--bad)}
+.chip{
+  display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;
+  border-radius:999px;padding:2px 7px;border:1px solid var(--stroke);color:var(--muted);
+  background:var(--bg);white-space:nowrap;
+}
+.chip.ok{background:var(--ok-tint);color:var(--ok);border-color:#BFEBD9}
+.chip.warn{background:var(--warn-tint);color:var(--warn);border-color:#F1D6A8}
+.chip.bad{background:var(--bad-tint);color:var(--bad);border-color:#F6C9C9}
+.chip.accent{background:var(--accent-tint);color:var(--accent);border-color:#F1D6BF}
+@media (max-width:420px){
+  .dash-grid{grid-template-columns:1fr}
+}
+
+/* ---------- Buttons / badges / controls ---------- */
+.badge{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;
+  border:1px solid var(--stroke);background:var(--bg);color:var(--muted);white-space:nowrap;
+}
+.badge .dot{width:6px;height:6px}
+.badge.ok{color:var(--ok);background:var(--ok-tint);border-color:#BFEBD9}
+.badge.bad{color:var(--bad);background:var(--bad-tint);border-color:#F6C9C9}
+.badge.warn{color:var(--warn);background:var(--warn-tint);border-color:#F1D6A8}
+.empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 0}
+.svc-btn{
+  border:1px solid var(--stroke2);background:var(--card);color:var(--fg);
+  border-radius:9px;padding:6px 11px;font-size:12px;font-weight:700;cursor:pointer;
+  transition:all .15s;white-space:nowrap;
+}
+.svc-btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-tint)}
+.svc-btn.stop:hover{border-color:var(--bad);color:var(--bad);background:var(--bad-tint)}
+.unit{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 12px;border-radius:12px;
+  background:var(--bg);border:1px solid var(--stroke);flex-wrap:wrap;
+}
+.unit + .unit{margin-top:8px}
+.unit .name{font-size:13px;font-weight:700}
+.unit .desc{font-size:11.5px;color:var(--muted)}
+.unit .acts{display:flex;gap:6px;flex-wrap:wrap}
+
+/* ---------- Layout tables / kv ---------- */
+.kv{display:grid;grid-template-columns:1fr;gap:6px}
+.kv .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;
+  background:var(--bg);border:1px solid var(--stroke);border-radius:10px;font-size:12.5px}
+.kv .k{color:var(--muted);font-size:11.5px}
+.kv .v{font-weight:700;word-break:break-word;text-align:end;font-size:11.5px}
+.kv .v.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .tun-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:12px;min-width:0}
-.tun-kv .k{color:var(--muted);white-space:nowrap}
+.tun-kv .k{color:var(--muted);white-space:nowrap;font-size:11px}
 .tun-kv .v{min-width:0;overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate;text-align:start}
 .tun-kv .v.rtl{direction:rtl;unicode-bidi:isolate}
 .tun-kv .v.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
+
+/* ---------- Link diagram ---------- */
+.link-diagram{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:12px;border-radius:14px;background:var(--bg);border:1px solid var(--stroke);
+}
+.link-side{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:110px}
+.link-side .role{font-size:11.5px;font-weight:800;padding:3px 10px;border-radius:999px;border:1px solid var(--stroke);white-space:nowrap;cursor:pointer}
+.link-side .role.iran{color:var(--ok);background:var(--ok-tint);border-color:#BFEBD9}
+.link-side .role.foreign{color:var(--accent);background:var(--accent-tint);border-color:#F1D6BF}
+.link-arrow{font-weight:800;font-size:17px;color:var(--muted);flex:0 0 auto}
+[dir="rtl"] .link-arrow{transform:scaleX(-1)}
+.link-peer{font-size:11.5px;color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;max-width:100%;overflow-wrap:anywhere}
+.link-peer .lbl{font-size:10.5px;color:var(--muted)}
+.link-engine{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--stroke);background:var(--bg);white-space:nowrap}
+.link-status{font-size:11.5px;font-weight:800;padding:3px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.link-status.salam{color:var(--ok);background:var(--ok-tint);border-color:#BFEBD9}
+.link-status.zaeif{color:var(--warn);background:var(--warn-tint);border-color:#F1D6A8}
+.link-status.qate{color:var(--bad);background:var(--bad-tint);border-color:#F6C9C9}
+
+/* ---------- Refresh bar ---------- */
+.refresh-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:12px;background:var(--card);border:1px solid var(--stroke);margin-bottom:12px;box-shadow:var(--shadow)}
+.refresh-sel{border:1px solid var(--stroke2);background:#fff;color:var(--fg);border-radius:9px;padding:0 10px;font-size:12px;height:34px;outline:none;cursor:pointer}
+.refresh-sel:focus{border-color:var(--accent)}
+
+/* ---------- Tunnels ---------- */
+.tun-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.tun-head .btn{width:auto;margin-top:0;min-height:40px;border-radius:12px;padding:0 18px}
+#tunCards{grid-template-columns:1fr;gap:10px}
+.tun-card{min-width:0;overflow-wrap:anywhere;padding:12px 14px}
+.tun-card .tun-name{font-weight:800;font-size:14.5px;min-width:0;overflow-wrap:anywhere}
+.tun-row{display:flex;align-items:center;justify-content:space-between;gap:8px 10px;cursor:pointer;flex-wrap:wrap;min-width:0}
+.tun-row-main{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
+.tun-row-meta{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.tun-row .tun-ports{white-space:nowrap}
+.tun-pill{display:inline-flex;align-items:center;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--stroke2);border-radius:999px;padding:2px 8px;font-size:10.5px;color:var(--muted);background:#fff}
+.tun-chev{font-size:11px;color:var(--muted);transition:transform .15s}
+.tun-card.open .tun-chev{transform:rotate(180deg)}
+.tun-body{display:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--stroke)}
+.tun-card.open .tun-body{display:block}
 .tun-auto-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;flex-wrap:wrap}
-.tun-wd-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.6}
+.tun-wd-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:var(--muted);line-height:1.6}
 .wd-chk{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--fg);cursor:pointer}
 .wd-chk input{width:16px;height:16px;accent-color:var(--accent)}
-.tuning-box{margin-top:10px;font-size:12px;line-height:1.7}
-.tuning-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.tuning-diff{margin-top:10px;border-top:1px solid var(--stroke);padding-top:8px;max-height:230px;overflow:auto}
-.tuning-diff-title{font-size:12px;color:var(--muted);margin-bottom:6px}
-.tuning-diff-row{display:grid;grid-template-columns:1fr;gap:2px;padding:6px 0;border-bottom:1px dashed var(--stroke);font-size:11px}
-.tuning-diff-row .tk{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;text-align:left;color:var(--fg);word-break:break-all}
-.tuning-diff-row .tv{direction:ltr;text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);word-break:break-all}
-.tuning-diff-row .ts{font-size:10.5px;color:var(--muted)}
-.tuning-skipped{margin-top:8px;padding:7px 9px;border-radius:8px;background:rgba(251,191,36,.09);border:1px solid rgba(251,191,36,.3);color:var(--warn,#fbbf24);font-size:11px;line-height:1.6;word-break:break-word}
-.tun-auto-row select{width:auto;max-width:140px;border-radius:8px;border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);font-size:11.5px;padding:5px 8px;font-family:inherit}
+.tun-wd-desc{font-size:10.5px;color:var(--muted);line-height:1.75;margin:2px 0 8px}
+.tun-auto-row select{width:auto;max-width:100%;border-radius:9px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);font-size:11.5px;padding:5px 8px}
+.tun-act{display:flex;gap:6px;flex-wrap:wrap}
 @media (max-width:390px){
   .tun-row{align-items:flex-start;flex-direction:column}
   .tun-row-meta{width:100%;justify-content:flex-start}
-  .tun-pill{max-width:110px}
-}
-.port-in-row{display:flex;gap:6px;align-items:center;min-width:0}
-.port-in-row input{flex:1 1 auto;min-width:0}
-.port-in-row .port-rand{width:auto !important;flex:0 0 auto;height:36px;padding:0 10px;font-size:11.5px;white-space:nowrap;border-radius:9px}
-@media (max-width:900px){
-  #tunCards{grid-template-columns:1fr !important}
+  .tun-pill{max-width:120px}
   .tun-head{flex-direction:column;align-items:stretch}
-  .tun-head .btn{width:100%;margin-top:0}
+  .tun-head .btn{width:100%}
 }
+.tuning-box{margin-top:10px;font-size:12px;line-height:1.75}
+.tuning-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.tuning-diff{margin-top:10px;border-top:1px solid var(--stroke);padding-top:8px;max-height:260px;overflow:auto}
+.tuning-diff-title{font-size:11.5px;font-weight:800;color:var(--muted);margin-bottom:6px}
+.tuning-diff-row{display:grid;grid-template-columns:1fr;gap:2px;padding:7px 0;border-bottom:1px dashed var(--stroke);font-size:11px}
+.tuning-diff-row .tk{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;text-align:left;color:var(--fg);word-break:break-all;font-weight:700}
+.tuning-diff-row .tv{direction:ltr;text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);word-break:break-all}
+.tuning-diff-row .ts{font-size:10.5px;color:var(--muted)}
+.tuning-skipped{margin-top:8px;padding:7px 9px;border-radius:9px;background:var(--warn-tint);border:1px solid #F1D6A8;color:var(--warn);font-size:11px;line-height:1.6;word-break:break-word}
 
-.card-title{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:14px;text-transform:uppercase;letter-spacing:.06em}
-
-/* ---------- Gauges ---------- */
-.gauge-card{display:flex;align-items:center;gap:16px}
-.ring{position:relative;width:92px;height:92px;flex:0 0 auto}
-.ring svg{width:92px;height:92px;transform:rotate(-90deg)}
-.ring circle{fill:none;stroke-width:8;stroke-linecap:round}
-.ring .bg{stroke:rgba(255,255,255,.08)}
-.ring .fg{stroke:var(--accent);transition:stroke-dashoffset .6s cubic-bezier(.4,0,.2,1)}
-.ring .pct{
-  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font-size:15px;font-weight:700;
-}
-.gauge-info .v{font-size:19px;font-weight:700;letter-spacing:-.02em}
-.gauge-info .s{font-size:12px;color:var(--muted)}
-
-/* ---------- Units / controls ---------- */
-.unit{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;
-  padding:12px 14px;border-radius:12px;
-  background:var(--glass);border:1px solid var(--stroke);
-  flex-wrap:wrap;
-}
-.unit + .unit{margin-top:8px}
-.unit .name{font-size:13.5px;font-weight:600}
-.unit .desc{font-size:12px;color:var(--muted)}
-.unit .acts{display:flex;gap:6px;flex-wrap:wrap}
-.svc-btn{
-  border:1px solid var(--stroke2);background:var(--glass2);color:var(--fg);
-  border-radius:9px;padding:5px 11px;font-size:11.5px;font-weight:600;cursor:pointer;
-  font-family:inherit;transition:all .15s;white-space:nowrap;
-}
-.svc-btn:hover{border-color:var(--accent);color:var(--accent)}
-.svc-btn.stop:hover{border-color:var(--bad);color:var(--bad)}
-.badge{
-  display:inline-flex;align-items:center;gap:6px;
-  padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;
-  border:1px solid transparent;white-space:nowrap;
-}
-.badge .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
-.badge.ok{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
-.badge.bad{color:var(--bad);background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
-.badge.warn{color:var(--warn);background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.25)}
-.empty{color:var(--muted);font-size:13px;text-align:center;padding:18px 0}
-
-/* ---------- Placeholders ---------- */
-.placeholder-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
-.ph-card{
-  background:var(--glass);border:1px dashed var(--stroke2);
-  border-radius:14px;padding:16px;
-}
-.ph-card h4{font-size:14px;font-weight:600;margin-bottom:4px}
-.ph-card p{font-size:12px;color:var(--muted)}
-.ph-card .soon{
-  display:inline-block;margin-top:10px;font-size:11px;font-weight:600;
-  color:var(--violet);background:rgba(167,139,250,.1);
-  border:1px solid rgba(167,139,250,.25);
-  padding:3px 9px;border-radius:999px;
-}
-.ph-wide{
-  background:var(--glass);border:1px dashed var(--stroke2);
-  border-radius:14px;padding:28px 20px;text-align:center;
-  color:var(--muted);font-size:13.5px;
-}
-
-/* ---------- Summary table ---------- */
-.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 18px}
-.kv .row{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;
-  background:rgba(255,255,255,.025);border-radius:9px;font-size:12.5px}
-.kv .k{color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
-.kv .v{font-weight:600;word-break:break-all;text-align:end;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
-
-/* ---------- Benchmark ---------- */
-.bench-row{
-  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
-  padding:11px 13px;border-radius:11px;margin-bottom:8px;
-  background:var(--glass);border:1px solid var(--stroke);
-}
-.bench-row .bname{font-size:13.5px;font-weight:700}
-.bench-row .brtt{font-size:12.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.bench-target{margin-bottom:14px}
-.bench-target input{
-  flex:1;height:42px;min-width:140px;border-radius:10px;
-  border:1px solid var(--stroke2);background:rgba(255,255,255,.04);
-  color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;
-  padding:0 12px;outline:none;direction:ltr;text-align:left;
-}
-.bench-target input:focus{border-color:var(--accent)}
-.log-view{
-  background:#0a0a10;border:1px solid var(--stroke);border-radius:12px;
-  padding:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;
-  direction:ltr;text-align:left;max-height:420px;overflow:auto;color:#c8c8d8;
-}
-.log-unit-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-.log-unit-row select{
-  height:38px;border-radius:10px;border:1px solid var(--stroke2);
-  background:rgba(255,255,255,.05);color:var(--fg);font-family:inherit;font-size:13px;padding:0 10px;outline:none;
-}
-.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-
-/* ---------- 3-step setup form ---------- */
-.setup-step{margin-bottom:18px}
-.setup-step:last-child{margin-bottom:0}
-.step-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13.5px;font-weight:700}
-.step-num{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121a;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
-.setup-group-label{font-size:11.5px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.04em}
-.setup-cards{display:flex;gap:7px;flex-wrap:wrap}
-.setup-type,.setup-side{
-  border:1px solid var(--stroke2);background:var(--glass);color:var(--fg);
-  border-radius:10px;padding:8px 13px;font-size:12.5px;font-weight:600;cursor:pointer;
-  font-family:inherit;transition:all .15s;
-}
-.setup-type:hover,.setup-side:hover{border-color:var(--accent);color:var(--accent)}
-.setup-type.active,.setup-side.active{border-color:var(--accent);color:#04121a;background:linear-gradient(135deg,var(--accent),var(--accent2))}
-.proto-field{margin-bottom:10px}
-.proto-field label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
-.proto-field input,.proto-field textarea,.proto-field select{
-  width:100%;max-width:100%;border-radius:9px;border:1px solid var(--stroke2);
-  background:rgba(255,255,255,.04);color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-  font-size:12.5px;padding:9px 11px;outline:none;direction:ltr;text-align:left;
-}
-.proto-field textarea{min-height:64px;font-family:inherit;resize:vertical}
-.proto-field input:focus,.proto-field textarea:focus{border-color:var(--accent)}
-.setup-paste-note{font-size:11.5px;color:var(--muted);margin-top:4px}
-@media (max-width:640px){
-  .setup-cards{flex-direction:column}
-  .setup-type,.setup-side{width:100%}
-}
-
-/* ---------- 5-step tunnel creation form (فرم مرحله‌به‌مرحله) ---------- */
-.setup5{display:none;margin-top:14px;padding:18px;border-radius:14px;background:var(--glass2);border:1px solid var(--stroke)}
+/* ---------- Wizard 5-step ---------- */
+.setup5{display:none;margin-top:14px;padding:14px;border-radius:16px;background:var(--card);border:1px solid var(--stroke);box-shadow:var(--shadow)}
 .setup5-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
-.s5-title{font-size:14px;font-weight:700;color:var(--fg)}
-.s5-sub{font-size:12.5px;color:var(--muted)}
+.s5-title{font-size:14px;font-weight:800;color:var(--fg)}
+.s5-sub{font-size:11.5px;color:var(--muted);line-height:1.7}
 .step-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-.step-b{width:32px;height:32px;border-radius:10px;border:2px solid var(--stroke2);color:var(--muted);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
-.step-b.done{background:var(--accent);color:#04121a;border-color:var(--accent)}
-.step-b.active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121a;border-color:var(--accent2)}
-.step-pane{display:none;animation:fade .22s ease}
+.step-b{width:30px;height:30px;border-radius:10px;border:1.5px solid var(--stroke2);color:var(--muted);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto;background:#fff}
+.step-b.done{background:var(--ok-tint);color:var(--ok);border-color:#BFEBD9}
+.step-b.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.step-pane{display:none;animation:fade .2s ease}
 .step-pane.active{display:block}
-.step-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13.5px;font-weight:700}
-.step-num{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121a;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
-.step-note{font-size:12.5px;color:var(--muted);margin-bottom:10px}
-.pair-grid{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px}
-.side-card{flex:1;min-width:230px;display:flex;flex-direction:column;gap:6px}
-.side-label{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.pair-note{font-size:12px;color:var(--muted);margin-top:6px}
+.step-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:13px;font-weight:800}
+.step-num{width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.step-note{font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.8}
+.pair-grid{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.side-card{flex:1;min-width:220px;display:flex;flex-direction:column;gap:6px}
+.side-label{font-size:11px;color:var(--muted);font-weight:700}
+.pair-note{font-size:11.5px;color:var(--muted);margin-top:6px}
 .side-card select,.side-card input[type="text"]{
-  width:100%;border-radius:9px;border:1px solid var(--stroke2);
-  background:rgba(255,255,255,.04);color:var(--fg);font-family:inherit;
-  font-size:13px;padding:8px 11px;outline:none;direction:ltr;text-align:left;
+  width:100%;border-radius:10px;border:1px solid var(--stroke2);
+  background:#fff;color:var(--fg);font-size:13px;padding:8px 11px;outline:none;direction:ltr;text-align:left;
 }
-.side-card select:focus,.side-card input[type="text"]:focus{border-color:var(--accent)}
+.side-card select:focus,.side-card input[type="text"]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-tint)}
 .engine-grid5{display:flex;flex-direction:column;gap:8px}
-.engine-card5{border:1px solid var(--stroke2);background:var(--glass);border-radius:12px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;transition:all .15s}
+.engine-card5{border:1px solid var(--stroke);background:var(--bg);border-radius:12px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;transition:all .15s}
 .engine-card5:hover{border-color:var(--accent)}
-.engine-card5.selected{border-color:var(--accent);background:linear-gradient(135deg,rgba(45,212,191,.15),rgba(56,189,248,.15))}
-.engine-card5.best{background:linear-gradient(135deg,rgba(52,211,153,.15),rgba(45,212,191,.15));border-color:var(--ok)}
+.engine-card5.selected{border-color:var(--accent);background:var(--accent-tint)}
+.engine-card5.best{background:var(--ok-tint);border-color:#BFEBD9}
 .engine-info{flex:1;min-width:0}
-.engine-name{font-size:13.5px;font-weight:700;color:var(--fg)}
-.engine-meta{font-size:11.5px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.engine-act{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
-.role-chip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.engine-name{font-size:13px;font-weight:800;color:var(--fg)}
+.engine-meta{font-size:11px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.engine-act{display:flex;align-items:center;gap:6px;font-size:11.5px;white-space:nowrap}
+.role-chip{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid var(--stroke);background:var(--bg);white-space:nowrap;min-height:24px}
 .probe-ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
-.manual-pick{border:1px dashed var(--stroke2);background:var(--glass);border-radius:10px;padding:10px 12px;margin-top:8px}
+.manual-pick{border:1px dashed var(--stroke2);background:var(--bg);border-radius:10px;padding:10px 12px;margin-top:8px}
 .engine-chip-grid{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-.engine-chip{border:1px solid var(--stroke2);background:var(--glass);color:var(--fg);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:600;cursor:pointer;transition:all .15s}
+.engine-chip{border:1px solid var(--stroke2);background:#fff;color:var(--fg);border-radius:10px;padding:7px 12px;font-size:12px;font-weight:700;cursor:pointer;transition:all .15s}
 .engine-chip:hover{border-color:var(--accent);color:var(--accent)}
-.engine-chip.selected{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121a;border-color:var(--accent2)}
+.engine-chip.selected{background:var(--accent);color:#fff;border-color:var(--accent)}
 .port-grid{display:flex;flex-direction:column;gap:6px}
-.port-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:10px;background:var(--glass);border:1px solid var(--stroke)}
-.port-row .port-label{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:12.5px}
+.port-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--stroke)}
+.port-row .port-label{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:12px}
 .setup5 .btn-row5 .btn{width:auto}
 .btn-row5{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-/* ---------- Responsive ---------- */
-@media (max-width:900px){
-  .g4{grid-template-columns:repeat(2,1fr)}
-  .g3{grid-template-columns:repeat(2,1fr)}
+.port-in-row{display:flex;gap:6px;align-items:center;min-width:0}
+.port-in-row input{flex:1 1 auto;min-width:0}
+.port-in-row .port-rand{width:auto !important;flex:0 0 auto;min-height:36px;height:36px;padding:0 10px;font-size:11.5px;white-space:nowrap;border-radius:9px}
+.advance-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;padding:9px 12px;border-radius:10px;border:1px solid var(--stroke);background:var(--bg);cursor:pointer}
+.advance-toggle:hover{border-color:var(--accent)}
+.advance-hidden{display:none!important}
+.proto-field{margin-bottom:10px}
+.proto-field label{display:block;font-size:11.5px;color:var(--muted);font-weight:700;margin-bottom:4px}
+.proto-field input,.proto-field textarea,.proto-field select{
+  width:100%;max-width:100%;border-radius:10px;border:1px solid var(--stroke2);
+  background:#fff;color:var(--fg);font-size:12.5px;padding:9px 11px;outline:none;direction:ltr;text-align:left;
 }
+.proto-field textarea{min-height:64px;resize:vertical}
+.proto-field input:focus,.proto-field textarea:focus,.proto-field select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-tint)}
+.setup-paste-note{font-size:11.5px;color:var(--muted);margin-top:4px}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.hint5{font-size:11.5px;color:var(--muted);margin:-6px 0 10px;line-height:1.7}
+#tunCodeBox,#s5ConnectCodeBox{
+  background:var(--accent-tint)!important;border:1px solid #F1D6BF!important;
+  border-radius:10px!important;padding:9px 11px!important;font-family:ui-monospace,SFMono-Regular,Menlo,monospace!important;
+  font-size:12px!important;direction:ltr;text-align:left;color:var(--accent-hover)!important;
+  word-break:break-all;overflow-x:auto;max-width:100%;min-height:36px;display:flex;align-items:center;
+}
+#s5CreatedBox{background:var(--ok-tint)!important;border:1px solid #BFEBD9!important}
+
+/* ---------- Servers ---------- */
+.srv-card .node-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.srv-card .node-head .tun-act{margin:0}
+.srv-role,.srv-status{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;border:1px solid var(--stroke);white-space:nowrap;background:var(--bg);color:var(--muted)}
+.srv-role.iran{color:var(--ok);background:var(--ok-tint);border-color:#BFEBD9}
+.srv-role.foreign{color:var(--accent);background:var(--accent-tint);border-color:#F1D6BF}
+.srv-status.up{color:var(--ok);background:var(--ok-tint);border-color:#BFEBD9}
+.srv-status.down{color:var(--bad);background:var(--bad-tint);border-color:#F6C9C9}
+.srv-stats{display:grid;gap:8px;margin:8px 0}
+.srv-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.srv-join-box{margin-top:10px;padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--stroke)}
+.srv-join-box code{display:block;direction:ltr;text-align:left;font-size:11px;word-break:break-all;white-space:pre-wrap;line-height:1.7;color:var(--fg)}
+
+/* ---------- Settings / logs ---------- */
+.log-view{
+  background:var(--bg2);border:1px solid var(--stroke);border-radius:12px;
+  padding:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:11.5px;line-height:1.65;white-space:pre-wrap;word-break:break-all;
+  direction:ltr;text-align:left;max-height:400px;overflow:auto;color:#3A332B;
+}
+.log-unit-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.log-unit-row select{
+  height:36px;border-radius:10px;border:1px solid var(--stroke2);
+  background:#fff;color:var(--fg);font-size:12.5px;padding:0 10px;outline:none;
+}
+details.acc{border:1px solid var(--stroke);border-radius:14px;background:var(--card);padding:12px 14px;margin-top:12px;box-shadow:var(--shadow)}
+details.acc > summary{cursor:pointer;font-size:12px;font-weight:800;color:var(--muted);list-style:none}
+details.acc > summary::-webkit-details-marker{display:none}
+details.acc > summary::after{content:"▾";float:left;color:var(--muted)}
+[dir="ltr"] details.acc > summary::after{float:right}
+details.acc[open] > summary{margin-bottom:10px}
+.tuning-probe{margin-top:10px;padding-top:10px;border-top:1px solid var(--stroke)}
+
+/* ---------- Reports ---------- */
+.rep-grid{display:grid;gap:12px}
+.rep-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--stroke);border-radius:12px;background:var(--bg);font-size:12px}
+.rep-row + .rep-row{margin-top:7px}
+.rep-row .rep-main{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap;font-weight:700}
+.rep-row .rep-meta{font-size:11px;color:var(--muted)}
+.rep-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.rep-pre{font-size:11.5px;color:var(--muted);line-height:1.8;white-space:pre-wrap;word-break:break-word}
+
+/* ---------- Modal ---------- */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(31,36,33,.38);z-index:9998;align-items:center;justify-content:center;padding:14px}
+.modal-card{background:#fff;border:1px solid var(--stroke);border-radius:18px;padding:16px;max-width:460px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 24px 60px rgba(31,36,33,.18)}
+.modal-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.srv-install-box{display:none;margin-top:12px;padding:12px;border-radius:12px;border:1px solid #BFEBD9;background:var(--ok-tint)}
+.srv-install-box .cmd{direction:ltr;text-align:left;font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid var(--stroke);border-radius:9px;padding:9px 10px}
+
+/* ---------- Legacy bits ---------- */
+.gauge-card{display:flex;align-items:center;gap:14px}
+.ring{position:relative;width:84px;height:84px;flex:0 0 auto}
+.ring svg{width:84px;height:84px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:8;stroke-linecap:round}
+.ring .bg{stroke:var(--bg2)}
+.ring .fg{stroke:var(--accent)}
+.ring .pct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800}
+.gauge-info .v{font-size:17px;font-weight:800}
+.gauge-info .s{font-size:12px;color:var(--muted)}
+.placeholder-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.ph-card{background:var(--bg);border:1px dashed var(--stroke2);border-radius:14px;padding:14px}
+.ph-card h4{font-size:14px;font-weight:700;margin-bottom:4px}
+.ph-card p{font-size:12px;color:var(--muted)}
+.ph-card .soon{display:inline-block;margin-top:8px;font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-tint);border:1px solid #F1D6BF;padding:2px 8px;border-radius:999px}
+.ph-wide{background:var(--bg);border:1px dashed var(--stroke2);border-radius:14px;padding:24px 16px;text-align:center;color:var(--muted);font-size:13px}
+.bench-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:11px;margin-bottom:8px;background:var(--bg);border:1px solid var(--stroke)}
+.bench-row .bname{font-size:13px;font-weight:800}
+.bench-row .brtt{font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.bench-target{margin-bottom:12px}
+.bench-target input{flex:1;height:40px;min-width:140px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;padding:0 12px;outline:none;direction:ltr;text-align:left}
+.bench-target input:focus{border-color:var(--accent)}
+.tun-wrap{overflow:auto}
+.tun-table{width:100%;border-collapse:separate;border-spacing:0}
+.tun-table th{text-align:start;font-size:11px;font-weight:700;color:var(--muted);padding:8px 12px}
+[dir="rtl"] .tun-table th{text-align:end}
+.tun-table td{padding:10px 12px;font-size:12.5px;border-bottom:1px solid var(--stroke);vertical-align:middle}
+.tun-table tr:last-child td{border-bottom:none}
+.engine-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.engine-card{border:1px solid var(--stroke);background:var(--card);border-radius:12px;padding:14px;cursor:pointer;transition:all .15s;text-align:left;display:flex;flex-direction:column;gap:10px}
+.engine-card:hover{border-color:var(--accent);background:var(--accent-tint)}
+.engine-card.active{border-color:var(--accent);background:var(--accent-tint);box-shadow:0 0 0 1px var(--accent)}
+.engine-card .label{font-size:11px;color:var(--muted);font-weight:700}
+.engine-card .name{font-size:15px;font-weight:800}
+.engine-card .rec{font-size:10.5px;font-weight:800;color:var(--accent);background:var(--accent-tint);border:1px solid #F1D6BF;padding:2px 8px;border-radius:999px;width:fit-content}
+.engine-bar{display:flex;align-items:center;gap:8px;font-size:11.5px}
+.engine-bar .bname{color:var(--muted);min-width:68px;font-weight:700;font-size:10.5px}
+.engine-bar .bwrap{flex:1;height:6px;background:var(--bg2);border-radius:999px;overflow:hidden}
+.engine-bar .bfill{height:100%;background:var(--accent);border-radius:999px;width:0%;transition:width .5s}
+.setup-step{margin-bottom:18px}
+.setup-step:last-child{margin-bottom:0}
+.setup-group-label{font-size:11px;color:var(--muted);margin-bottom:6px}
+.setup-cards{display:flex;gap:7px;flex-wrap:wrap}
+.setup-type,.setup-side{border:1px solid var(--stroke2);background:#fff;color:var(--fg);border-radius:10px;padding:8px 13px;font-size:12px;font-weight:700;cursor:pointer;transition:all .15s}
+.setup-type:hover,.setup-side:hover{border-color:var(--accent);color:var(--accent)}
+.setup-type.active,.setup-side.active{border-color:var(--accent);color:#fff;background:var(--accent)}
+
+/* ---------- Responsive / misc ---------- */
 @media (max-width:640px){
-  body{font-size:16px}
-  .topbar{padding:12px 14px}
-  .main{padding:18px 12px 52px}
-  .grid{gap:12px}
-  .g4,.g3{grid-template-columns:repeat(2,1fr)}
-  .g2{grid-template-columns:repeat(2,1fr)}
-  .card{padding:16px}
-  .card .big{font-size:19px}
-  .card .big.mono{font-size:15px}
-  .card-title{font-size:12px}
-  .brand span.t{display:none}
-  .gauge-card{justify-content:center}
-  .ring{width:84px;height:84px}
-  .ring svg{width:84px;height:84px}
+  body{font-size:15px}
+  .card{padding:14px}
+  .g2,.g3,.g4{grid-template-columns:1fr}
+  .dash-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .kv{grid-template-columns:1fr}
-  .kv .row{font-size:13px;padding:10px 12px}
-  .unit{padding:11px 12px}
-  .unit .name{font-size:14px}
-  .unit .desc{font-size:12px}
-  .bench-target{flex-direction:column;align-items:stretch}
-  .bench-target input{width:100%}
-  .log-view{font-size:12px;padding:12px}
+  .tun-head .btn{width:100%}
 }
-@media (max-width:380px){
-  .g4,.g3,.g2{grid-template-columns:1fr}
+@media (max-width:420px){
+  .dash-grid{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-@media (max-width:700px){
-  #panel-overview .g2{grid-template-columns:1fr}
-}
-
-/* ---------- Link card: Iran <-> Foreign ---------- */
-.link-diagram{
-  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
-  padding:16px 18px;border-radius:14px;
-  background:var(--glass2);border:1px solid var(--stroke2);
-}
-.link-side{display:flex;flex-direction:column;align-items:center;gap:10px;flex:1;min-width:140px}
-.link-side .role{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
-.link-side .role.iran{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
-.link-side .role.foreign{color:var(--accent2);background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.25)}
-.link-arrow{font-weight:800;font-size:18px;color:var(--muted);flex:0 0 auto;white-space:nowrap}
-[dir="rtl"] .link-arrow{transform:scaleX(-1)}
-.link-peer{font-size:12.5px;color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr}
-.link-peer .lbl{font-size:11px;color:var(--muted)}
-.link-engine{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;border:1px solid var(--stroke2);background:var(--glass);white-space:nowrap}
-.link-status{font-size:12.5px;font-weight:600;padding:4px 12px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
-.link-status.salam{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
-.link-status.zaeif{color:var(--warn);background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.25)}
-.link-status.qate{color:var(--bad);background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
-
-/* ---------- Auto refresh ---------- */
-.refresh-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:var(--glass);border:1px solid var(--stroke)}
-.refresh-sel{border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);border-radius:10px;padding:0 10px;font-family:inherit;font-size:12.5px;height:36px;outline:none;direction:ltr;cursor:pointer}
-.refresh-sel:focus{border-color:var(--accent)}
-
-/* ---------- Engine cards (step 1) ---------- */
-.engine-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
-.engine-card{border:1px solid var(--stroke2);background:var(--glass);border-radius:12px;padding:14px;cursor:pointer;transition:all .15s;text-align:left;display:flex;flex-direction:column;gap:10px}
-.engine-card:hover{border-color:var(--accent);background:rgba(255,255,255,.05)}
-.engine-card.active{border-color:var(--accent);background:linear-gradient(135deg,rgba(45,212,191,.15),rgba(56,189,248,.15));box-shadow:0 0 0 1px var(--accent)}
-.engine-card .label{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
-.engine-card .name{font-size:16px;font-weight:700;color:var(--fg)}
-.engine-card .rec{font-size:11px;font-weight:700;color:var(--accent);background:rgba(45,212,191,.1);border:1px solid rgba(45,212,191,.25);padding:2px 8px;border-radius:999px;width:fit-content}
-.engine-bar{display:flex;align-items:center;gap:8px;font-size:12px}
-.engine-bar .bname{color:var(--muted);min-width:72px;font-weight:600;font-size:11px}
-.engine-bar .bwrap{flex:1;height:6px;background:rgba(255,255,255,.06);border-radius:999px;overflow:hidden}
-.engine-bar .bfill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:999px;width:0%;transition:width .5s}
-
-/* ---------- Advanced toggle ---------- */
-.advance-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px;padding:8px 12px;border-radius:10px;border:1px solid var(--stroke);background:var(--glass);cursor:pointer}
-.advance-toggle:hover{border-color:var(--accent)}
-.advance-hidden{display:none!important}
-
-/* ---------- Active tunnels table ---------- */
-.tun-wrap{overflow:auto}
-.tun-table{width:100%;border-collapse:separate;border-spacing:0}
-.tun-table th{text-align:start;font-size:11.5px;font-weight:600;color:var(--muted);padding:8px 12px;letter-spacing:.04em;text-transform:uppercase}
-[dir="rtl"] .tun-table th{text-align:end}
-.tun-table td{padding:10px 12px;font-size:13px;border-bottom:1px solid var(--stroke);vertical-align:middle}
-.tun-table tr:last-child td{border-bottom:none}
-.tun-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.tun-act{display:flex;gap:6px;flex-wrap:wrap}
-
-/* ---------- Server nodes ---------- */
-.srv-card .node-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
-.srv-role{font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
-.srv-role.iran{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
-.srv-role.foreign{color:var(--accent2);background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.25)}
-.srv-status{font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
-.srv-status.up{color:var(--ok);background:rgba(52,211,153,.1);border-color:rgba(52,211,153,.25)}
-.srv-status.down{color:var(--bad);background:rgba(248,113,113,.1);border-color:rgba(248,113,113,.25)}
-
-.hint5{font-size:11.5px;color:var(--muted);margin:-6px 0 10px;line-height:1.7}
-@media (max-width: 899px){
-  .g2.dashboard-bottom{ grid-template-columns: 1fr }
-  .topbar .right{gap:6px;flex-wrap:wrap}
-}
 </style>
 </head>
 <body>
@@ -554,7 +526,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 <!-- ===== LOGIN ===== -->
 <div id="loginView" class="login-wrap hidden">
   <form id="loginForm" class="login-card" autocomplete="off">
-    <div class="brand"><div class="mark">J</div><span>Jooony Panel</span></div>
+    <div class="brand"><div class="mark">J</div><span>jooony panel</span></div>
     <h1 data-i18n="loginTitle">ورود به پنل</h1>
     <p class="sub" data-i18n="loginSub">مدیریت تانل‌ها و وضعیت سرور</p>
     <div class="field">
@@ -563,7 +535,7 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
     </div>
     <button type="submit" class="btn" data-i18n="loginBtn">ورود</button>
     <div id="loginErr" class="err" data-i18n="wrongPass">رمز عبور اشتباه است</div>
-    <div style="margin-top:20px;text-align:center">
+    <div style="margin-top:18px;text-align:center">
       <button type="button" class="btn btn-ghost" id="loginLangBtn" onclick="toggleLang()">EN</button>
     </div>
   </form>
@@ -574,33 +546,65 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
   <header class="topbar">
     <div class="brand">
       <div class="mark">J</div>
-      <span class="t">Jooony Panel</span>
+      <span class="t">jooony</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.4.0</span>
     </div>
     <div class="right">
-      <span class="ver ltr-num" id="hdrVer" style="font-size:11.5px;color:var(--muted);font-family:monospace;margin-right:8px">v1.3.0</span>
-      <button type="button" class="badge" id="updBadge" onclick="gotoUpdate()" style="display:none;cursor:pointer;background:rgba(251,191,36,.16);color:var(--warn,#fbbf24);border:1px solid rgba(251,191,36,.45);font-size:11px;padding:3px 8px;margin-right:6px">نسخه جدید اومده</button>
-      <button class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
-      <button class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
+      <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
+      <button type="button" class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
+      <button type="button" class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
     </div>
   </header>
 
+  <nav class="top-nav" role="tablist">
+    <button class="tab active" data-tab="overview"><span class="icon">◉</span><span data-i18n="tabOverview">داشبورد</span></button>
+    <button class="tab" data-tab="servers"><span class="icon">▤</span><span data-i18n="tabServers">سرورها</span></button>
+    <button class="tab" data-tab="settings"><span class="icon">⚙</span><span data-i18n="tabSettings">تنظیمات</span></button>
+    <button class="tab" data-tab="reports"><span class="icon">▦</span><span data-i18n="tabReports">گزارش‌ها</span></button>
+  </nav>
+
   <div class="app-shell">
-    <aside class="sidebar">
-      <div class="sidebar-brand"><div class="mark">J</div><span>Jooony Panel</span></div>
-      <nav class="sidebar-tabs" role="tablist">
-        <button class="tab sidebar-item active" data-tab="overview" data-i18n="tabOverview">داشبورد</button>
-        <button class="tab sidebar-item" data-tab="tunnels" data-i18n="tabTunnels">تونل‌ها</button>
-        <button class="tab sidebar-item" data-tab="servers" data-i18n="tabServers">سرورها</button>
-        <button class="tab sidebar-item" data-tab="settings" data-i18n="tabSettings">تنظیمات</button>
-      </nav>
-      <div class="sidebar-spacer"></div>
-      <button class="sidebar-lang" id="sidebarLangBtn" onclick="toggleLang()">EN</button>
-    </aside>
     <main class="main">
 
-    <!-- Overview -->
+    <!-- Dashboard -->
     <section class="panel active" id="panel-overview">
-      <!-- Iran <-> Foreign visual link card (Hashem-style diagram) -->
+      <div class="grid g2 dash-grid">
+        <div class="card dash-card" id="dashLocalCard">
+          <div class="dash-head">
+            <div class="dash-title"><span class="dot" id="dashLocalDot"></span><span data-i18n="dashLocal">این سرور</span></div>
+            <span class="chip" id="dashLocalTune">—</span>
+          </div>
+          <div class="dash-name ltr-num" id="statHost">—</div>
+          <div class="dash-meta">
+            <span id="statUptime">—</span>
+            <span>BBR: <b id="statBbr">—</b></span>
+            <span><span data-i18n="dashTunnelsShort">تانل</span>: <b id="statUnits">—</b></span>
+          </div>
+          <div class="meter"><div class="meter-top"><span data-i18n="cpu">CPU</span><span class="ltr-num" id="pctCpu">—</span></div>
+            <div class="meter-track"><div class="meter-fill" id="cpuBar"></div></div>
+            <div class="dash-meta"><span class="ltr-num" id="cpuSub">—</span></div></div>
+          <div class="meter"><div class="meter-top"><span data-i18n="ram">RAM</span><span class="ltr-num" id="pctRam">—</span></div>
+            <div class="meter-track"><div class="meter-fill ok" id="ramBar"></div></div>
+            <div class="dash-meta"><span class="ltr-num" id="ramSub">—</span></div></div>
+          <div class="meter"><div class="meter-top"><span data-i18n="disk">دیسک</span><span class="ltr-num" id="pctDisk">—</span></div>
+            <div class="meter-track"><div class="meter-fill warn" id="diskBar"></div></div>
+            <div class="dash-meta"><span class="ltr-num" id="diskSub">—</span></div></div>
+        </div>
+        <div class="card dash-card" id="dashPeerCard">
+          <div class="dash-head">
+            <div class="dash-title"><span class="dot" id="dashPeerDot"></span><span data-i18n="dashPeer">سرور مقابل</span></div>
+            <span class="chip" id="dashPeerTune">—</span>
+          </div>
+          <div class="dash-name" id="dashPeerName">—</div>
+          <div class="dash-meta"><span class="ltr-num" id="dashPeerIp">—</span><span id="dashPeerRtt">—</span></div>
+          <div class="meter"><div class="meter-top"><span data-i18n="cpu">CPU</span><span class="ltr-num" id="dashPeerCpuPct">—</span></div>
+            <div class="meter-track"><div class="meter-fill" id="dashPeerCpuBar"></div></div></div>
+          <div class="meter"><div class="meter-top"><span data-i18n="ram">RAM</span><span class="ltr-num" id="dashPeerRamPct">—</span></div>
+            <div class="meter-track"><div class="meter-fill ok" id="dashPeerRamBar"></div></div></div>
+          <div class="dash-meta"><span id="dashPeerStatus">—</span></div>
+        </div>
+      </div>
+
       <div class="card link-card" style="margin-bottom:12px">
         <div class="link-diagram">
           <div class="link-side">
@@ -612,17 +616,16 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
             <span class="role foreign" id="diagRolePeer" data-i18n="diagForeign">خارج</span>
             <div class="link-peer"><span class="lbl" data-i18n="diagLocal">محلی</span>: <span id="diagLocalIp" class="ltr-num">—</span></div>
           </div>
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;min-width:170px">
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:0 0 auto;min-width:140px">
             <span id="diagEngine" class="link-engine">—</span>
             <span id="diagStatus" class="link-status">—</span>
-            <span id="diagRtt" class="ltr-num" style="font-size:12px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace">RTT: — ms</span>
+            <span id="diagRtt" class="ltr-num" style="font-size:11.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace">RTT: — ms</span>
           </div>
         </div>
       </div>
 
-      <!-- Live auto-refresh: Off / 5s / 10s — drives the existing /api/status refresher -->
-      <div class="refresh-bar" style="margin-bottom:12px">
-        <span style="font-size:12.5px;color:var(--muted)" data-i18n="refTitle">تازه‌سازی لحظه‌ای</span>
+      <div class="refresh-bar">
+        <span style="font-size:12px;color:var(--muted)" data-i18n="refTitle">تازه‌سازی لحظه‌ای</span>
         <select class="refresh-sel" id="refSel">
           <option value="0" data-i18n="refOff">خاموش</option>
           <option value="5000" data-i18n="ref5s">۵ ثانیه</option>
@@ -630,257 +633,204 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         </select>
       </div>
 
-      <div class="grid g4" style="margin-bottom:12px">
-        <div class="card">
-          <div class="label" data-i18n="hostname">هاست</div>
-          <div class="big mono ltr-num" id="statHost">—</div>
-        </div>
-        <div class="card">
-          <div class="label" data-i18n="uptime">آپ‌تایم</div>
-          <div class="big ltr-num" id="statUptime">—</div>
-        </div>
-        <div class="card">
-          <div class="label" data-i18n="bbl">BBR</div>
-          <div class="big ltr-num" id="statBbr">—</div>
-        </div>
-        <div class="card">
-          <div class="label" data-i18n="activeTunnels">تانل‌های فعال</div>
-          <div class="big ltr-num" id="statUnits">—</div>
-        </div>
-      </div>
-
-      <div class="grid g3" style="margin-bottom:14px">
-        <div class="card gauge-card">
-          <div class="ring">
-            <svg viewBox="0 0 92 92">
-              <circle class="bg" cx="46" cy="46" r="38"></circle>
-              <circle class="fg" id="ringCpu" cx="46" cy="46" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" style="stroke:var(--accent2)"></circle>
-            </svg>
-            <div class="pct ltr-num" id="pctCpu">—</div>
-          </div>
-          <div class="gauge-info">
-            <div class="v" data-i18n="cpu">CPU</div>
-            <div class="s ltr-num" id="cpuSub">—</div>
-          </div>
-        </div>
-        <div class="card gauge-card">
-          <div class="ring">
-            <svg viewBox="0 0 92 92">
-              <circle class="bg" cx="46" cy="46" r="38"></circle>
-              <circle class="fg" id="ringRam" cx="46" cy="46" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" style="stroke:var(--accent)"></circle>
-            </svg>
-            <div class="pct ltr-num" id="pctRam">—</div>
-          </div>
-          <div class="gauge-info">
-            <div class="v" data-i18n="ram">RAM</div>
-            <div class="s ltr-num" id="ramSub">—</div>
-          </div>
-        </div>
-        <div class="card gauge-card">
-          <div class="ring">
-            <svg viewBox="0 0 92 92">
-              <circle class="bg" cx="46" cy="46" r="38"></circle>
-              <circle class="fg" id="ringDisk" cx="46" cy="46" r="38" stroke-dasharray="238.76" stroke-dashoffset="238.76" style="stroke:var(--violet)"></circle>
-            </svg>
-            <div class="pct ltr-num" id="pctDisk">—</div>
-          </div>
-          <div class="gauge-info">
-            <div class="v" data-i18n="disk">دیسک</div>
-            <div class="s ltr-num" id="diskSub">—</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid g2 dashboard-bottom">
-        <div class="card">
-          <div class="card-title" data-i18n="services">وضعیت سرویس‌ها</div>
-          <div id="unitList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
-        </div>
-        <div class="card">
-          <div class="card-title" data-i18n="stateSummary">خلاصه state.conf</div>
-          <div id="stateSummary"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Tunnels -->
-    <section class="panel" id="panel-tunnels">
-      <div class="card" id="tunActiveCard" style="margin-bottom:14px">
+      <div class="card" id="tunActiveCard">
         <div class="tun-head">
           <div class="card-title" data-i18n="tunActiveTitle" style="margin-bottom:0">تانل‌های فعال</div>
-          <button type="button" class="btn" onclick="openSetup5()" data-i18n="tunAdd">+ افزودن تانل</button>
+          <button type="button" class="btn" onclick="openSetup5()" data-i18n="tunAdd">+ ساخت تانل</button>
         </div>
-        <div id="tunCards" class="grid" style="gap:10px"></div>
-        <div id="tunEmpty" class="empty" style="display:none;margin-top:10px" data-i18n="tunNoActive">تانل فعال نیست</div>
+        <div id="tunCards" class="grid"></div>
+        <div id="tunEmpty" class="empty" style="display:none" data-i18n="tunNoActive">تانل فعال نیست</div>
       </div>
-      <div class="card" id="tunLegacyCard" style="display:none;margin-bottom:14px">
+
+      <div class="card" id="tunLegacyCard" style="display:none">
         <div class="card-title" data-i18n="tunCurrent">تانل فعلی</div>
         <div class="grid g3" style="margin-bottom:12px">
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunPort">پورت</div><div class="big mono ltr-num" style="font-size:20px" id="tunPortEl">—</div></div>
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px">MODE</div><div class="big ltr-num" style="font-size:20px" id="tunModeEl">—</div></div>
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="tunSni">SNI</div><div class="big mono ltr-num" style="font-size:20px" id="tunSniEl">—</div></div>
+          <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="tunPort">پورت</div><div class="big mono ltr-num" style="font-size:18px" id="tunPortEl">—</div></div>
+          <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px">MODE</div><div class="big ltr-num" style="font-size:18px" id="tunModeEl">—</div></div>
+          <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="tunSni">SNI</div><div class="big mono ltr-num" style="font-size:18px" id="tunSniEl">—</div></div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <div style="flex:1;min-width:180px">
-            <div style="font-size:12px;color:var(--muted);margin-bottom:4px" data-i18n="tunCode">کد اتصال</div>
-            <div id="tunCodeBox" style="background:rgba(45,212,191,.07);border:1px solid rgba(45,212,191,.2);border-radius:9px;padding:9px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;direction:ltr;text-align:left;color:var(--accent);word-break:break-all;overflow-x:auto;max-width:100%;min-height:36px;display:flex;align-items:center">—</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-bottom:4px" data-i18n="tunCode">کد اتصال</div>
+            <div id="tunCodeBox">—</div>
           </div>
           <button class="btn btn-ghost" style="margin-top:16px;height:38px" onclick="copyTunCode(this)" data-i18n="tunCopy">کپی</button>
         </div>
+        <div id="tunPingResult"></div>
       </div>
-        <!-- Rollback bar (hidden by default) -->
-        <div id="rollbackBar" style="display:none;margin-top:14px;padding:12px 14px;border-radius:11px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25)">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-            <span style="font-size:13px;font-weight:600;color:var(--warn)" id="rollbackLabel"></span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button class="svc-btn" style="border-color:var(--ok);color:var(--ok)" onclick="tunConfirm()" id="btnTunConfirm"></button>
-              <button class="svc-btn" style="border-color:var(--bad);color:var(--bad)" onclick="tunRollback()" id="btnTunRollback"></button>
+
+      <div id="rollbackBar" class="card" style="display:none;margin-top:14px;border-color:#F1D6A8;background:var(--warn-tint)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          <span style="font-size:13px;font-weight:800;color:var(--warn)" id="rollbackLabel"></span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="svc-btn" style="border-color:var(--ok);color:var(--ok)" onclick="tunConfirm()" id="btnTunConfirm"></button>
+            <button class="svc-btn" style="border-color:var(--bad);color:var(--bad)" onclick="tunRollback()" id="btnTunRollback"></button>
+          </div>
+        </div>
+        <div style="height:5px;background:#F1E4CF;border-radius:99px;overflow:hidden">
+          <div id="rollbackFill" style="height:100%;background:linear-gradient(90deg,var(--warn),var(--bad));border-radius:99px;transition:width 1s linear;width:100%"></div>
+        </div>
+      </div>
+
+      <!-- 5-step tunnel creation form — collapsed by default -->
+      <div id="tunSetupForm" class="setup5" style="display:none">
+        <div class="setup5-head">
+          <button type="button" class="btn-ghost" id="s5CloseBtn" data-i18n="setup5Close">بستن</button>
+          <div class="s5-title" id="s5Title"></div>
+          <div class="s5-sub" id="s5Sub"></div>
+        </div>
+        <div class="step-bar">
+          <div class="step-b" data-step="1">۱</div>
+          <div class="step-b" data-step="2">۲</div>
+          <div class="step-b" data-step="3">۳</div>
+          <div class="step-b" data-step="4">۴</div>
+          <div class="step-b" data-step="5">۵</div>
+        </div>
+
+        <!-- STEP 1 -->
+        <div class="step-pane" data-step="1">
+          <div class="step-head"><span class="step-num">۱</span><span data-i18n="s5Step1">انتخاب دو سرور</span></div>
+          <p class="step-note" data-i18n="s5Step1Note">سرور ورودی و سرور خروجی را از نودهای ثبت‌شده انتخاب کنید، یا IP وارد کنید.</p>
+          <div class="pair-grid">
+            <div class="side-card">
+              <label class="side-label" data-i18n="s5Entry">سرور ورودی (Entry)</label>
+              <select id="s5EntrySrv" dir="ltr"><option value="" data-i18n-ph="s5PickSrv">انتخاب نود ثبت‌شده…</option></select>
+              <input id="s5EntryIp" type="text" placeholder="۱.۲.۳.۴" dir="ltr" data-i18n-ph="s5IpManual">
+              <div class="role-chip" id="s5EntryChip"></div>
+            </div>
+            <div class="side-card">
+              <label class="side-label" data-i18n="s5Exit">سرور خروجی (Exit)</label>
+              <select id="s5ExitSrv" dir="ltr"><option value=""></option></select>
+              <input id="s5ExitIp" type="text" placeholder="۱.۲.۳.۴" dir="ltr" data-i18n-ph="s5IpManual">
+              <div class="role-chip" id="s5ExitChip"></div>
             </div>
           </div>
-          <div style="height:5px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden">
-            <div id="rollbackFill" style="height:100%;background:linear-gradient(90deg,var(--warn),var(--bad));border-radius:99px;transition:width 1s linear;width:100%"></div>
+          <p class="pair-note" data-i18n="s5PairNote">هر جفت معتبر است — ایران⇄خارج، خارج⇄ایران، خارج⇄خارج.</p>
+          <div class="btn-row5" style="margin-top:4px">
+            <button type="button" class="btn" id="s5Next1" data-i18n="s5ProbeBtn">اجرای مسیرسنج و ادامه</button>
+            <span id="s5Msg1" style="font-size:12px;color:var(--muted);margin-left:10px"></span>
           </div>
         </div>
 
-    <!-- 5-step tunnel creation form — collapsed by default (فرم مرحله‌به‌مرحله، بدون تب جدید) -->
-    <div id="tunSetupForm" class="setup5" style="display:none">
-      <div class="setup5-head">
-        <button type="button" class="btn-ghost" id="s5CloseBtn" data-i18n="setup5Close">بستن</button>
-        <div class="s5-title" id="s5Title"></div>
-        <div class="s5-sub" id="s5Sub"></div>
-      </div>
-      <div class="step-bar">
-        <div class="step-b" data-step="1">۱</div>
-        <div class="step-b" data-step="2">۲</div>
-        <div class="step-b" data-step="3">۳</div>
-        <div class="step-b" data-step="4">۴</div>
-        <div class="step-b" data-step="5">۵</div>
-      </div>
-
-      <!-- STEP 1: Entry + Exit servers (ورودی / خروجی) — dropdown from /api/servers or manual IP -->
-      <div class="step-pane" data-step="1">
-        <div class="step-head"><span class="step-num">۱</span><span data-i18n="s5Step1">انتخاب دو سرور</span></div>
-        <p class="step-note" data-i18n="s5Step1Note">سرور ورودی و سرور خروجی را از نودهای ثبت‌شده انتخاب کنید، یا IP وارد کنید.</p>
-        <div class="pair-grid">
-          <div class="side-card">
-            <label class="side-label" data-i18n="s5Entry">سرور ورودی (Entry)</label>
-            <select id="s5EntrySrv" dir="ltr"><option value="" data-i18n-ph="s5PickSrv">انتخاب نود ثبت‌شده…</option></select>
-            <input id="s5EntryIp" type="text" placeholder="۱.۲.۳.۴" dir="ltr" data-i18n-ph="s5IpManual">
-            <div class="role-chip" id="s5EntryChip"></div>
+        <!-- STEP 2 -->
+        <div class="step-pane" data-step="2">
+          <div class="step-head"><span class="step-num">۲</span><span data-i18n="s5Step2">مسیرسنج و انتخاب پروتکل</span></div>
+          <div class="probe-ctrl">
+            <button type="button" class="btn" id="s5ProbeBtn2" data-i18n="s5ProbeBtn">اجرای مسیرسنج</button>
+            <span id="s5ProbeMsg" style="font-size:12px;color:var(--muted)"></span>
           </div>
-          <div class="side-card">
-            <label class="side-label" data-i18n="s5Exit">سرور خروجی (Exit)</label>
-            <select id="s5ExitSrv" dir="ltr"><option value=""></option></select>
-            <input id="s5ExitIp" type="text" placeholder="۱.۲.۳.۴" dir="ltr" data-i18n-ph="s5IpManual">
-            <div class="role-chip" id="s5ExitChip"></div>
+          <div id="s5ProbeResult" class="engine-grid5"></div>
+          <p id="s5ProbeNote" style="font-size:12px;color:var(--muted);margin-top:8px"></p>
+          <div class="manual-pick" id="s5ManualPick" style="display:none">
+            <p style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="s5PickEngineManually">انتخاب دستی موتور</p>
+            <div class="engine-chip-grid" id="s5EngineChips"></div>
+          </div>
+          <div class="btn-row5" style="margin-top:10px">
+            <button type="button" class="btn-ghost" id="s5Back2" data-i18n="s5Back">بازگشت</button>
+            <button type="button" class="btn" id="s5Next2" disabled data-i18n="s5Next">بعدی</button>
+            <a href="#" id="s5ManualLink" style="margin-left:auto;align-self:center;color:var(--accent);text-decoration:underline;font-size:12.5px" data-i18n="s5ManualPick">انتخاب دستی / رد کردن</a>
+            <span id="s5Msg2" style="font-size:12px;color:var(--muted);margin-left:10px"></span>
           </div>
         </div>
-        <p class="pair-note" data-i18n="s5PairNote">هر جفت معتبر است — ایران⇄خارج، خارج⇄ایران، خارج⇄خارج.</p>
-        <div class="btn-row5" style="margin-top:4px">
-          <button type="button" class="btn" id="s5Next1" data-i18n="s5ProbeBtn">اجرای مسیرسنج و ادامه</button>
-          <span id="s5Msg1" style="font-size:12px;color:var(--muted);margin-left:10px"></span>
+
+        <!-- STEP 3 -->
+        <div class="step-pane" data-step="3">
+          <div class="step-head"><span class="step-num">۳</span><span data-i18n="s5Step3">تنظیمات پروتکل</span></div>
+          <div id="s5ProtoFields"></div>
+          <div id="s5Msg3" style="font-size:12px;margin:6px 0;color:var(--muted)"></div>
+          <button type="button" class="btn-ghost" id="s5AdvBtn3" onclick="s5ToggleAdv3()"><span data-i18n="advLabel">تنظیمات پیشرفته</span><span id="s5AdvArrow3">▼</span></button>
+          <div id="s5AdvFields3" class="advance-hidden" style="margin-top:8px"></div>
+          <div class="btn-row5" style="margin-top:14px">
+            <button type="button" class="btn-ghost" id="s5Back3" data-i18n="s5Back">بازگشت</button>
+            <button type="button" class="btn" id="s5Next3" data-i18n="s5Next">بعدی</button>
+          </div>
+        </div>
+
+        <!-- STEP 4 -->
+        <div class="step-pane" data-step="4">
+          <div class="step-head"><span class="step-num">۴</span><span data-i18n="s5Step4">نام و پورت‌ها</span></div>
+          <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunName">نام تانل</label><input id="s5TunName" dir="ltr"></div>
+          <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label>
+            <div class="port-in-row"><input id="s5TunPort" value="8443" placeholder="8443" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandTun" onclick="s5RandomPort('tunnel',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
+          </div>
+          <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت فوروارد (مثلاً 2340)</label>
+            <div class="port-in-row"><input id="s5FwdPorts" placeholder="2340" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandFwd" onclick="s5RandomPort('fwd',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0">
+              <input type="checkbox" id="s5FwdUdp" style="width:auto" dir="ltr"> <span id="s5FwdUdpLabel"></span>
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+            <button type="button" class="btn" id="s5CheckPorts" data-i18n="s5BtnCheckPorts">بررسی پورت‌ها</button>
+            <span id="s5PortMsg" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+          <div id="s5PortResult" class="port-grid"></div>
+          <div class="btn-row5" style="margin-top:10px">
+            <button type="button" class="btn-ghost" id="s5Back4" data-i18n="s5Back">بازگشت</button>
+            <button type="button" class="btn" id="s5Next4" disabled data-i18n="s5Next">بعدی</button>
+          </div>
+        </div>
+
+        <!-- STEP 5 -->
+        <div class="step-pane" data-step="5">
+          <div class="step-head"><span class="step-num">۵</span><span data-i18n="s5Step5">مرور و تایید</span></div>
+          <div class="card" id="s5Summary" style="margin-bottom:12px"></div>
+          <div id="s5CodeRow" style="display:none;margin-bottom:12px">
+            <div class="proto-field"><label data-i18n="s5CodeNote">کد اتصال SB2 (فقط از سمت ایران)</label><input id="s5ConnectCode" placeholder="SB2:..." dir="ltr"></div>
+          </div>
+          <div class="btn-row5" style="margin-top:10px">
+            <button type="button" class="btn-ghost" id="s5Back5" data-i18n="s5Back">بازگشت</button>
+            <button type="button" class="btn" id="s5CreateBtn" data-i18n="s5BtnCreate">تایید و ساخت تانل</button>
+          </div>
+          <div id="s5CreateMsg" style="font-size:12px;margin-top:8px"></div>
+          <div id="s5SideStatus" style="font-size:12px;margin-top:6px"></div>
+          <div id="s5CreatedBox" style="display:none;margin-top:12px;padding:14px;border-radius:12px">
+            <div style="font-size:13px;font-weight:800;color:var(--ok);margin-bottom:8px" data-i18n="s5Created">تانل ساخته شد ✓</div>
+            <div class="proto-field" style="margin-bottom:8px"><label data-i18n="tunCode">کد اتصال</label><div id="s5ConnectCodeBox">—</div></div>
+            <button type="button" class="btn btn-ghost" style="width:auto" onclick="s5CopyCreatedCode(this)" data-i18n="tunCopy">کپی</button>
+          </div>
         </div>
       </div>
 
-      <!-- STEP 2: مسیرسنج — real pair probe + engine selection -->
-      <div class="step-pane" data-step="2">
-        <div class="step-head"><span class="step-num">۲</span><span data-i18n="s5Step2">مسیرسنج و انتخاب پروتکل</span></div>
-        <div class="probe-ctrl">
-          <button type="button" class="btn" id="s5ProbeBtn2" data-i18n="s5ProbeBtn">اجرای مسیرسنج</button>
-          <span id="s5ProbeMsg" style="font-size:12px;color:var(--muted)"></span>
-        </div>
-        <div id="s5ProbeResult" class="engine-grid5"></div>
-        <p id="s5ProbeNote" style="font-size:12px;color:var(--muted);margin-top:8px"></p>
-        <div class="manual-pick" id="s5ManualPick" style="display:none">
-          <p style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="s5PickEngineManually">انتخاب دستی موتور</p>
-          <div class="engine-chip-grid" id="s5EngineChips"></div>
-        </div>
-        <div class="btn-row5" style="margin-top:10px">
-          <button type="button" class="btn-ghost" id="s5Back2" data-i18n="s5Back">بازگشت</button>
-          <button type="button" class="btn" id="s5Next2" disabled data-i18n="s5Next">بعدی</button>
-          <a href="#" id="s5ManualLink" style="margin-left:auto;align-self:center;color:var(--accent2);text-decoration:underline;font-size:12.5px" data-i18n="s5ManualPick">انتخاب دستی / رد کردن</a>
-          <span id="s5Msg2" style="font-size:12px;color:var(--muted);margin-left:10px"></span>
-        </div>
+      <div class="grid g2 section-gap">
+        <details class="acc" style="margin-top:0">
+          <summary data-i18n="services">وضعیت سرویس‌ها</summary>
+          <div id="unitList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        </details>
+        <details class="acc" style="margin-top:0">
+          <summary data-i18n="stateSummary">خلاصه state.conf</summary>
+          <div id="stateSummary"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        </details>
       </div>
-
-      <!-- STEP 3: protocol-specific fields only -->
-      <div class="step-pane" data-step="3">
-        <div class="step-head"><span class="step-num">۳</span><span data-i18n="s5Step3">تنظیمات پروتکل</span></div>
-        <div id="s5ProtoFields"></div>
-        <div id="s5Msg3" style="font-size:12px;margin:6px 0;color:var(--muted)"></div>
-        <button type="button" class="btn-ghost" id="s5AdvBtn3" onclick="s5ToggleAdv3()"><span data-i18n="advLabel">تنظیمات پیشرفته</span><span id="s5AdvArrow3">▼</span></button>
-        <div id="s5AdvFields3" class="advance-hidden" style="margin-top:8px"></div>
-        <div class="btn-row5" style="margin-top:14px">
-          <button type="button" class="btn-ghost" id="s5Back3" data-i18n="s5Back">بازگشت</button>
-          <button type="button" class="btn" id="s5Next3" data-i18n="s5Next">بعدی</button>
-        </div>
-      </div>
-
-      <!-- STEP 4: name + ports + real port availability check -->
-      <div class="step-pane" data-step="4">
-        <div class="step-head"><span class="step-num">۴</span><span data-i18n="s5Step4">نام و پورت‌ها</span></div>
-        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunName">نام تانل</label><input id="s5TunName" dir="ltr"></div>
-        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldTunPort">پورت تانل</label>
-          <div class="port-in-row"><input id="s5TunPort" value="8443" placeholder="8443" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandTun" onclick="s5RandomPort('tunnel',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
-        </div>
-        <div class="proto-field" style="margin-bottom:8px"><label data-i18n="s5FieldFwdPorts">پورت فوروارد (مثلاً 2340)</label>
-          <div class="port-in-row"><input id="s5FwdPorts" placeholder="2340" dir="ltr"><button type="button" class="btn-ghost port-rand" id="s5RandFwd" onclick="s5RandomPort('fwd',this)" data-i18n="s5Random">🎲 تصادفی</button></div>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;margin:8px 0;flex-wrap:wrap">
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;margin:0">
-            <input type="checkbox" id="s5FwdUdp" style="width:auto" dir="ltr"> <span id="s5FwdUdpLabel"></span>
-          </label>
-        </div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
-          <button type="button" class="btn" id="s5CheckPorts" data-i18n="s5BtnCheckPorts">بررسی پورت‌ها</button>
-          <span id="s5PortMsg" style="font-size:12px;color:var(--muted)"></span>
-        </div>
-        <div id="s5PortResult" class="port-grid"></div>
-        <div class="btn-row5" style="margin-top:10px">
-          <button type="button" class="btn-ghost" id="s5Back4" data-i18n="s5Back">بازگشت</button>
-          <button type="button" class="btn" id="s5Next4" disabled data-i18n="s5Next">بعدی</button>
-        </div>
-      </div>
-
-      <!-- STEP 5: review + create (SB2 code box + copy after creation) -->
-      <div class="step-pane" data-step="5">
-        <div class="step-head"><span class="step-num">۵</span><span data-i18n="s5Step5">مرور و تایید</span></div>
-        <div class="card" id="s5Summary" style="margin-bottom:12px"></div>
-        <div id="s5CodeRow" style="display:none;margin-bottom:12px">
-          <div class="proto-field"><label data-i18n="s5CodeNote">کد اتصال SB2 (فقط از سمت ایران)</label><input id="s5ConnectCode" placeholder="SB2:..." dir="ltr"></div>
-        </div>
-        <div class="btn-row5" style="margin-top:10px">
-          <button type="button" class="btn-ghost" id="s5Back5" data-i18n="s5Back">بازگشت</button>
-          <button type="button" class="btn" id="s5CreateBtn" data-i18n="s5BtnCreate">تایید و ساخت تانل</button>
-        </div>
-        <div id="s5CreateMsg" style="font-size:12px;margin-top:8px"></div>
-        <div id="s5SideStatus" style="font-size:12px;margin-top:6px"></div>
-        <div id="s5CreatedBox" style="display:none;margin-top:12px;padding:14px;border-radius:11px;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.25)">
-          <div style="font-size:13px;font-weight:600;color:var(--ok);margin-bottom:8px" data-i18n="s5Created">تانل ساخته شد ✓</div>
-          <div class="proto-field" style="margin-bottom:8px"><label data-i18n="tunCode">کد اتصال</label><div id="s5ConnectCodeBox" style="background:rgba(45,212,191,.07);border:1px solid rgba(45,212,191,.2);border-radius:9px;padding:9px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;direction:ltr;text-align:left;color:var(--accent);word-break:break-all;min-height:36px;display:flex;align-items:center">—</div></div>
-          <button type="button" class="btn btn-ghost" style="width:auto" onclick="s5CopyCreatedCode(this)" data-i18n="tunCopy">کپی</button>
-        </div>
-      </div>
-    </div>
-
     </section>
 
     <!-- Servers -->
     <section class="panel" id="panel-servers">
       <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <div class="card-title" data-i18n="srvTitle">مدیریت سرورها</div>
-          <button type="button" class="btn" style="width:auto;height:40px;margin-top:0" onclick="openServerModal()" data-i18n="srvAddServer">+ افزودن سرور</button>
+        <div class="tun-head">
+          <div class="card-title" data-i18n="srvTitle" style="margin-bottom:0">مدیریت سرورها</div>
+          <button type="button" class="btn" style="width:auto;min-height:40px;margin:0" onclick="openServerModal()" data-i18n="srvAddServer">+ افزودن سرور</button>
         </div>
-        <div style="margin:0 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div style="margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button class="btn btn-ghost" onclick="updateAllNodes()" style="width:auto;height:38px" data-i18n="srvUpdateAll">به‌روزرسانی همه نودها</button>
-          <span id="srvUpdateMsg" style="font-size:12px;color:var(--muted);align-self:center;min-width:180px"></span>
+          <span id="srvUpdateMsg" style="font-size:12px;color:var(--muted);min-width:140px"></span>
         </div>
         <div id="serversList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        <details class="acc" style="margin-top:14px">
+          <summary data-i18n="srvJoinTitle">افزودن نود با دستور تک‌خطی</summary>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn btn-ghost" onclick="loadJoinCmd()" data-i18n="srvJoinFetch">دریافت دستور</button>
+            <button class="btn btn-ghost" onclick="copyJoinCmd(this)" data-i18n="srvJoinCopy">کپی دستور</button>
+          </div>
+          <div class="srv-join-box"><code id="srvJoinCmdText" dir="ltr">—</code></div>
+          <div id="srvJoinMsg" style="font-size:12px;margin-top:6px;color:var(--muted)"></div>
+        </details>
       </div>
-      <div id="srvModalOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;align-items:center;justify-content:center;padding:14px" onclick="if(event.target===this)closeServerModal()">
-        <div style="background:var(--card,#151a22);border:1px solid var(--stroke2,rgba(255,255,255,.14));border-radius:14px;padding:16px;max-width:460px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 18px 50px rgba(0,0,0,.45)">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+
+      <div id="srvModalOverlay" class="modal-overlay" onclick="if(event.target===this)closeServerModal()">
+        <div class="modal-card">
+          <div class="modal-head">
             <div class="card-title" id="srvModalTitle" data-i18n="srvModalTitle" style="margin:0">افزودن سرور</div>
             <button type="button" class="btn-ghost" onclick="closeServerModal()" style="height:32px;padding:0 10px">✕</button>
           </div>
@@ -891,12 +841,12 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
           <div class="proto-field"><label data-i18n="srvPanelPort">پورت پنل (اختیاری)</label><input id="srvPort" dir="ltr" placeholder="7788"></div>
           <button type="button" class="btn" id="srvModalSubmit" onclick="submitServerModal()" data-i18n="srvMakeCode">ساخت کد عضویت</button>
           <div id="srvMsg" style="font-size:12px;margin-top:8px"></div>
-          <div id="srvInstallBox" style="display:none;margin-top:12px;padding:12px;border-radius:11px;border:1px solid rgba(45,212,191,.35);background:rgba(45,212,191,.06)">
+          <div id="srvInstallBox" class="srv-install-box">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-              <div style="font-size:13px;font-weight:700;color:var(--accent)" data-i18n="srvInstallTitle">دستور نصب یک‌خطی این نود</div>
+              <div style="font-size:12.5px;font-weight:800;color:var(--ok)" data-i18n="srvInstallTitle">دستور نصب یک‌خطی این نود</div>
               <button type="button" class="btn" id="srvCopyBtn" style="width:auto;margin-top:0;height:34px;font-size:12px" onclick="copySrvInstallCmd(this)" data-i18n="srvCopyCmd">کپی دستور</button>
             </div>
-            <div id="srvInstallCmdText" dir="ltr" style="font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--fg);white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.35);border:1px solid var(--stroke2);border-radius:8px;padding:9px 10px;text-align:left"></div>
+            <div id="srvInstallCmdText" class="cmd" dir="ltr"></div>
           </div>
         </div>
       </div>
@@ -904,7 +854,49 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
 
     <!-- Settings -->
     <section class="panel" id="panel-settings">
-      <div class="card">
+      <div class="card" id="tuningCard">
+        <div class="card-title" data-i18n="tuningTitle">بهینه‌سازی سرور (ظرفیت بالا)</div>
+        <div class="proto-field">
+          <label data-i18n="tuningTarget">هدف</label>
+          <select id="tuningTarget" onchange="loadTuningStatus()">
+            <option value="" data-i18n="tuningMain">سرور اصلی (همین نود)</option>
+          </select>
+        </div>
+        <div class="tuning-probe">
+          <div class="card-title" style="font-size:12.5px;margin:0 0 8px" data-i18n="tuningProbeTitle">سنجش مسیر دو سرور</div>
+          <div class="grid g2" style="gap:8px">
+            <div class="proto-field"><label data-i18n="tuningProbeSrc">سرور مبدأ</label><select id="tuningProbeSrc"></select></div>
+            <div class="proto-field"><label data-i18n="tuningProbeDst">سرور مقصد</label><select id="tuningProbeDst"></select></div>
+          </div>
+          <div class="btn-row" style="margin-top:6px;gap:8px;flex-wrap:wrap">
+            <button class="btn" style="width:auto;height:38px;margin-top:0" id="tuningProbeBtn" onclick="tuningProbe()" data-i18n="tuningProbeBtn">سنجش مسیر</button>
+          </div>
+          <div id="tuningProbeMsg" style="font-size:12px;margin-top:6px"></div>
+          <div id="tuningProbeResult" class="tuning-box" style="margin-top:8px;display:none"></div>
+        </div>
+        <div id="tuningStatusBox" class="tuning-box"><div class="empty">—</div></div>
+        <div class="btn-row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+          <button class="btn" style="width:auto;height:40px;margin-top:0" id="tuningApplyBtn" onclick="tuningAction('apply')" data-i18n="tuningApply">اعمال بهینه‌سازی</button>
+          <button class="btn btn-ghost" style="width:auto;height:40px" id="tuningRollbackBtn" onclick="tuningAction('rollback')" data-i18n="tuningRollback">برگشت به حالت قبل</button>
+        </div>
+        <div id="tuningMsg" style="font-size:12px;margin-top:8px"></div>
+      </div>
+
+      <div class="card section-gap">
+        <div class="card-title" data-i18n="stUpdateTitle">به‌روزرسانی پنل</div>
+        <div class="grid g2" style="margin-bottom:10px">
+          <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateCurrent">نسخه فعلی</div><div class="big mono ltr-num" id="updCurrent">—</div></div>
+          <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateLatest">نسخه موجود</div><div class="big mono ltr-num" id="updLatest">—</div></div>
+        </div>
+        <div id="updChangelog" style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.8">—</div>
+        <div class="btn-row" style="margin-top:8px">
+          <button class="btn" id="updCheckBtn" style="width:auto;height:40px;margin-top:0" onclick="checkUpdate()" data-i18n="stUpdateCheck">بررسی به‌روزرسانی</button>
+          <button class="btn" id="updInstallBtn" style="width:auto;height:40px;margin-top:0;opacity:.55;pointer-events:none" onclick="applyUpdate()" data-i18n="stUpdateInstall">نصب به‌روزرسانی</button>
+        </div>
+        <span id="updMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+      </div>
+
+      <div class="card section-gap">
         <div class="card-title" data-i18n="stTitle">تنظیمات پنل</div>
         <div class="kv">
           <div class="row"><span class="k" data-i18n="stPort">پورت پنل</span><span class="v ltr-num" id="stPanelPort">—</span></div>
@@ -918,111 +910,90 @@ html[dir="ltr"] body{font-family:"Segoe UI",Tahoma,system-ui,-apple-system,sans-
         </div>
       </div>
 
-      <div class="card" id="tuningCard" style="margin-top:14px">
-        <div class="card-title" data-i18n="tuningTitle">بهینه‌سازی سرور (ظرفیت بالا)</div>
-        <div class="proto-field">
-          <label data-i18n="tuningTarget">هدف</label>
-          <select id="tuningTarget" onchange="loadTuningStatus()">
-            <option value="" data-i18n="tuningMain">سرور اصلی (همین نود)</option>
-          </select>
-        </div>
-        <div class="tuning-probe" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--stroke)">
-          <div class="card-title" style="font-size:13px;margin:0 0 8px" data-i18n="tuningProbeTitle">سنجش مسیر دو سرور</div>
-          <div class="grid g2" style="gap:8px">
-            <div class="proto-field"><label data-i18n="tuningProbeSrc">سرور مبدأ</label><select id="tuningProbeSrc"></select></div>
-            <div class="proto-field"><label data-i18n="tuningProbeDst">سرور مقصد</label><select id="tuningProbeDst"></select></div>
-          </div>
-          <div class="btn-row" style="margin-top:6px;gap:8px;flex-wrap:wrap">
-            <button class="btn" style="width:auto;height:38px" id="tuningProbeBtn" onclick="tuningProbe()" data-i18n="tuningProbeBtn">سنجش مسیر</button>
-          </div>
-          <div id="tuningProbeMsg" style="font-size:12px;margin-top:6px"></div>
-          <div id="tuningProbeResult" class="tuning-box" style="margin-top:8px;display:none"></div>
-        </div>
-        <div id="tuningStatusBox" class="tuning-box"><div class="empty">—</div></div>
-        <div class="btn-row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-          <button class="btn" style="width:auto;height:40px" id="tuningApplyBtn" onclick="tuningAction('apply')" data-i18n="tuningApply">اعمال بهینه‌سازی</button>
-          <button class="btn btn-ghost" style="width:auto;height:40px" id="tuningRollbackBtn" onclick="tuningAction('rollback')" data-i18n="tuningRollback">برگشت به حالت قبل</button>
-        </div>
-        <div id="tuningMsg" style="font-size:12px;margin-top:8px"></div>
-      </div>
-
-      <div class="card" style="margin-top:14px">
+      <div class="card section-gap">
         <div class="card-title" data-i18n="stSetPassword">تغییر رمز عبور</div>
         <form id="settingsPasswordForm" novalidate>
           <div class="proto-field"><label data-i18n="stCurPassword">رمز عبور فعلی</label><input id="stCurPw" type="password" dir="ltr" required></div>
           <div class="proto-field"><label data-i18n="stNewPassword">رمز عبور جدید</label><input id="stNewPw" type="password" dir="ltr" required></div>
           <div class="proto-field"><label data-i18n="stConfirmPassword">تأیید رمز عبور جدید</label><input id="stConfirmPw" type="password" dir="ltr" required></div>
           <div class="btn-row" style="margin-top:10px">
-            <button class="btn" style="width:auto;height:40px" type="submit" data-i18n="stChangePassword">تغییر رمز عبور</button>
+            <button class="btn" style="width:auto;height:40px;margin-top:0" type="submit" data-i18n="stChangePassword">تغییر رمز عبور</button>
           </div>
           <span id="stPwMsg" style="font-size:12px;margin-top:6px;display:block"></span>
         </form>
       </div>
 
-      <div class="card" style="margin-top:14px">
+      <div class="card section-gap">
         <div class="card-title" data-i18n="stSetPort">تغییر پورت پنل</div>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:10px" data-i18n="stPortNote">پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.</p>
+        <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px;line-height:1.8" data-i18n="stPortNote">پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.</p>
         <form id="settingsPortForm" novalidate>
           <div class="proto-field" style="max-width:240px"><label data-i18n="stNewPort">پورت جدید</label><input id="stNewPort" type="number" min="1024" max="65535" dir="ltr" required></div>
           <div class="btn-row" style="margin-top:10px">
-            <button class="btn" style="width:auto;height:40px" type="submit" data-i18n="stUpdatePort">ذخیره پورت</button>
+            <button class="btn" style="width:auto;height:40px;margin-top:0" type="submit" data-i18n="stUpdatePort">ذخیره پورت</button>
           </div>
           <span id="stPortMsg" style="font-size:12px;margin-top:6px;display:block"></span>
         </form>
       </div>
 
-      <div class="card">
-        <div class="card-title" data-i18n="logsTitle">لاگ‌ها</div>
-        <div class="log-unit-row">
-          <select id="logUnit"></select>
-          <button class="btn" style="width:auto;margin-top:0;height:38px;font-size:13px" onclick="loadLogs()" data-i18n="refresh">تازه‌سازی</button>
-        </div>
-        <pre id="logView" class="log-view" data-i18n-ph="loadingPh">در حال بارگذاری…</pre>
-      </div>
-
-      <div class="card">
+      <div class="card section-gap">
         <div class="card-title" data-i18n="backupTitle">بکاپ / بازیابی</div>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:12px" data-i18n="backupDesc">دانلود نسخه tar.gz از state.conf و config.json</p>
-        <div class="btn-row">
+        <p style="color:var(--muted);font-size:12.5px;margin-bottom:12px;line-height:1.8" data-i18n="backupDesc">دانلود نسخه tar.gz از state.conf و config.json</p>
+        <div class="btn-row" style="margin-top:0">
           <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="downloadBackup()" data-i18n="downloadBackup">دانلود بکاپ</button>
         </div>
         <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--stroke)">
           <div style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="rstrTitle">بازگردانی از بکاپ</div>
-          <input id="rstrFile" type="file" style="display:block;margin-bottom:8px;border-radius:9px;border:1px solid var(--stroke2);background:rgba(255,255,255,.04);color:var(--fg);padding:8px 10px;font-size:13px;width:100%;max-width:340px">
+          <input id="rstrFile" type="file" style="display:block;margin-bottom:8px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:8px 10px;font-size:12.5px;width:100%;max-width:340px">
           <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="restoreBackup()" data-i18n="rstrBtn">بازگردانی</button>
           <span id="rstrMsg" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
         </div>
       </div>
+    </section>
 
-      <div class="card" style="margin-top:14px">
-        <div class="card-title" data-i18n="stUpdateTitle">به‌روزرسانی پنل</div>
-        <div class="grid g2" style="margin-bottom:10px">
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateCurrent">نسخه فعلی</div><div class="big mono ltr-num" id="updCurrent">—</div></div>
-          <div><div style="font-size:12px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateLatest">نسخه موجود</div><div class="big mono ltr-num" id="updLatest">—</div></div>
+    <!-- Reports -->
+    <section class="panel" id="panel-reports">
+      <div class="card">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="tabReports">گزارش‌ها</div>
+          <div class="rep-actions" style="margin-bottom:0">
+            <button type="button" class="btn btn-ghost" onclick="refreshReports()" data-i18n="repRefresh">تازه‌سازی</button>
+            <button type="button" class="btn btn-ghost" onclick="copyReport(this)" data-i18n="repCopy">کپی گزارش</button>
+          </div>
         </div>
-        <div id="updChangelog" style="font-size:12.5px;color:var(--muted);margin-bottom:8px">—</div>
-        <div class="btn-row" style="margin-top:8px">
-          <button class="btn" id="updCheckBtn" style="width:auto;height:40px" onclick="checkUpdate()" data-i18n="stUpdateCheck">بررسی به‌روزرسانی</button>
-          <button class="btn" id="updInstallBtn" style="width:auto;height:40px;opacity:.55;pointer-events:none" onclick="applyUpdate()" data-i18n="stUpdateInstall">نصب به‌روزرسانی</button>
+        <p class="hint" data-i18n="repSub">وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.</p>
+        <div id="repBody"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div>
+      <div class="card section-gap">
+        <div class="card-title" data-i18n="logsTitle">لاگ‌ها</div>
+        <div class="log-unit-row">
+          <select id="logUnit"></select>
+          <button class="btn" style="width:auto;margin-top:0;height:36px;font-size:12.5px" onclick="loadLogs()" data-i18n="refresh">تازه‌سازی</button>
         </div>
-        <span id="updMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+        <pre id="logView" class="log-view" data-i18n-ph="loadingPh">در حال بارگذاری…</pre>
       </div>
     </section>
-  </main>
+
+    </main>
   </div>
+
   <nav class="bottom-nav" role="tablist">
-    <button class="tab bottom-nav-item active" data-tab="overview"><span class="icon">🏠</span><span class="label" data-i18n="tabOverview"></span></button>
-    <button class="tab bottom-nav-item" data-tab="tunnels"><span class="icon">🔌</span><span class="label" data-i18n="tabTunnels"></span></button>
-    <button class="tab bottom-nav-item" data-tab="servers"><span class="icon">🖥️</span><span class="label" data-i18n="tabServers"></span></button>
-    <button class="tab bottom-nav-item" data-tab="settings"><span class="icon">⚙️</span><span class="label" data-i18n="tabSettings"></span></button>
+    <button class="tab bottom-nav-item active" data-tab="overview"><span class="icon">◉</span><span class="label" data-i18n="tabOverview">داشبورد</span></button>
+    <button class="tab bottom-nav-item" data-tab="servers"><span class="icon">▤</span><span class="label" data-i18n="tabServers">سرورها</span></button>
+    <button class="tab bottom-nav-item" data-tab="settings"><span class="icon">⚙</span><span class="label" data-i18n="tabSettings">تنظیمات</span></button>
+    <button class="tab bottom-nav-item" data-tab="reports"><span class="icon">▦</span><span class="label" data-i18n="tabReports">گزارش‌ها</span></button>
   </nav>
 
 <script>
+
 var I18N = {
   fa: {
     loginTitle:"ورود به پنل", loginSub:"مدیریت تانل‌ها و وضعیت سرور", password:"رمز عبور",
     loginBtn:"ورود", wrongPass:"رمز عبور اشتباه است", logout:"خروج",
-    tabOverview:"داشبورد", tabTunnels:"تونل‌ها", tabServers:"سرورها", tabSettings:"تنظیمات",
+    tabOverview:"داشبورد", tabTunnels:"تونل‌ها", tabServers:"سرورها", tabSettings:"تنظیمات", tabReports:"گزارش‌ها",
+    dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
+    repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
+    repTunnels:"وضعیت تانل‌ها", repProbe:"آخرین سنجش مسیر", repOptimizer:"آخرین وضعیت بهینه‌سازی", repSni:"وضعیت SNI",
+    repNoTunnels:"تانلی ثبت نشده", repNoProbe:"هنوز مسیرسنجی اجرا نشده", repNoTuning:"هنوز وضعیت بهینه‌سازی خوانده نشده", repNoSni:"دادهٔ SNI موجود نیست", repCopiedEmpty:"چیزی برای کپی نیست",
     hostname:"هاست", uptime:"آپ‌تایم", cpuLoad:"بار CPU", activeTunnels:"تانل‌های فعال",
     cpu:"CPU", ram:"RAM", disk:"دیسک", bbl:"BBR", services:"وضعیت سرویس‌ها",
     stateSummary:"خلاصه state.conf", loading:"در حال بارگذاری…",
@@ -1082,7 +1053,7 @@ var I18N = {
     stUpdateInstalling:"در حال نصب…", stUpdateNone:"بدون یادداشت", stUpdateUpToDate:"به‌روز هستید",
     stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
     stUpdateMirrorDown:"سرور به‌روزرسانی گیت‌هاب در دسترس نیست",
-    tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ افزودن تانل",
+    tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ ساخت تانل",
     tunDelete:"حذف تانل", tunDeleteConfirm:"این تانل حذف شود؟ سرویس sb-tunnel متوقف و غیرفعال می‌شود و کانفیگ/استیت پاک می‌شود. سایر پنل‌ها و تنظیمات دست‌نخورده می‌مانند.", tunDeleted:"تانل حذف شد ✓",
     tunPing:"تست پینگ", tunPingChecking:"در حال تست…", tunPingOk:"فعال", tunPingInactive:"سرویس غیرفعال", tunPingServiceActive:"سرویس فعال", tunPingNoPeer:"پیرو مشخص نیست",
     confirmYes:"تایید", confirmNo:"انصراف",
@@ -1166,7 +1137,11 @@ var I18N = {
   en: {
     loginTitle:"Sign in", loginSub:"Manage tunnels and server status", password:"Password",
     loginBtn:"Sign in", wrongPass:"Wrong password", logout:"Logout",
-    tabOverview:"Overview", tabTunnels:"Tunnels", tabServers:"Servers", tabSettings:"Settings",
+    tabOverview:"Overview", tabTunnels:"Tunnels", tabServers:"Servers", tabSettings:"Settings", tabReports:"Reports",
+    dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
+    repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
+    repTunnels:"Tunnel health", repProbe:"Latest path probe", repOptimizer:"Latest optimizer status", repSni:"SNI status",
+    repNoTunnels:"No tunnels registered", repNoProbe:"No path probe run yet", repNoTuning:"Optimizer status not loaded yet", repNoSni:"No SNI data yet", repCopiedEmpty:"Nothing to copy",
     hostname:"Host", uptime:"Uptime", cpuLoad:"CPU Load", activeTunnels:"Active Tunnels",
     cpu:"CPU", ram:"RAM", disk:"Disk", bbl:"BBR", services:"Service Status",
     stateSummary:"state.conf Summary", loading:"Loading…",
@@ -1224,7 +1199,7 @@ var I18N = {
     stUpdateInstalling:"Installing…", stUpdateNone:"No changelog", stUpdateUpToDate:"Up to date",
     stUpdateAvail:"Update available", stUpdateSuccess:"Panel restarting…",
     stUpdateMirrorDown:"Update server unreachable",
-    tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel", tunAdd:"+ Add Tunnel",
+    tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel", tunAdd:"+ Create Tunnel",
     tunDelete:"Delete Tunnel", tunDeleteConfirm:"Delete this tunnel? sb-tunnel.service will be stopped and disabled, and config/state cleared. Other panels and settings stay untouched.", tunDeleted:"Tunnel deleted ✓",
     tunPing:"Ping Test", tunPingChecking:"Testing…", tunPingOk:"Active", tunPingInactive:"Service inactive", tunPingServiceActive:"Service active", tunPingNoPeer:"Peer unknown",
     confirmYes:"Confirm", confirmNo:"Cancel",
@@ -1352,6 +1327,7 @@ async function checkAuth(){
       render(data);
       populateLogUnits(data);
       refreshTunnel();
+      if(typeof loadDashNodes === "function") loadDashNodes();
       return;
     }
   }catch(e){}
@@ -1405,9 +1381,10 @@ document.querySelectorAll(".tab").forEach(function(t){
     var p = document.getElementById("panel-" + t.getAttribute("data-tab"));
     if(p) p.classList.add("active");
     var tab = t.getAttribute("data-tab");
-    if(tab === "logs" || tab === "settings"){ loadLogs(); checkUpdate(); loadTuningTargets(); }
+    if(tab === "settings"){ checkUpdate(); loadTuningTargets(); }
     if(tab === "servers"){ loadServers(); }
-    if(tab === "tunnels"){ loadSNI(); refreshTunnel(); }
+    if(tab === "overview"){ loadDashNodes(); loadSNI(); refreshTunnel(); }
+    if(tab === "reports"){ renderReports(); loadLogs(); loadTunnels(); loadSNI(); loadDashNodes(); }
   });
 });
 
@@ -1416,6 +1393,17 @@ var lastData = null;
 var lastTunnel = null;
 var CIRC = 238.76;
 var _sniAuto = false;
+var _sniLast = null;
+var _lastTuningStatus = null;
+var _lastTuningProbe = null;
+
+function setBar(id, pctId, pct){
+  pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  var bar = document.getElementById(id);
+  if(bar) bar.style.width = pct + "%";
+  var pel = document.getElementById(pctId);
+  if(pel) pel.textContent = pct + "%";
+}
 
 function setRing(id, pctId, pct){
   pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
@@ -1597,7 +1585,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.3.1";
+var panelVersion = "1.4.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -1800,14 +1788,16 @@ function render(data){
   }
 
   var cpuPct = Math.min(100, Number(st.cpu_load || 0) * 10);
-  setRing("ringCpu", "pctCpu", cpuPct);
+  setBar("cpuBar", "pctCpu", cpuPct);
   document.getElementById("cpuSub").textContent = Number(st.cpu_load || 0).toFixed(2);
 
-  setRing("ringRam", "pctRam", st.ram_used_pct || 0);
+  setBar("ramBar", "pctRam", st.ram_used_pct || 0);
   document.getElementById("ramSub").textContent = (st.ram_used_mb || 0) + " / " + (st.ram_total_mb || 0) + " MB";
 
-  setRing("ringDisk", "pctDisk", st.disk_used_pct || 0);
+  setBar("diskBar", "pctDisk", st.disk_used_pct || 0);
   document.getElementById("diskSub").textContent = (st.disk_total_gb || 0) + " GB";
+  var ld = document.getElementById("dashLocalDot");
+  if(ld) ld.className = "dot " + (units.some(function(u){ return u.active === "active"; }) ? "on" : "off");
 
   /* settings panel info */
   var pn = data && data.panel ? data.panel : {};
@@ -1870,6 +1860,7 @@ function render(data){
 
   /* SNI badge on every status poll */
   loadSNI();
+  renderDashNodes();
 }
 function esc(s){
   return String(s).replace(/[&<>"']/g, function(c){
@@ -1937,8 +1928,8 @@ function openSwitch(mode) {
 function switchToMode(m){
   document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
   document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
-  var tunnelTab = document.querySelector('.tab[data-tab="tunnels"]');
-  var panelT = document.getElementById("panel-tunnels");
+  var tunnelTab = document.querySelector('.tab[data-tab="overview"]');
+  var panelT = document.getElementById("panel-overview");
   if(tunnelTab) tunnelTab.classList.add("active");
   if(panelT) panelT.classList.add("active");
   setTimeout(function(){ openSwitch(m); }, 50);
@@ -2879,8 +2870,8 @@ function openSetup5Edit(){
   if(!j || !j.mode || j.mode === "—"){ alert(I18N[lang].tunNoActive); return; }
   document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
   document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
-  var tunnelTab = document.querySelector('.tab[data-tab="tunnels"]');
-  var panelT = document.getElementById("panel-tunnels");
+  var tunnelTab = document.querySelector('.tab[data-tab="overview"]');
+  var panelT = document.getElementById("panel-overview");
   if(tunnelTab) tunnelTab.classList.add("active");
   if(panelT) panelT.classList.add("active");
   openSetup5();
@@ -3039,6 +3030,7 @@ function setTunPingBox(id, text, color){
   if(box){ box.textContent = text; box.style.color = _tunPingRes[id].color; }
   var pill = document.getElementById("tunPill_" + id);
   if(pill){ pill.textContent = text; pill.style.color = _tunPingRes[id].color; pill.style.borderColor = _tunPingRes[id].color; }
+  renderReports();
 }
 
 function toggleTunCard(ev, id){
@@ -3195,6 +3187,7 @@ function renderTunnelList(tunnels){
     html += '</div></div>';
   });
   el.innerHTML = html;
+  renderReports();
 }
 
 function tunnelAction(id, action, btn){
@@ -3317,8 +3310,8 @@ function editTunnel(){
   }
   document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
   document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
-  var tunnelTab = document.querySelector('.tab[data-tab="tunnels"]');
-  var panelT = document.getElementById("panel-tunnels");
+  var tunnelTab = document.querySelector('.tab[data-tab="overview"]');
+  var panelT = document.getElementById("panel-overview");
   if(tunnelTab) tunnelTab.classList.add("active");
   if(panelT) panelT.classList.add("active");
   _setupMode = normMode(j.mode);
@@ -3451,8 +3444,8 @@ function switchToTunnels(mode){
   // switch tab
   document.querySelectorAll(".tab").forEach(function(x){ x.classList.remove("active"); });
   document.querySelectorAll(".panel").forEach(function(p){ p.classList.remove("active"); });
-  var tunnelTab = document.querySelector('.tab[data-tab="tunnels"]');
-  var panelT = document.getElementById("panel-tunnels");
+  var tunnelTab = document.querySelector('.tab[data-tab="overview"]');
+  var panelT = document.getElementById("panel-overview");
   if(tunnelTab) tunnelTab.classList.add("active");
   if(panelT) panelT.classList.add("active");
   refreshTunnel();
@@ -3466,6 +3459,7 @@ function loadSNI(){
   .then(function(j){
     if(!j.ok) return;
     _sniAuto = j.auto === true;
+    _sniLast = j;
     var badge = document.getElementById("realitySniBadge");
     var rtt = document.getElementById("realityRtt");
     var btn = document.getElementById("btnAutoSni");
@@ -3594,6 +3588,8 @@ function loadServers(){
     }
     _serversCache = j.nodes || [];
     renderServers(_serversCache);
+    renderDashNodes();
+    renderReports();
   }).catch(function(e){
     _srvLoading = false;
     if(el) el.innerHTML = '<div class="empty">' + esc((e && e.name === "AbortError") ? I18N[lang].s5Timeout : ("error: " + e)) + '</div>';
@@ -3633,29 +3629,41 @@ function renderServers(nodes){
     var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : d.roleUnknown);
     var statusTxt = isOnline ? (d.active||"فعال") : ((n.pending === true) ? (d.srvPending||d.inactive||"pending") : (d.inactive||"غیرفعال"));
     var rttTxt = (isOnline && n.rtt_ms != null && n.rtt_ms > 0) ? " · " + n.rtt_ms + " ms" : "";
-    html += '<div class="card srv-card" data-node="' + esc(n.id || "") + '"><div class="node-head"><div class="big" style="font-size:17px">' + esc(n.name || n.id) + '</div><div class="tun-act" style="margin:0;gap:4px">' + act + '</div></div>';
+    var cpuNum = (n.cpu_load != null) ? Number(n.cpu_load) : null;
+    var cpuPct = cpuNum != null ? Math.min(100, cpuNum * 10) : null;
+    var ramPctNum = (n.ram_used_pct != null) ? Number(n.ram_used_pct) : null;
+    var diskPctNum = (n.disk_used_pct != null) ? Number(n.disk_used_pct) : null;
+    if(diskPctNum == null && n.is_self && lastData && lastData.stats && lastData.stats.disk_used_pct != null) diskPctNum = Number(lastData.stats.disk_used_pct);
+    html += '<div class="card srv-card" data-node="' + esc(n.id || "") + '">';
+    html += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:16px">' + esc(n.name || n.id) + '</div>';
+    html += '<div class="dash-meta" style="margin-top:4px"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span>';
+    html += '<span class="srv-status ' + statusCls + '">' + esc(statusTxt) + esc(rttTxt) + '</span></div></div>';
+    var tuneChip = '<span class="chip ' + (n.tuning_tuned === true ? "ok" : "") + '">' + esc(n.tuning_tuned === true ? (d.tuningChipTuned || "بهینه") : (d.tuningChipDefault || "پیش‌فرض")) + (n.tuning_tier ? (" · " + esc(String(n.tuning_tier).toUpperCase())) : "") + '</span>';
+    html += tuneChip + '</div>';
+    if(isOnline && (cpuPct != null || ramPctNum != null || diskPctNum != null)){
+      html += '<div class="srv-stats">';
+      if(cpuPct != null) html += '<div class="meter"><div class="meter-top"><span>' + esc(d.srvCpu || "CPU") + '</span><span class="ltr-num">' + esc(cpuNum.toFixed(2)) + '</span></div><div class="meter-track"><div class="meter-fill" style="width:' + Math.round(cpuPct) + '%"></div></div></div>';
+      if(ramPctNum != null){
+        var ramLbl = ramPctNum.toFixed(1) + "%";
+        if(n.ram_used_mb != null && n.ram_total_mb != null && Number(n.ram_total_mb) > 0) ramLbl += " (" + Math.round(Number(n.ram_used_mb)) + "/" + Math.round(Number(n.ram_total_mb)) + " MB)";
+        html += '<div class="meter"><div class="meter-top"><span>' + esc(d.srvRam || "RAM") + '</span><span class="ltr-num">' + esc(ramLbl) + '</span></div><div class="meter-track"><div class="meter-fill ok" style="width:' + Math.round(ramPctNum) + '%"></div></div></div>';
+      }
+      if(diskPctNum != null) html += '<div class="meter"><div class="meter-top"><span>' + esc(d.disk || "Disk") + '</span><span class="ltr-num">' + esc(diskPctNum.toFixed(1) + "%") + '</span></div><div class="meter-track"><div class="meter-fill warn" style="width:' + Math.round(diskPctNum) + '%"></div></div></div>';
+      html += '</div>';
+    }
     html += '<div class="kv">';
-    html += '<div class="row"><span class="k">' + esc(d.srvRole) + '</span><span class="v ltr-num"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span></span></div>';
+    html += '<div class="row"><span class="k">' + esc(d.srvIp) + '</span><span class="v ltr-num">' + esc(n.ip || "—") + '</span></div>';
+    html += '<div class="row"><span class="k">' + esc(d.srvPort) + '</span><span class="v ltr-num">' + esc(n.port || "—") + '</span></div>';
     var verTxt = n.version ? ("v" + n.version) : "—";
     var verBad = !!(n.version && n.version !== panelVersion);
-    html += '<div class="row"><span class="k">' + (lang === "fa" ? "نسخه" : "Version") + '</span><span class="v ltr-num"' + (verBad ? ' style="color:var(--warn,#fbbf24);font-weight:700"' : "") + '>' + esc(verTxt) + '</span></div>';
-    html += '<div class="row"><span class="k">' + esc(d.srvIp) + '</span><span class="v ltr-num">' + esc(n.ip) + '</span></div>';
-    html += '<div class="row"><span class="k">' + esc(d.srvPort) + '</span><span class="v ltr-num">' + esc(n.port) + '</span></div>';
-    html += '<div class="row"><span class="k">' + esc(d.srvHStatus) + '</span><span class="v ltr-num"><span class="srv-status ' + statusCls + '">' + esc(statusTxt) + '</span>' + esc(rttTxt) + '</span></div>';
+    html += '<div class="row"><span class="k">' + (lang === "fa" ? "نسخه" : "Version") + '</span><span class="v ltr-num"' + (verBad ? ' style="color:var(--warn);font-weight:800"' : "") + '>' + esc(verTxt) + '</span></div>';
     if(isOnline){
-      var cpu = (n.cpu_load != null) ? Number(n.cpu_load).toFixed(2) : "—";
-      var ramPct = (n.ram_used_pct != null) ? Number(n.ram_used_pct).toFixed(1) + "%" : "—";
-      var ramTxt = ramPct;
-      if(n.ram_used_mb != null && n.ram_total_mb != null && Number(n.ram_total_mb) > 0){
-        ramTxt += " (" + Math.round(Number(n.ram_used_mb)) + "/" + Math.round(Number(n.ram_total_mb)) + " MB)";
-      }
-      html += '<div class="row"><span class="k">' + esc(d.srvCpu || "CPU") + '</span><span class="v ltr-num">' + esc(cpu) + '</span></div>';
-      html += '<div class="row"><span class="k">' + esc(d.srvRam || "RAM") + '</span><span class="v ltr-num">' + esc(ramTxt) + '</span></div>';
       html += '<div class="row"><span class="k">' + esc(d.srvUptime || "Uptime") + '</span><span class="v ltr-num">' + esc(n.uptime || "—") + '</span></div>';
     }
-    html += '<div class="row"><span class="k">' + (lang === "fa" ? "بهینه‌سازی" : "Tuning") + '</span><span class="v"><span class="badge ' + (n.tuning_tuned === true ? "ok" : "") + '">' + esc(n.tuning_tuned === true ? (d.tuningChipTuned || "بهینه") : (d.tuningChipDefault || "پیش‌فرض")) + (n.tuning_tier ? (" · " + esc(String(n.tuning_tier).toUpperCase())) : "") + '</span></span></div>';
     html += '<div class="row"><span class="k">' + esc(d.srvHLast) + '</span><span class="v ltr-num">' + esc(n.last_seen || "—") + '</span></div>';
-    html += '</div><div id="srvPing_' + esc(n.id || "") + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div></div>';
+    html += '</div>';
+    html += '<div class="srv-actions">' + act + '</div>';
+    html += '<div id="srvPing_' + esc(n.id || "") + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div></div>';
   });
   html += '</div>';
   el.innerHTML = html;
@@ -3723,6 +3731,7 @@ function tuningProbe(){
   });
 }
 function renderTuningProbe(j){
+  _lastTuningProbe = j;
   var box = document.getElementById("tuningProbeResult");
   if(!box) return;
   var d = I18N[lang];
@@ -3771,6 +3780,7 @@ function renderTuningProbe(j){
   if(j.method_note) html += '<div style="margin-top:6px;color:var(--muted);font-size:11px">' + esc(j.method_note) + '</div>';
   box.innerHTML = html;
   box.style.display = "block";
+  if(typeof renderReports === "function") renderReports();
 }
 function loadTuningTargets(){
   var sel = document.getElementById("tuningTarget");
@@ -3794,6 +3804,7 @@ function loadTuningTargets(){
   }).catch(function(){ loadTuningStatus(); });
 }
 function renderTuningStatus(s){
+  _lastTuningStatus = s;
   var box = document.getElementById("tuningStatusBox");
   if(!box) return;
   var d = I18N[lang];
@@ -3861,6 +3872,7 @@ function renderTuningStatus(s){
     html += '<div style="margin-top:8px;color:var(--muted)">' + esc(d.tuningNoSkip || "") + '</div>';
   }
   box.innerHTML = html;
+  if(typeof renderReports === "function") renderReports();
 }
 function loadTuningStatus(){
   if(_tuningBusy) return;
@@ -4126,6 +4138,210 @@ function copyJoinCmd(btn){
   copyText(text, btn);
 }
 
+/* ---- Dashboard summary cards (live data only) ---- */
+function setTuneChip(el, n){
+  if(!el) return;
+  if(!n){ el.textContent = "—"; el.className = "chip"; return; }
+  var tuned = n.tuning_tuned === true;
+  el.textContent = tuned ? (I18N[lang].tuningChipTuned || "بهینه") : (I18N[lang].tuningChipDefault || "پیش‌فرض");
+  el.className = "chip " + (tuned ? "ok" : "");
+  if(n.tuning_tier) el.textContent += " · " + String(n.tuning_tier).toUpperCase();
+}
+function renderDashNodes(){
+  var d = I18N[lang];
+  var nodes = Array.isArray(_serversCache) ? _serversCache : [];
+  var self = nodes.find(function(n){ return n && n.is_self === true; }) || null;
+  setTuneChip(document.getElementById("dashLocalTune"), self);
+  var peer = null;
+  var pe = lastData && lastData.summary ? (lastData.summary.PEER || "") : "";
+  var remotes = nodes.filter(function(n){ return n && n.is_self !== true; });
+  if(pe) peer = remotes.find(function(n){ return String(n.ip || "") === String(pe); }) || null;
+  if(!peer && remotes.length) peer = remotes[0];
+  var dot = document.getElementById("dashPeerDot");
+  var nameEl = document.getElementById("dashPeerName");
+  var ipEl = document.getElementById("dashPeerIp");
+  var rttEl = document.getElementById("dashPeerRtt");
+  var stEl = document.getElementById("dashPeerStatus");
+  var cpuPctEl = document.getElementById("dashPeerCpuPct");
+  var ramPctEl = document.getElementById("dashPeerRamPct");
+  var cpuBar = document.getElementById("dashPeerCpuBar");
+  var ramBar = document.getElementById("dashPeerRamBar");
+  setTuneChip(document.getElementById("dashPeerTune"), peer);
+  if(!peer){
+    if(dot) dot.className = "dot off";
+    if(nameEl) nameEl.textContent = d.dashNoPeer || "—";
+    if(ipEl) ipEl.textContent = pe || "—";
+    if(rttEl) rttEl.textContent = "—";
+    if(stEl) stEl.textContent = d.inactive || "—";
+    if(cpuPctEl) cpuPctEl.textContent = "—";
+    if(ramPctEl) ramPctEl.textContent = "—";
+    if(cpuBar) cpuBar.style.width = "0%";
+    if(ramBar) ramBar.style.width = "0%";
+    return;
+  }
+  var online = peer.online === true;
+  if(dot) dot.className = "dot " + (online ? "on" : "off");
+  if(nameEl) nameEl.textContent = peer.name || peer.id || "—";
+  if(ipEl) ipEl.textContent = peer.ip || "—";
+  if(rttEl) rttEl.textContent = (online && peer.rtt_ms != null && peer.rtt_ms > 0) ? (peer.rtt_ms + " ms") : "—";
+  if(stEl) stEl.textContent = online
+    ? ((d.dashOnline || "آنلاین") + (peer.uptime ? (" · " + peer.uptime) : ""))
+    : ((peer.pending === true) ? (d.srvPending || d.inactive || "—") : (d.dashOffline || "آفلاین"));
+  var cp = (online && peer.cpu_load != null) ? Math.min(100, Number(peer.cpu_load) * 10) : null;
+  var rp = (online && peer.ram_used_pct != null) ? Math.max(0, Math.min(100, Number(peer.ram_used_pct))) : null;
+  if(cpuPctEl) cpuPctEl.textContent = cp != null ? (Math.round(cp) + "%") : "—";
+  if(ramPctEl) ramPctEl.textContent = rp != null ? (rp.toFixed(1) + "%") : "—";
+  if(cpuBar) cpuBar.style.width = (cp != null ? cp : 0) + "%";
+  if(ramBar) ramBar.style.width = (rp != null ? rp : 0) + "%";
+}
+function loadDashNodes(){
+  fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(j && j.ok){
+      _serversCache = j.nodes || [];
+      renderDashNodes();
+      renderReports();
+    }
+  }).catch(function(){});
+}
+
+/* ---- Reports (strictly live client/API state, zero fabricated data) ---- */
+function renderReports(){
+  var el = document.getElementById("repBody");
+  if(!el) return;
+  var d = I18N[lang];
+  var html = "";
+  html += '<div class="card-title">' + esc(d.repTunnels || "Tunnels") + '</div>';
+  var tunnels = Array.isArray(_tunnelsCache) ? _tunnelsCache : [];
+  if(!tunnels.length){
+    html += '<div class="empty">' + esc(d.repNoTunnels || "—") + '</div>';
+  } else {
+    tunnels.forEach(function(t){
+      var id = String(t.id || "");
+      var active = t.active === true;
+      var pr = _tunPingRes[id];
+      var wd = t.watchdog_mode || (t.watchdog === true ? "auto" : "off");
+      var ws = t.watchdog_state || {};
+      var meta = [];
+      if(t.mode) meta.push(t.mode);
+      if(t.port) meta.push("T:" + t.port);
+      if(t.ports) meta.push("F:" + t.ports);
+      if(wd !== "off") meta.push("watchdog:" + wd + (ws.health ? " / " + ws.health : ""));
+      html += '<div class="rep-row"><div class="rep-main"><span class="dot ' + (active ? "on" : "off") + '"></span>' +
+        esc(t.name || id) +
+        '<span class="badge ' + (active ? "ok" : "bad") + '">' + esc(active ? (d.active || "فعال") : (d.tunIdle || "متوقف")) + '</span>';
+      if(pr) html += '<span class="badge" style="color:' + esc(pr.color) + '">' + esc(pr.text) + '</span>';
+      html += '</div><div class="rep-meta ltr-num">' + esc(meta.join(" · ")) + '</div></div>';
+    });
+  }
+  html += '<div class="card-title section-gap">' + esc(d.repProbe || "Probe") + '</div>';
+  var prj = (_lastTuningProbe || (_tuningProbe && _tuningProbe.res) || null);
+  if(!prj){
+    html += '<div class="empty">' + esc(d.repNoProbe || "—") + '</div>';
+  } else {
+    var pm = prj.pmtu || {};
+    var pmtuTxt = pm.known ? (String(pm.mtu) + " MTU") : (pm.status === "icmp_blocked" ? (d.tuningPmtuBlocked || "—") : (d.tuningPmtuUnknown || "—"));
+    html += '<div class="rep-row"><div class="rep-main">' + esc(String(prj.target || prj.via || "probe")) + '</div><div class="rep-meta ltr-num">' +
+      esc("RTT " + (Number(prj.rtt_min_ms)||0) + "/" + (Number(prj.rtt_avg_ms)||0) + "/" + (Number(prj.rtt_max_ms)||0) + " ms") +
+      esc(" · jitter " + (Number(prj.jitter_ms)||0) + " ms") +
+      esc(" · loss " + (Number(prj.loss_pct)||0) + "%") +
+      esc(" · " + pmtuTxt) + '</div></div>';
+  }
+  html += '<div class="card-title section-gap">' + esc(d.repOptimizer || "Optimizer") + '</div>';
+  var ts = _lastTuningStatus;
+  if(!ts){
+    html += '<div class="empty">' + esc(d.repNoTuning || "—") + '</div>';
+  } else if(!ts.ok){
+    html += '<div class="empty">' + esc((ts && ts.error) || d.tuningErr || "error") + '</div>';
+  } else {
+    var cur = ts.current || {};
+    html += '<div class="rep-row"><div class="rep-main"><span class="badge ' + (ts.applied ? "ok" : "") + '">' +
+      esc(ts.label || (ts.applied ? (d.tuningChipTuned || "بهینه") : (d.tuningChipDefault || "پیش‌فرض"))) + '</span>' +
+      '<span class="badge">' + esc(ts.tier_label || ts.tier || "—") + '</span></div>' +
+      '<div class="rep-meta ltr-num">' + esc("BBR " + (cur.bbr || "—") + " · qdisc " + (cur.qdisc || "—") + " · somaxconn " + (cur.somaxconn || "—") + " · file-max " + (cur.file_max || "—")) + '</div></div>';
+  }
+  html += '<div class="card-title section-gap">' + esc(d.repSni || "SNI") + '</div>';
+  var sj = _sniLast;
+  if(!sj){
+    html += '<div class="empty">' + esc(d.repNoSni || "—") + '</div>';
+  } else {
+    var good = Array.isArray(sj.snis) ? sj.snis.filter(function(x){ return x && x.ok; }).length : 0;
+    html += '<div class="rep-row"><div class="rep-main"><span class="badge ' + (sj.active_ok ? "ok" : "bad") + '">' +
+      esc("SNI: " + (sj.active || "—")) + '</span><span class="rep-meta ltr-num">RTT: ' +
+      esc(sj.active_rtt_ms != null ? sj.active_rtt_ms.toFixed(1) + " ms" : "—") + '</span></div>' +
+      '<div class="rep-meta">' + esc((sj.updated || "—") + " · " + good + " healthy") + '</div></div>';
+  }
+  el.innerHTML = html;
+}
+function refreshReports(){
+  renderReports();
+  if(typeof loadStatus === "function") loadStatus();
+  if(typeof loadTunnels === "function") loadTunnels();
+  if(typeof loadSNI === "function") loadSNI();
+  if(typeof loadDashNodes === "function") loadDashNodes();
+  if(typeof loadLogs === "function") loadLogs();
+  var d = I18N[lang];
+  var el = document.getElementById("repBody");
+  if(el && !el.innerHTML.trim()) el.innerHTML = '<div class="empty">' + esc(d.loading || "—") + '</div>';
+}
+function reportPlainText(){
+  var d = I18N[lang];
+  var lines = [];
+  lines.push("jooony panel v" + panelVersion + " — " + (lang === "fa" ? "گزارش وضعیت" : "Status report"));
+  var tunnels = Array.isArray(_tunnelsCache) ? _tunnelsCache : [];
+  lines.push("");
+  lines.push("[" + (d.repTunnels || "Tunnels") + "]");
+  if(!tunnels.length) lines.push("- " + (d.repNoTunnels || "—"));
+  tunnels.forEach(function(t){
+    var id = String(t.id || "");
+    var pr = _tunPingRes[id];
+    var wd = t.watchdog_mode || (t.watchdog === true ? "auto" : "off");
+    var ws = t.watchdog_state || {};
+    var parts = [t.name || id, (t.active === true ? (d.active || "active") : (d.tunIdle || "stopped")), t.mode || "—"];
+    if(t.port) parts.push("port " + t.port);
+    if(t.ports) parts.push("fwd " + t.ports);
+    if(wd !== "off") parts.push("watchdog " + wd + (ws.health ? "/" + ws.health : ""));
+    if(pr) parts.push("ping " + pr.text);
+    lines.push("- " + parts.join(" · "));
+  });
+  var prj = _lastTuningProbe || (_tuningProbe && _tuningProbe.res) || null;
+  lines.push("");
+  lines.push("[" + (d.repProbe || "Probe") + "]");
+  if(!prj) lines.push("- " + (d.repNoProbe || "—"));
+  else {
+    var pm = prj.pmtu || {};
+    lines.push("- RTT " + (Number(prj.rtt_min_ms)||0) + "/" + (Number(prj.rtt_avg_ms)||0) + "/" + (Number(prj.rtt_max_ms)||0) + " ms" +
+      " · jitter " + (Number(prj.jitter_ms)||0) + " ms · loss " + (Number(prj.loss_pct)||0) + "%" +
+      " · PMTU " + (pm.known ? (pm.mtu + " MTU") : (pm.status || "unknown")));
+  }
+  var ts = _lastTuningStatus;
+  lines.push("");
+  lines.push("[" + (d.repOptimizer || "Optimizer") + "]");
+  if(!ts) lines.push("- " + (d.repNoTuning || "—"));
+  else if(!ts.ok) lines.push("- error: " + (ts.error || "?"));
+  else {
+    var cur = ts.current || {};
+    lines.push("- " + (ts.applied ? (d.tuningChipTuned || "tuned") : (d.tuningChipDefault || "default")) +
+      " · tier " + (ts.tier_label || ts.tier || "—") +
+      " · BBR " + (cur.bbr || "—") + " · qdisc " + (cur.qdisc || "—") +
+      " · somaxconn " + (cur.somaxconn || "—") + " · file-max " + (cur.file_max || "—"));
+  }
+  var sj = _sniLast;
+  lines.push("");
+  lines.push("[" + (d.repSni || "SNI") + "]");
+  if(!sj) lines.push("- " + (d.repNoSni || "—"));
+  else lines.push("- active " + (sj.active || "—") + " · ok=" + (sj.active_ok === true) +
+    " · rtt " + (sj.active_rtt_ms != null ? sj.active_rtt_ms : "—") + " ms · updated " + (sj.updated || "—"));
+  return lines.join("\n");
+}
+function copyReport(btn){
+  var text = reportPlainText();
+  var d = I18N[lang];
+  if(!text || !text.trim()){ alert(d.repCopiedEmpty || "empty"); return; }
+  copyText(text, btn);
+}
+
 /* ---- boot ---- */
 var _refreshTimer = null;
 function setRefresh(ms){
@@ -4139,8 +4355,10 @@ function setRefresh(ms){
         loadStatus();
         var sp = document.getElementById("panel-servers");
         if(sp && sp.classList.contains("active")) loadServers();
-        var tp = document.getElementById("panel-tunnels");
-        if(tp && tp.classList.contains("active")) loadTunnels();
+        var tp = document.getElementById("panel-overview");
+        if(tp && tp.classList.contains("active")){ loadTunnels(); loadDashNodes(); }
+        var rp = document.getElementById("panel-reports");
+        if(rp && rp.classList.contains("active")) renderReports();
       }
     }, ms);
   }
