@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.5.1"
+const panelVersion = "1.5.2"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -2783,6 +2783,7 @@ func main() {
 	mux.HandleFunc("/api/probe/listen", apiProbeListenHandler)
 	mux.HandleFunc("/api/probe/exit-ports", apiProbeExitPortsHandler)
 	mux.HandleFunc("/api/health", apiHealthHandler)
+	mux.HandleFunc("/api/live/traffic", apiLiveTrafficHandler)
 	mux.HandleFunc("/api/session", apiSessionHandler)
 	mux.HandleFunc("/api/tunnel/apply-code", apiTunnelApplyCodeHandler)
 	mux.HandleFunc("/api/tunnel/status", apiTunnelStatusHandler)

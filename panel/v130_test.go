@@ -548,7 +548,7 @@ func TestV130WatchdogDefaultOff(t *testing.T) {
 }
 
 func TestV130UIIntegrationAndVersion(t *testing.T) {
-	if panelVersion != "1.5.0" {
+	if panelVersion != "1.5.2" {
 		t.Fatalf("panelVersion = %q", panelVersion)
 	}
 	for _, want := range []string{

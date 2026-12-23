@@ -545,6 +545,20 @@ details.acc[open] > summary{margin-bottom:10px}
 #panel-core details.card summary{cursor:pointer;font-size:13px;font-weight:800;color:var(--accent);list-style:none}
 #panel-core details.card summary::-webkit-details-marker{display:none}
 @media (max-width:520px){.jc-form{grid-template-columns:1fr}}
+/* ---------- Live tunnel traffic strip ---------- */
+.live-strip{margin-bottom:12px;padding:14px 16px}
+.live-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.live-rows{display:flex;flex-direction:column;gap:7px}
+.live-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:7px 10px;border:1px solid var(--stroke);border-radius:11px;background:var(--glass2)}
+.live-dot{width:9px;height:9px;border-radius:99px;flex:0 0 auto;background:var(--muted)}
+.live-dot.online{background:var(--ok);box-shadow:0 0 0 3px var(--ok-tint)}
+.live-dot.degraded{background:var(--warn);box-shadow:0 0 0 3px var(--warn-tint)}
+.live-dot.offline{background:var(--bad);box-shadow:0 0 0 3px var(--bad-tint)}
+.live-name{font-weight:700;font-size:13px;display:flex;align-items:center;gap:6px;min-width:0}
+.live-path{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;direction:ltr;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.live-arrow{color:var(--accent);font-weight:700}
+.live-metric{margin-inline-start:auto;font-size:12.5px;font-weight:800;color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.live-conns{font-size:11.5px;color:var(--muted);white-space:nowrap}
 </style>
 </head>
 <body>
@@ -573,7 +587,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.5.1</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.5.2</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -649,6 +663,14 @@ details.acc[open] > summary{margin-bottom:10px}
             <span id="diagRtt" class="ltr-num" style="font-size:11.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace">RTT: — ms</span>
           </div>
         </div>
+      </div>
+
+      <div class="card live-strip" id="liveStripCard">
+        <div class="live-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="liveTitle">ترافیک زنده لینک‌ها</div>
+          <span class="chip ltr-num" id="liveUpdated">—</span>
+        </div>
+        <div id="liveRows" class="live-rows"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
       </div>
 
       <div class="refresh-bar">
@@ -844,7 +866,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.1"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.2"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -1078,6 +1100,11 @@ var I18N = {
     jcPingBtn:"پینگ / دسترسی",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"خاموش",
     jcProfileNote:"پروفایل‌ها فقط این موارد را تغییر می‌دهند: Padding (طول رکورد)، Jitter (تأخیر تصادفی فرگمنت)، Fragmentation (اندازهٔ تکه‌های ارسال)، Chaff (رکورد بی‌مصرف دوره‌ای) و تعداد نشست/اندازهٔ فریم که مستقیم روی مصرف CPU/RAM اثر دارد. Mux به‌صورت داخلی در هسته فعال است و توسط همان پروفایل به‌طور خودکار تنظیم می‌شود؛ نیازی به سوییچ جداگانهٔ tcpmux/wsmux نیست.",
+    jcDescBalanced:"عادی: تعادل مصرف CPU/RAM و پوشش ضد-DPI؛ Padding سبک (۱۶–۹۶ بایت) بدون فرگمنت — پیش‌فرض مناسب استفادهٔ روزمره.",
+    jcDescGaming:"گیمینگ / پینگ پایین: بدون Jitter، Padding ثابت و حداقلی (۸ بایت)، بدون فرگمنت و بدون Chaff، با TCP_NODELAY — کمترین تأخیر برای بازی و تماس.",
+    jcDescThroughput:"پهنای باند بالا / دانلود: نشست/پول بیشتر (۴)، صف‌های Mux بزرگ‌تر و فریم ۶۰KB، بدون فرگمنت و Padding حداقلی — بهترین سرعت دانلود.",
+    jcDescStealth:"ضد-DPI سنگین: Padding تصادفی (۳۲–۱۹۲)، Jitter فرگمنت، فرگمنت ۵۱۲ بایتی و Chaff دوره‌ای — بیشترین مقاومت در برابر DPI با مصرف CPU/RAM بیشتر.",
+    liveTitle:"ترافیک زنده لینک‌ها", liveNoLinks:"تانلی برای نمایش نیست", liveConn:"اتصال", liveRate:"نرخ", liveUpdated:"به‌روزرسانی",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
@@ -1249,6 +1276,11 @@ var I18N = {
     jcPingBtn:"Ping / Reachability",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"off",
     jcProfileNote:"Profiles only change: Padding (record length), Jitter (random fragment delay), Fragmentation (chunk size), Chaff (periodic dummy records), and sessions/frame size which drive CPU/RAM usage. Mux is built into the core and auto-tuned by the profile — no separate tcpmux/wsmux toggle is needed.",
+    jcDescBalanced:"Balanced: CPU/RAM vs anti-DPI middle ground; light padding (16–96 B), no fragmentation — the everyday default.",
+    jcDescGaming:"Gaming / low ping: zero jitter, minimal fixed padding (8 B), no fragmentation, no chaff, TCP_NODELAY — lowest latency for games and calls.",
+    jcDescThroughput:"Throughput / download: larger session pool (4), bigger Mux queues and 60KB frames, no fragmentation, minimal padding — best download speed.",
+    jcDescStealth:"Heavy anti-DPI: random padding (32–192), fragment jitter, 512 B fragmentation and periodic chaff — strongest DPI resistance at higher CPU/RAM cost.",
+    liveTitle:"Live link traffic", liveNoLinks:"No tunnels to show", liveConn:"conn", liveRate:"rate", liveUpdated:"updated",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
@@ -1464,6 +1496,7 @@ function showApp(){
   loginView.classList.add("hidden");
   appView.classList.remove("hidden");
   populateLogUnits(lastData);
+  startLiveTraffic();
   setTimeout(function(){ if(typeof checkUpdate === "function") checkUpdate(); }, 600);
 }
 async function logout(){
@@ -1501,6 +1534,11 @@ var _jcEdit = null;
 function jcVal(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
 function jcMsg(txt, bad){ var el = document.getElementById("jcMsg"); if(!el) return; el.textContent = txt || ""; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
 function jcT(k, fb){ var d = I18N[lang] || {}; return (d[k] !== undefined) ? d[k] : fb; }
+function jcProfDesc(name){
+  var base = name === "fast" ? "gaming" : (name === "extreme" ? "stealth" : name);
+  var keys = {balanced:"jcDescBalanced", gaming:"jcDescGaming", throughput:"jcDescThroughput", stealth:"jcDescStealth"};
+  return keys[base] ? jcT(keys[base], "") : "";
+}
 function jcProfHint(){
   var el = document.getElementById("jcProfHint");
   if(!el) return;
@@ -1508,6 +1546,8 @@ function jcProfHint(){
   var p = (_jcProfilesAll || []).filter(function(x){ return x && x.name === sel; })[0];
   if(!p && sel) p = (_jcProfiles || []).filter(function(x){ return x && x.name === sel; })[0];
   var lines = [];
+  var desc = jcProfDesc(sel);
+  if(desc) lines.push(desc);
   if(p){
     var pad = p.padding || {}, fr = p.fragmentation || {}, ch = p.chaff || {};
     var r = (p.recommended && p.recommended.iran) || {}, rx = (p.recommended && p.recommended.exit) || {};
@@ -1542,13 +1582,31 @@ function jcRenderProfiles(selected){
   var ps = document.getElementById("jcProfile");
   if(!ps) return;
   var cur = selected || ps.value;
-  var list = (_jcProfilesAll || []).filter(function(p){ return p && (p.name !== "fast" || p.name === cur); });
+  var list = (_jcProfilesAll || []).slice();
   if(!list.length) list = (_jcProfiles || []).slice();
-  ps.innerHTML = list.map(function(p){
+  if(!list.length){
+    list = [
+      {name:"balanced", label_fa:"عادی", label_en:"Balanced"},
+      {name:"gaming", label_fa:"گیمینگ / پینگ پایین", label_en:"Gaming"},
+      {name:"throughput", label_fa:"پهنای باند بالا / دانلود", label_en:"Throughput"},
+      {name:"stealth", label_fa:"ضد-DPI سنگین", label_en:"Stealth"}
+    ];
+  }
+  var html = list.map(function(p){
     var lbl = (lang === "fa" ? (p.label_fa || p.name) : (p.label_en || p.name));
     return '<option value="' + esc(p.name) + '">' + esc(lbl) + ' (' + esc(p.name) + ')</option>';
   }).join("");
-  if(cur && list.some(function(p){ return p.name === cur; })) ps.value = cur;
+  // legacy configs (fast / extreme) stay selectable on edit
+  if(cur && !list.some(function(p){ return p.name === cur; })){
+    var map = {fast:"gaming", extreme:"stealth"};
+    var base = map[cur] || "";
+    var legacy = lang === "fa"
+      ? ((cur === "fast" ? "پرسرعت" : "حداکثر قدرت") + " (قدیمی → " + base + ")")
+      : (cur + " (legacy → " + base + ")");
+    html += '<option value="' + esc(cur) + '">' + esc(legacy) + '</option>';
+  }
+  ps.innerHTML = html;
+  if(cur) ps.value = cur;
   else if(list.length) ps.value = list[0].name;
   jcProfHint();
 }
@@ -1611,13 +1669,13 @@ function loadJCInfo(){
     var bp = document.getElementById("jcBinPath");
     if(bp) bp.textContent = (j.bin_path || "") + " · " + (j.arch || "");
     _jcProfilesAll = Array.isArray(j.profiles) ? j.profiles : [];
-    _jcProfiles = _jcProfilesAll.filter(function(p){ return p && p.name !== "fast"; });
+    _jcProfiles = _jcProfilesAll.slice();
     jcRenderProfiles();
   }).catch(function(){});
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.1.1", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.1.2", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -2040,7 +2098,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.5.1";
+var panelVersion = "1.5.2";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -3679,6 +3737,56 @@ function setWatchdog(id, el){
     });
     renderTunnelList(_tunnelsCache);
   }).catch(function(e){ if(el) el.disabled = false; alert("error: " + e); loadTunnels(); });
+}
+
+var _liveTimer = null;
+function liveFmtRate(bps, known){
+  if(!known || bps == null || bps < 0) return "—";
+  if(bps >= 1e6) return (bps / 1e6).toFixed(2) + " Mbps";
+  return (bps / 8000).toFixed(1) + " KB/s";
+}
+function renderLiveTraffic(links){
+  var el = document.getElementById("liveRows");
+  if(!el) return;
+  var d = I18N[lang] || {};
+  var arr = Array.isArray(links) ? links : [];
+  if(!arr.length){
+    el.innerHTML = '<div class="empty">' + esc(d.liveNoLinks || "—") + '</div>';
+    return;
+  }
+  var html = "";
+  arr.forEach(function(l){
+    var st = (l.state === "online" || l.state === "degraded" || l.state === "offline") ? l.state : "offline";
+    var kind = l.kind === "jc" ? "jooony-core" : "sb-tun";
+    var rate = liveFmtRate(l.rate_bps, l.rate_known === true);
+    html += '<div class="live-row" data-live="' + esc(l.kind + ":" + l.id) + '">';
+    html += '<span class="live-dot ' + st + '" title="' + esc(st) + '"></span>';
+    html += '<span class="live-name">' + esc(l.name || l.id) + ' <span class="chip">' + esc(kind) + '</span></span>';
+    html += '<span class="live-path"><b>' + esc(l.entry || "—") + '</b><span class="live-arrow">⇄</span><b>' + esc(l.exit || "—") + '</b></span>';
+    html += '<span class="live-metric">' + esc(rate) + '</span>';
+    html += '<span class="live-conns">' + esc(String(l.conns != null ? l.conns : 0)) + ' ' + esc(d.liveConn || "conn") + '</span>';
+    html += '</div>';
+  });
+  el.innerHTML = html;
+}
+function loadLiveTraffic(){
+  fetch("/api/live/traffic", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j || !j.ok) return;
+    renderLiveTraffic(j.links);
+    var up = document.getElementById("liveUpdated");
+    if(up) up.textContent = (I18N[lang] && I18N[lang].liveUpdated ? I18N[lang].liveUpdated : "updated") + " " + new Date().toLocaleTimeString();
+  }).catch(function(){});
+}
+function startLiveTraffic(){
+  loadLiveTraffic();
+  if(_liveTimer) clearInterval(_liveTimer);
+  _liveTimer = setInterval(function(){
+    if(document.hidden) return;
+    var ov = document.getElementById("panel-overview");
+    if(ov && ov.classList.contains("active")) loadLiveTraffic();
+  }, 3000);
 }
 
 function loadTunnels(){

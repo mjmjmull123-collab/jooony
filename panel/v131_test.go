@@ -526,12 +526,12 @@ func TestV131WatchdogThreeModesAndMigration(t *testing.T) {
 }
 
 func TestV131UIVersionAndNewStrings(t *testing.T) {
-	if panelVersion != "1.5.0" {
+	if panelVersion != "1.5.2" {
 		t.Fatalf("panelVersion=%q", panelVersion)
 	}
 	html := pageHTML
 	for _, want := range []string{
-		`var panelVersion = "1.5.0"`, `id="tuningProbeSrc"`, `id="tuningProbeDst"`, `id="tuningProbeBtn"`,
+		`var panelVersion = "1.5.2"`, `id="tuningProbeSrc"`, `id="tuningProbeDst"`, `id="tuningProbeBtn"`,
 		`/api/tuning/probe-pair`, `function tuningProbe()`, `function renderTuningProbe(j)`,
 		`tuningChecklistTitle`, `tuningGrpSpeed`, `tuningGrpConcurrency`, `tuningGrpBuffers`, `tuningGrpStability`,
 		`tuningScopeKernel`, `tuningScopeTunnel`, `tuningScopeTunnelChip`,

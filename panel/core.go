@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.1.1"
+	coreTagDefault  = "core-v0.1.2"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -148,10 +148,22 @@ func listJCMetas() []jcMeta {
 	return out
 }
 
-// jcDialer reports whether this side dials the tunnel (and listens on fwd_ports):
+// jcDialer reports whether this side dials the tunnel transport:
 // direct → entry dials exit; reverse → exit dials entry.
+// Forward listening is role-based, not mode-based: entry always binds
+// fwd_ports, exit always dials 127.0.0.1:<port> (see core/src/proxy.rs).
 func jcDialer(role, mode string) bool {
 	return (role == "entry" && mode == "direct") || (role == "exit" && mode == "reverse")
+}
+
+// validCoreProfile reports whether the profile name is accepted by the core
+// (canonical 4 + legacy aliases fast/extreme).
+func validCoreProfile(profile string) bool {
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "balanced", "gaming", "throughput", "stealth", "fast", "extreme":
+		return true
+	}
+	return false
 }
 
 func coreTagNorm(tag string) string {
@@ -231,9 +243,13 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 	}
 	if jcDialer(m.Role, m.Mode) {
 		cfg.Peer = net.JoinHostPort(m.PeerIP, m.TunnelPort)
-		cfg.FwdPorts = m.Ports
 	} else {
 		cfg.Listen = net.JoinHostPort(coreListenHost, m.TunnelPort)
+	}
+	// Forward listeners always bind on entry (Iran), in both direct and reverse.
+	// Exit never binds fwd_ports (3x-ui/local services own them there).
+	if m.Role == "entry" {
+		cfg.FwdPorts = m.Ports
 	}
 	if healthPort > 0 {
 		cfg.HealthListen = fmt.Sprintf("127.0.0.1:%d", healthPort)
@@ -416,13 +432,14 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.1.1",
+  "core": "0.1.2",
   "profiles": [
-    {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
-    {"name":"fast","label_en":"Fast","label_fa":"پرسرعت","padding":{"min":0,"max":0},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":60000,"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
-    {"name":"stealth","label_en":"Stealth","label_fa":"ضد-DPI","padding":{"min":32,"max":192},"fragmentation":{"chunk":512,"jitter_ms":5},"chaff":{"min_ms":15000,"max_ms":45000},"sessions":2,"frame_size":16384,"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}},
-    {"name":"extreme","label_en":"Extreme","label_fa":"حداکثر قدرت","padding":{"min":64,"max":384},"fragmentation":{"chunk":256,"jitter_ms":12},"chaff":{"min_ms":4000,"max_ms":12000},"sessions":4,"frame_size":16384,"recommended":{"iran":{"vcpu":2,"ram_mb":2048},"exit":{"vcpu":4,"ram_mb":2048}}}
-  ]
+    {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
+    {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
+    {"name":"throughput","label_en":"Throughput","label_fa":"پهنای باند بالا / دانلود","padding":{"min":4,"max":16},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":4,"frame_size":60000,"mux":{"stream_q":256,"out_q":1024,"max_data":65536},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}},
+    {"name":"stealth","label_en":"Stealth","label_fa":"ضد-DPI سنگین","padding":{"min":32,"max":192},"fragmentation":{"chunk":512,"jitter_ms":5},"chaff":{"min_ms":15000,"max_ms":45000},"sessions":2,"frame_size":16384,"mux":{"stream_q":96,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}}
+  ],
+  "aliases": {"fast": "gaming", "extreme": "stealth"}
 }`
 
 // coreGenKey runs the real `jooony-core genkey` and returns its JSON.
@@ -722,10 +739,11 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	profile := strings.ToLower(strings.TrimSpace(req.Profile))
-	switch profile {
-	case "", "balanced", "fast", "stealth", "extreme":
-	default:
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "profile must be balanced|fast|stealth|extreme"})
+	if profile == "" {
+		profile = "balanced"
+	}
+	if !validCoreProfile(profile) {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "profile must be balanced|gaming|throughput|stealth (legacy: fast|extreme)"})
 		return
 	}
 	portNum, err := strconv.Atoi(strings.TrimSpace(req.TunnelPort))

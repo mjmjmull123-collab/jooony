@@ -170,7 +170,7 @@ async fn run_entry(
                             sessions.fetch_sub(1, Ordering::Relaxed);
                             sess.writer.abort();
                         }
-                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e}", cfg.peer),
+                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer),
                     }
                     tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
                 }
@@ -301,7 +301,7 @@ async fn run_exit(
                             serve_exit(sess).await;
                             sessions.fetch_sub(1, Ordering::Relaxed);
                         }
-                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e}", cfg.peer),
+                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer),
                     }
                     tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
                 }
