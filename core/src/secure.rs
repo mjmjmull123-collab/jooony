@@ -367,7 +367,12 @@ mod tests {
         let mut by = BoxIo::new(y);
         let r2 = handshake(&mut by, &bad, false).await;
         assert!(r2.is_err());
-        assert!(h1.await.unwrap().is_err());
+        drop(by); // close our half so the initiator's pending read returns EOF
+        assert!(tokio::time::timeout(Duration::from_secs(5), h1)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_err());
     }
 
     #[test]
