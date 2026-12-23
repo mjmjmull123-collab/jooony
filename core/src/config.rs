@@ -1,0 +1,364 @@
+//! Config parsing, port-list parser and IPv4/IPv6 address helpers.
+
+use anyhow::{bail, Context, Result};
+use serde::Deserialize;
+use std::collections::BTreeSet;
+use std::net::SocketAddr;
+
+pub const MAX_FWD_PORTS: usize = 64;
+pub const DEFAULT_SNI: &str = "www.microsoft.com";
+pub const DEFAULT_WS_PATH: &str = "/jooony";
+pub const DEFAULT_ALPN: &str = "http/1.1";
+pub const DEFAULT_FWD_LISTEN: &str = "::";
+
+fn d_profile() -> String {
+    "balanced".into()
+}
+fn d_sni() -> String {
+    DEFAULT_SNI.into()
+}
+fn d_ws_path() -> String {
+    DEFAULT_WS_PATH.into()
+}
+fn d_alpn() -> String {
+    DEFAULT_ALPN.into()
+}
+fn d_fwd_listen() -> String {
+    DEFAULT_FWD_LISTEN.into()
+}
+
+/// Optional per-field overrides on top of the selected profile.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Overrides {
+    #[serde(default)]
+    pub padding_min: Option<usize>,
+    #[serde(default)]
+    pub padding_max: Option<usize>,
+    #[serde(default)]
+    pub fragment: Option<usize>,
+    #[serde(default)]
+    pub fragment_jitter_ms: Option<u64>,
+    #[serde(default)]
+    pub chaff_min_ms: Option<u64>,
+    #[serde(default)]
+    pub chaff_max_ms: Option<u64>,
+    #[serde(default)]
+    pub sessions: Option<usize>,
+    #[serde(default)]
+    pub frame_size: Option<usize>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Config {
+    /// "entry" (Iran) | "exit" (foreign)
+    pub role: String,
+    /// "direct" | "reverse"
+    pub mode: String,
+    /// "tcp" | "tls" | "httpupgrade" | "ws" | "auto"
+    pub transport: String,
+    /// ordered fallback chain used when transport == "auto"
+    #[serde(default)]
+    pub chain: Vec<String>,
+    #[serde(default = "d_profile")]
+    pub profile: String,
+    /// tunnel listen address on the listening side: ip:port or [ipv6]:port
+    #[serde(default)]
+    pub listen: String,
+    /// tunnel peer address on the dialing side: host:port or [ipv6]:port
+    #[serde(default)]
+    pub peer: String,
+    /// this node's X25519 private key (base64, 32 bytes) from `genkey`
+    pub key: String,
+    /// the other node's X25519 public key (base64, 32 bytes)
+    #[serde(default)]
+    pub peer_key: String,
+    /// optional pre-shared secret bound into the Noise handshake (prologue)
+    #[serde(default)]
+    pub psk: String,
+    /// forwarded ports on the dialing side: "8080", "8080,8443", "8000-8005"
+    #[serde(default)]
+    pub fwd_ports: String,
+    /// bind host for forwarded listeners on the dialing side
+    #[serde(default = "d_fwd_listen")]
+    pub fwd_listen: String,
+    #[serde(default = "d_sni")]
+    pub sni: String,
+    #[serde(default = "d_ws_path")]
+    pub ws_path: String,
+    #[serde(default = "d_alpn")]
+    pub alpn: String,
+    /// PEM cert for TLS (server cert if tls_key set; pinned peer cert on dialer)
+    #[serde(default)]
+    pub tls_cert: String,
+    /// PEM private key for TLS server (empty + tls_cert empty = self-signed)
+    #[serde(default)]
+    pub tls_key: String,
+    /// optional localhost HTTP health endpoint, e.g. "127.0.0.1:9100"
+    #[serde(default)]
+    pub health_listen: String,
+    #[serde(default)]
+    pub overrides: Overrides,
+}
+
+impl Config {
+    pub fn validate(&self) -> Result<()> {
+        if !matches!(self.role.as_str(), "entry" | "exit") {
+            bail!("role must be 'entry' or 'exit'");
+        }
+        if !matches!(self.mode.as_str(), "direct" | "reverse") {
+            bail!("mode must be 'direct' or 'reverse'");
+        }
+        self.transport_names()?;
+        if crate::profiles::get(&self.profile).is_none() {
+            bail!(
+                "unknown profile '{}' (balanced|fast|stealth|extreme)",
+                self.profile
+            );
+        }
+        if self.key.trim().is_empty() {
+            bail!("key is required (generate with: jooony-core genkey)");
+        }
+        if self.peer_key.trim().is_empty() {
+            bail!("peer_key is required (the peer's public key from genkey)");
+        }
+        if self.is_dialer()? {
+            if self.peer.trim().is_empty() {
+                bail!("peer is required on the dialing side");
+            }
+            if self.fwd_ports_parsed()?.is_empty() {
+                bail!("fwd_ports is required on the dialing side");
+            }
+        } else {
+            if self.listen.trim().is_empty() {
+                bail!("listen is required on the listening side");
+            }
+            parse_socket_addr(&self.listen).with_context(|| {
+                format!(
+                    "bad listen address '{}' (use ip:port or [ipv6]:port)",
+                    self.listen
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    /// true when this node dials the tunnel sessions (and listens on fwd_ports).
+    /// direct: Entry(Iran) dials Exit(Foreign); reverse: Exit(Foreign) dials Entry(Iran).
+    pub fn is_dialer(&self) -> Result<bool> {
+        match (self.role.as_str(), self.mode.as_str()) {
+            ("entry", "direct") | ("exit", "reverse") => Ok(true),
+            ("exit", "direct") | ("entry", "reverse") => Ok(false),
+            _ => bail!("invalid role/mode combination"),
+        }
+    }
+
+    /// Resolved transport names in dial order ("auto" expands `chain`).
+    pub fn transport_names(&self) -> Result<Vec<String>> {
+        let t = self.transport.trim().to_ascii_lowercase();
+        if t == "auto" {
+            let names: Vec<String> = if self.chain.is_empty() {
+                ["tcp", "tls", "httpupgrade", "ws"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect()
+            } else {
+                self.chain
+                    .iter()
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .collect()
+            };
+            if names.is_empty() {
+                bail!("auto chain is empty");
+            }
+            for n in &names {
+                if !matches!(n.as_str(), "tcp" | "tls" | "httpupgrade" | "ws") {
+                    bail!("unknown transport '{n}' in chain (tcp|tls|httpupgrade|ws)");
+                }
+            }
+            Ok(names)
+        } else if matches!(t.as_str(), "tcp" | "tls" | "httpupgrade" | "ws") {
+            Ok(vec![t])
+        } else {
+            bail!(
+                "unknown transport '{}' (tcp|tls|httpupgrade|ws|auto)",
+                self.transport
+            );
+        }
+    }
+
+    pub fn fwd_ports_parsed(&self) -> Result<Vec<u16>> {
+        parse_ports(&self.fwd_ports)
+    }
+}
+
+/// Parse "8080", "8080, 8443", "8000-8005" into a sorted, deduped, capped list.
+pub fn parse_ports(raw: &str) -> Result<Vec<u16>> {
+    let mut set: BTreeSet<u16> = BTreeSet::new();
+    for part in raw
+        .split(|c: char| c == ',' || c == ' ' || c == '\t' || c == '\n' || c == '\r')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        if let Some((a, b)) = part.split_once('-') {
+            let a: u16 = a
+                .trim()
+                .parse()
+                .with_context(|| format!("bad port range '{part}'"))?;
+            let b: u16 = b
+                .trim()
+                .parse()
+                .with_context(|| format!("bad port range '{part}'"))?;
+            if a == 0 || b < a {
+                bail!("bad port range '{part}'");
+            }
+            for p in a..=b {
+                set.insert(p);
+                if set.len() > MAX_FWD_PORTS {
+                    bail!("too many forwarded ports (max {MAX_FWD_PORTS})");
+                }
+            }
+        } else {
+            let p: u16 = part.parse().with_context(|| format!("bad port '{part}'"))?;
+            if p == 0 {
+                bail!("bad port '{part}'");
+            }
+            set.insert(p);
+            if set.len() > MAX_FWD_PORTS {
+                bail!("too many forwarded ports (max {MAX_FWD_PORTS})");
+            }
+        }
+    }
+    Ok(set.into_iter().collect())
+}
+
+/// Strict listen address parser; supports "1.2.3.4:80" and "[::]:80" / "[::1]:80".
+pub fn parse_socket_addr(raw: &str) -> Result<SocketAddr> {
+    let s = raw.trim();
+    if let Ok(sa) = s.parse::<SocketAddr>() {
+        return Ok(sa);
+    }
+    if s.starts_with('[') {
+        bail!("invalid IPv6 socket address '{s}'");
+    }
+    if s.matches(':').count() > 1 {
+        bail!("IPv6 literals must be bracketed, e.g. [::]:8443 (got '{s}')");
+    }
+    bail!("invalid socket address '{s}' (expected ip:port or [ipv6]:port)");
+}
+
+/// Join a bind host (v4, hostname or bare IPv6 like "::" / "::1") with a port.
+pub fn join_host_port(host: &str, port: u16) -> String {
+    let h = host.trim();
+    if h.is_empty() {
+        return format!("[::]:{port}");
+    }
+    if h.starts_with('[') {
+        return format!("{h}:{port}");
+    }
+    if h.contains(':') {
+        return format!("[{h}]:{port}");
+    }
+    format!("{h}:{port}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn port_parser_single_list_range() {
+        assert_eq!(parse_ports("443").unwrap(), vec![443]);
+        assert_eq!(
+            parse_ports("8080, 8443").unwrap(),
+            vec![8080, 8443]
+        );
+        assert_eq!(
+            parse_ports(" 8000-8002 ,8080,8001 ").unwrap(),
+            vec![8000, 8001, 8002, 8080]
+        );
+        assert!(parse_ports("").unwrap().is_empty());
+    }
+
+    #[test]
+    fn port_parser_rejects_bad_and_caps() {
+        assert!(parse_ports("abc").is_err());
+        assert!(parse_ports("8005-8000").is_err());
+        assert!(parse_ports("0").is_err());
+        assert!(parse_ports("1-65535").is_err());
+        assert!(parse_ports("1-64").unwrap().len() == 64);
+        assert!(parse_ports("1-65").is_err());
+    }
+
+    #[test]
+    fn ipv6_and_ipv4_addr_parsing() {
+        assert!(parse_socket_addr("[::]:8443").unwrap().is_ipv6());
+        assert!(parse_socket_addr("[::1]:80").unwrap().is_ipv6());
+        assert!(parse_socket_addr("127.0.0.1:80").unwrap().is_ipv4());
+        assert!(parse_socket_addr("::1:80").is_err());
+        assert!(parse_socket_addr("nope").is_err());
+        assert_eq!(join_host_port("::", 443), "[::]:443");
+        assert_eq!(join_host_port("::1", 443), "[::1]:443");
+        assert_eq!(join_host_port("[::1]", 443), "[::1]:443");
+        assert_eq!(join_host_port("127.0.0.1", 443), "127.0.0.1:443");
+        assert_eq!(join_host_port("", 443), "[::]:443");
+    }
+
+    fn base_cfg(v: serde_json::Value) -> Config {
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn dialer_roles_and_validation() {
+        let cfg = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080", "fwd_listen": "::"
+        }));
+        assert!(cfg.is_dialer().unwrap());
+        cfg.validate().unwrap();
+
+        let rev = base_cfg(serde_json::json!({
+            "role": "exit", "mode": "reverse", "transport": "auto",
+            "listen": "", "peer": "[2001:db8::1]:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8000-8001"
+        }));
+        assert!(rev.is_dialer().unwrap());
+        assert_eq!(rev.fwd_ports_parsed().unwrap(), vec![8000, 8001]);
+        assert_eq!(rev.transport_names().unwrap().len(), 4);
+        rev.validate().unwrap();
+
+        let no_fwd = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p"
+        }));
+        assert!(no_fwd.validate().is_err());
+    }
+
+    #[test]
+    fn listener_roles_and_validation() {
+        let cfg = base_cfg(serde_json::json!({
+            "role": "exit", "mode": "direct", "transport": "tcp",
+            "listen": "[::]:8443", "peer": "", "key": "k", "peer_key": "p"
+        }));
+        assert!(!cfg.is_dialer().unwrap());
+        cfg.validate().unwrap();
+
+        let bad = base_cfg(serde_json::json!({
+            "role": "exit", "mode": "direct", "transport": "tcp",
+            "listen": "::1:8443", "peer": "", "key": "k", "peer_key": "p"
+        }));
+        assert!(bad.validate().is_err());
+
+        let bad_t = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "reverse", "transport": "carrier-pigeon",
+            "listen": "127.0.0.1:1", "peer": "", "key": "k", "peer_key": "p"
+        }));
+        assert!(bad_t.validate().is_err());
+
+        let no_peer_key = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "reverse", "transport": "tcp",
+            "listen": "127.0.0.1:1", "peer": "", "key": "k"
+        }));
+        assert!(no_peer_key.validate().is_err());
+    }
+}

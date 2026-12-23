@@ -1,0 +1,566 @@
+//! Outer transport layer: `Transport` trait + tcp / tls / httpupgrade / ws / auto.
+//! New transports (quic, dns, icmp, xdp) plug in by implementing `Transport`
+//! and adding one match arm in `build()`.
+
+use anyhow::{bail, Context, Result};
+use std::future::Future;
+use std::io;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context as TaskCtx, Poll};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
+
+use crate::config::Config;
+
+pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
+
+/// Boxed, object-safe byte stream used across transport/secure/mux layers.
+pub struct BoxIo(Box<dyn Io>);
+
+impl BoxIo {
+    pub fn new<T: Io + 'static>(t: T) -> Self {
+        BoxIo(Box::new(t))
+    }
+}
+
+impl AsyncRead for BoxIo {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskCtx<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.0).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for BoxIo {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskCtx<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut *self.0).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.0).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.0).poll_shutdown(cx)
+    }
+}
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+pub trait ListenerInner: Send {
+    fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>>;
+}
+
+pub struct Listener(Box<dyn ListenerInner>);
+
+impl Listener {
+    pub async fn accept(&mut self) -> io::Result<BoxIo> {
+        self.0.accept().await
+    }
+}
+
+pub trait Transport: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>>;
+    fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>>;
+}
+
+/// Bind a TCP listener on "ip:port" or "[ipv6]:port"; IPv6 wildcard is dual-stack.
+pub async fn bind_tcp(addr: &str) -> io::Result<TcpListener> {
+    let sa: SocketAddr = addr.parse().map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("listen address must be ip:port or [ipv6]:port, got '{addr}'"),
+        )
+    })?;
+    let sock = match sa {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => {
+            let s = TcpSocket::new_v6()?;
+            // [::] accepts IPv4-mapped clients too (dual-stack)
+            s.set_only_v6(false)?;
+            s
+        }
+    };
+    let _ = sock.set_reuseaddr(true);
+    sock.bind(sa)?;
+    sock.listen(1024)
+}
+
+// ---------------------------------------------------------------- tcp
+
+pub struct TcpTransport;
+
+struct TcpL(TcpListener);
+
+impl ListenerInner for TcpL {
+    fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let (s, _) = self.0.accept().await?;
+            let _ = s.set_nodelay(true);
+            Ok(BoxIo::new(s))
+        })
+    }
+}
+
+impl Transport for TcpTransport {
+    fn name(&self) -> &'static str {
+        "tcp"
+    }
+    fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let s = TcpStream::connect(addr).await?;
+            let _ = s.set_nodelay(true);
+            Ok(BoxIo::new(s))
+        })
+    }
+    fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {
+        Box::pin(async move {
+            let l = bind_tcp(addr).await?;
+            Ok(Listener(Box::new(TcpL(l))))
+        })
+    }
+}
+
+// ---------------------------------------------------------------- tls
+
+#[derive(Debug)]
+struct AcceptAny {
+    provider: rustls::crypto::CryptoProvider,
+}
+
+impl rustls::client::danger::ServerCertVerifier for AcceptAny {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        // Outer TLS is only a disguise; Noise IK inside authenticates the peer.
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+fn load_cert_key(cert_path: &str, key_path: &str) -> Result<(Vec<rustls::pki_types::CertificateDer<'static>>, rustls::pki_types::PrivateKeyDer<'static>)> {
+    let cdata = std::fs::read(cert_path).with_context(|| format!("read tls_cert {cert_path}"))?;
+    let certs: Vec<_> = rustls_pemfile::certs(&mut &cdata[..])
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .context("parse tls_cert PEM")?;
+    if certs.is_empty() {
+        bail!("tls_cert {cert_path} has no certificate");
+    }
+    let kdata = std::fs::read(key_path).with_context(|| format!("read tls_key {key_path}"))?;
+    let key = rustls_pemfile::private_key(&mut &kdata[..])
+        .context("parse tls_key PEM")?
+        .ok_or_else(|| anyhow::anyhow!("tls_key {key_path} has no private key"))?;
+    Ok((certs, key))
+}
+
+pub struct TlsTransport {
+    sni: String,
+    connector: tokio_rustls::TlsConnector,
+    acceptor: Arc<rustls::ServerConfig>,
+}
+
+struct TlsL {
+    listener: TcpListener,
+    acceptor: tokio_rustls::TlsAcceptor,
+}
+
+impl ListenerInner for TlsL {
+    fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let (s, _) = self.listener.accept().await?;
+            let tls = self.acceptor.accept(s).await?;
+            Ok(BoxIo::new(tls))
+        })
+    }
+}
+
+impl TlsTransport {
+    pub fn new(cfg: &Config) -> Result<Self> {
+        // ring provider must be installed before building any rustls config
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let sni = if cfg.sni.trim().is_empty() {
+            "localhost".to_string()
+        } else {
+            cfg.sni.trim().to_string()
+        };
+        let alpn: Vec<Vec<u8>> = if cfg.alpn.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![cfg.alpn.trim().as_bytes().to_vec()]
+        };
+
+        // server side: provided PEM pair, else self-signed for `sni`
+        let (certs, key) = if !cfg.tls_cert.trim().is_empty() && !cfg.tls_key.trim().is_empty() {
+            load_cert_key(cfg.tls_cert.trim(), cfg.tls_key.trim())?
+        } else {
+            let ck = rcgen::generate_simple_self_signed(vec![sni.clone(), "localhost".to_string()])
+                .context("self-signed cert")?;
+            let cert = ck.cert.der().clone();
+            let key = rustls::pki_types::PrivateKeyDer::Pkcs8(ck.key_pair.serialize_der().into());
+            (vec![cert], key)
+        };
+        let mut sc = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(certs, key)
+            .context("tls server config")?;
+        sc.alpn_protocols = alpn.clone();
+
+        // client side: pin tls_cert when set, otherwise accept any (Noise IK authenticates)
+        let mut cc = if cfg.tls_cert.trim().is_empty() {
+            let provider = rustls::crypto::ring::default_provider();
+            rustls::ClientConfig::builder()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(AcceptAny { provider }))
+                .with_no_client_auth()
+        } else {
+            let cdata =
+                std::fs::read(cfg.tls_cert.trim()).context("read tls_cert for pinning")?;
+            let mut roots = rustls::RootCertStore::empty();
+            for c in rustls_pemfile::certs(&mut &cdata[..]) {
+                roots
+                    .add(c.context("parse pinned tls_cert")?)
+                    .context("add pinned cert")?;
+            }
+            rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth()
+        };
+        cc.alpn_protocols = alpn;
+
+        Ok(TlsTransport {
+            sni,
+            connector: tokio_rustls::TlsConnector::from(Arc::new(cc)),
+            acceptor: Arc::new(sc),
+        })
+    }
+}
+
+impl Transport for TlsTransport {
+    fn name(&self) -> &'static str {
+        "tls"
+    }
+    fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let tcp = TcpStream::connect(addr).await?;
+            let _ = tcp.set_nodelay(true);
+            let name = rustls::pki_types::ServerName::try_from(self.sni.clone())
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("bad sni: {e}")))?;
+            let tls = self.connector.connect(name, tcp).await?;
+            Ok(BoxIo::new(tls))
+        })
+    }
+    fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {
+        Box::pin(async move {
+            let listener = bind_tcp(addr).await?;
+            Ok(Listener(Box::new(TlsL {
+                listener,
+                acceptor: tokio_rustls::TlsAcceptor::from(self.acceptor.clone()),
+            })))
+        })
+    }
+}
+
+// ---------------------------------------------------------------- httpupgrade
+
+async fn read_http_head<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<String> {
+    let mut buf = Vec::with_capacity(256);
+    let mut byte = [0u8; 1];
+    loop {
+        let n = r.read(&mut byte).await?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "httpupgrade: eof before headers",
+            ));
+        }
+        buf.push(byte[0]);
+        if buf.len() > 8192 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "httpupgrade: headers too large",
+            ));
+        }
+        if buf.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+pub struct HttpUpgrade {
+    path: String,
+    host: String,
+}
+
+struct UpgradeL(TcpListener);
+
+impl ListenerInner for UpgradeL {
+    fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let (mut s, _) = self.0.accept().await?;
+            let _ = s.set_nodelay(true);
+            let _head = read_http_head(&mut s).await?;
+            s.write_all(
+                b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+            )
+            .await?;
+            s.flush().await?;
+            Ok(BoxIo::new(s))
+        })
+    }
+}
+
+impl HttpUpgrade {
+    pub fn new(cfg: &Config) -> Self {
+        HttpUpgrade {
+            path: if cfg.ws_path.trim().is_empty() {
+                "/".to_string()
+            } else {
+                cfg.ws_path.trim().to_string()
+            },
+            host: cfg.sni.trim().to_string(),
+        }
+    }
+}
+
+impl Transport for HttpUpgrade {
+    fn name(&self) -> &'static str {
+        "httpupgrade"
+    }
+    fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let mut tcp = TcpStream::connect(addr).await?;
+            let _ = tcp.set_nodelay(true);
+            let host = if self.host.is_empty() {
+                addr.to_string()
+            } else {
+                self.host.clone()
+            };
+            let mut key = [0u8; 16];
+            rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut key);
+            let req = format!(
+                "GET {} HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+                self.path,
+                host,
+                crate::secure::b64(&key)
+            );
+            tcp.write_all(req.as_bytes()).await?;
+            tcp.flush().await?;
+            let head = read_http_head(&mut tcp).await?;
+            let status = head.lines().next().unwrap_or("");
+            if !status.contains(" 101") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("httpupgrade: unexpected response '{status}'"),
+                ));
+            }
+            Ok(BoxIo::new(tcp))
+        })
+    }
+    fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {
+        Box::pin(async move {
+            let l = bind_tcp(addr).await?;
+            Ok(Listener(Box::new(UpgradeL(l))))
+        })
+    }
+}
+
+// ---------------------------------------------------------------- ws
+
+async fn ws_io<S>(ws: tokio_tungstenite::WebSocketStream<S>) -> BoxIo
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let (mut sink, mut stream) = ws.split();
+    let (a, b) = tokio::io::duplex(128 * 1024);
+    let (mut br, mut bw) = tokio::io::split(b);
+
+    // plaintext -> ws binary frames
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 32 * 1024];
+        loop {
+            match bw.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if sink.send(Message::Binary(buf[..n].to_vec())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = sink.close().await;
+    });
+
+    // ws binary frames -> plaintext
+    tokio::spawn(async move {
+        loop {
+            match stream.next().await {
+                Some(Ok(Message::Binary(b))) => {
+                    if br.write_all(&b).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(_)) => {}
+            }
+        }
+    });
+
+    BoxIo::new(a)
+}
+
+pub struct WsTransport {
+    path: String,
+}
+
+struct WsL(TcpListener);
+
+impl ListenerInner for WsL {
+    fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let (s, _) = self.0.accept().await?;
+            let _ = s.set_nodelay(true);
+            let ws = tokio_tungstenite::accept_async(s)
+                .await
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("ws accept: {e}")))?;
+            Ok(ws_io(ws).await)
+        })
+    }
+}
+
+impl WsTransport {
+    pub fn new(cfg: &Config) -> Self {
+        WsTransport {
+            path: if cfg.ws_path.trim().is_empty() {
+                "/".to_string()
+            } else {
+                cfg.ws_path.trim().to_string()
+            },
+        }
+    }
+}
+
+impl Transport for WsTransport {
+    fn name(&self) -> &'static str {
+        "ws"
+    }
+    fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let url = format!("ws://{}{}", addr, self.path);
+            let (ws, _resp) = tokio_tungstenite::connect_async(url.as_str())
+                .await
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("ws connect: {e}")))?;
+            Ok(ws_io(ws).await)
+        })
+    }
+    fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {
+        Box::pin(async move {
+            let l = bind_tcp(addr).await?;
+            Ok(Listener(Box::new(WsL(l))))
+        })
+    }
+}
+
+// ---------------------------------------------------------------- auto
+
+pub struct AutoTransport {
+    pub chain: Vec<Arc<dyn Transport>>,
+}
+
+impl Transport for AutoTransport {
+    fn name(&self) -> &'static str {
+        "auto"
+    }
+    fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
+        Box::pin(async move {
+            let mut last = io::Error::new(io::ErrorKind::Other, "empty transport chain");
+            for t in &self.chain {
+                match t.dial(addr).await {
+                    Ok(io) => return Ok(io),
+                    Err(e) => {
+                        last = io::Error::new(e.kind(), format!("{}: {}", t.name(), e));
+                    }
+                }
+            }
+            Err(last)
+        })
+    }
+    fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {
+        Box::pin(async move {
+            match self.chain.first() {
+                Some(t) => t.listen(addr).await,
+                None => Err(io::Error::new(io::ErrorKind::Other, "empty transport chain")),
+            }
+        })
+    }
+}
+
+// ---------------------------------------------------------------- builder
+
+pub fn build(cfg: &Config, names: &[String]) -> Result<Arc<dyn Transport>> {
+    let mut chain: Vec<Arc<dyn Transport>> = Vec::new();
+    for n in names {
+        let t: Arc<dyn Transport> = match n.as_str() {
+            "tcp" => Arc::new(TcpTransport),
+            "tls" => Arc::new(TlsTransport::new(cfg)?),
+            "httpupgrade" => Arc::new(HttpUpgrade::new(cfg)),
+            "ws" => Arc::new(WsTransport::new(cfg)),
+            other => bail!("unknown transport '{other}'"),
+        };
+        chain.push(t);
+    }
+    if chain.is_empty() {
+        bail!("no transport configured");
+    }
+    if chain.len() == 1 {
+        Ok(chain.remove(0))
+    } else {
+        Ok(Arc::new(AutoTransport { chain }))
+    }
+}
