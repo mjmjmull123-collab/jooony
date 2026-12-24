@@ -376,6 +376,7 @@ pub struct HttpUpgrade {
 struct UpgradeL {
     listener: TcpListener,
     acceptor: Option<tokio_rustls::TlsAcceptor>,
+    path: String,
 }
 
 
@@ -634,6 +635,7 @@ impl Transport for HttpUpgrade {
             Ok(Listener(Box::new(UpgradeL {
                 listener: l,
                 acceptor: self.tls.as_ref().map(|t| tokio_rustls::TlsAcceptor::from(t.acceptor.clone())),
+                path: self.path.clone(),
             })))
         })
     }
@@ -837,7 +839,7 @@ mod tests {
         use crate::config::Config;
         use rand::RngCore;
         use std::sync::Arc;
-        use tokio::io::{AsyncReadBufExt, AsyncReadExt, AsyncWriteExt};
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
         use tokio_rustls::TlsConnector;
 
         let (private, public) = crate::secure::keypair().unwrap();
@@ -908,10 +910,11 @@ mod tests {
         );
         io.write_all(req.as_bytes()).await.unwrap();
 
+        let mut rd = tokio::io::BufReader::new(io);
         let mut head = String::new();
         for _ in 0..64 {
             let mut line = String::new();
-            if io.read_line(&mut line).await.unwrap() == 0 {
+            if rd.read_line(&mut line).await.unwrap() == 0 {
                 break;
             }
             head.push_str(&line);
