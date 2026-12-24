@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.7.1"
+const panelVersion = "1.7.2"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {

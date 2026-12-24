@@ -461,12 +461,14 @@ func shQuote(s string) string {
 
 // buildNodeInstallCmd returns the tailored one-line node join command.
 func buildNodeInstallCmd(motherURL, token, port, role string) string {
-	return buildNodeInstallCmdEx(motherURL, token, port, role, "", "")
+	return buildNodeInstallCmdEx(motherURL, token, port, role, "", "", "")
 }
 
 // buildNodeInstallCmdEx also carries SERVER_NAME / SERVER_IP so the node
 // reports back with its identity from Add Server.
-func buildNodeInstallCmdEx(motherURL, token, port, role, name, ip string) string {
+// scriptURL defaults to the raw GitHub install-node.sh so the script itself
+// downloads cleanly before any connection to the mother panel port 7788 is needed.
+func buildNodeInstallCmdEx(motherURL, token, port, role, scriptURL, name, ip string) string {
 	motherURL = strings.TrimRight(strings.TrimSpace(motherURL), "/")
 	if motherURL == "" {
 		motherURL = "http://" + getPanelPort()
@@ -480,8 +482,11 @@ func buildNodeInstallCmdEx(motherURL, token, port, role, name, ip string) string
 	if port == "" {
 		port = getPanelPort()
 	}
-	cmd := fmt.Sprintf("curl -fsSL %s/install-node.sh | MOTHER_URL=%s NODE_TOKEN=%s PANEL_PORT=%s ROLE=%s",
-		motherURL, motherURL, token, port, role)
+	if scriptURL == "" {
+		scriptURL = "https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install-node.sh"
+	}
+	cmd := fmt.Sprintf("curl -fsSL %s | MOTHER_URL=%s NODE_TOKEN=%s PANEL_PORT=%s ROLE=%s",
+		scriptURL, motherURL, token, port, role)
 	if name != "" {
 		cmd += " SERVER_NAME=" + shQuote(name)
 	}
@@ -1238,7 +1243,7 @@ func apiServersProvisionHandler(w http.ResponseWriter, r *http.Request) {
 	_ = saveServers(nodes)
 	nodeMu.Unlock()
 built:
-	cmd := buildNodeInstallCmdEx("http://"+publicHost(r), tok, port, role, name, ip)
+	cmd := buildNodeInstallCmdEx("http://"+publicHost(r), tok, port, role, "", name, ip)
 	writeJSON(w, map[string]interface{}{
 		"ok": true, "id": nodeID(node), "node": nodeSummary(node),
 		"token": tok, "install_command": cmd,

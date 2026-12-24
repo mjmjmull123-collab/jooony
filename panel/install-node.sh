@@ -25,9 +25,14 @@ SINGBOX_URL="https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_V
 mkdir -p "$SB_DIR/bin"
 download_file(){
   local url="$1" out="$2"
-  if have curl; then curl -fsSL --retry 2 --connect-timeout 15 --max-time 300 -o "$out" "$url"
-  elif have wget; then wget -q -O "$out" "$url"
-  else LOG "curl/wget required"; return 1; fi
+  if have curl; then
+    # --connect-timeout 10: fail fast if the host/port is firewalled
+    # --max-time 180: bounded download; -# shows a progress bar
+    curl -fsSL# --retry 3 --connect-timeout 10 --max-time 180 -o "$out" "$url"
+  elif have wget; then
+    wget -q -O "$out" "$url"
+  else LOG "curl/wget required"; return 1
+  fi
 }
 port_busy(){
   ss -Hltn "sport = :$1" 2>/dev/null | grep -q .
@@ -52,9 +57,24 @@ for _ in 1 2 3 4 5; do
 done
 ACTUAL_PORT="$(pick_port)"
 PANEL_PORT="$ACTUAL_PORT"
-# install jooony-panel binary: mother panel -> GitHub release
+# Fast peer-panel handshake: if the mother panel port is firewalled/blocked,
+# fail FAST with a crystal-clear Persian+English error instead of hanging.
+MOTHER_HOST="${MOTHER_URL#*://}"
+MOTHER_HOST="${MOTHER_HOST%%/*}"
+MOTHER_HOST="${MOTHER_HOST%%:*}"
+if [ -n "$MOTHER_HOST" ]; then
+  LOG "بررسی دسترسی به پنل-mère: ${MOTHER_HOST}:${PANEL_PORT} ..."
+  if ! curl -fsS --connect-timeout 8 --max-time 25 "http://${MOTHER_HOST}:${PANEL_PORT}/api/health" >/dev/null 2>&1; then
+    LOG "خطا: پنلーマ با آدرس ${MOTHER_HOST}:${PANEL_PORT} قابل دسترسی نیست."
+    LOG "Error: mother panel port ${PANEL_PORT} is firewalled/blocked — TCP port 7788 must be open between the two servers."
+    LOG "Fix: run 'ufw allow 7788/tcp' on the mother panel (or open the port in your datacenter security group), then retry."
+    exit 1
+  fi
+  LOG "دسترسی به پنل-mère تایید شد / mother panel reachable on ${MOTHER_HOST}:${PANEL_PORT}"
+fi
+# install jooony-panel binary: GitHub Releases first (mother panel kept only for registration/token handshake)
 tmp="$(mktemp)"; ok=0
-for url in "$MOTHER_BIN_URL" "$GITHUB_URL"; do
+for url in "$GITHUB_URL" "$MOTHER_BIN_URL"; do
   [ -n "$url" ] || continue
   if download_file "$url" "$tmp" && [ -s "$tmp" ] && [ "$(stat -c %s "$tmp" 2>/dev/null || echo 0)" -gt 1000000 ]; then
     install -m 0755 "$tmp" "$SB_DIR/bin/jooony-panel"; ok=1; break
@@ -193,7 +213,7 @@ PAYLOAD="$(printf '{"name":"%s","ip":"%s","role":"%s","port":"%s","hostname":"%s
   "$(json_esc "$(hostname 2>/dev/null || echo unknown)")" "${LOAD1:-0}" "${RAM_PCT:-0}" "${RAM_USED_MB:-0}" "${RAM_TOTAL_MB:-0}" "$(json_esc "$UP_STR")")"
 REPORTED=0
 if have curl; then
-  if curl -fsS --max-time 8 -X POST -H "Content-Type: application/json" -H "X-Node-Token: ${NODE_TOKEN}" -d "$PAYLOAD" "${MOTHER_URL}/api/nodes/report" >/dev/null 2>&1; then REPORTED=1; fi
+  if curl -fsS --connect-timeout 8 --max-time 8 -X POST -H "Content-Type: application/json" -H "X-Node-Token: ${NODE_TOKEN}" -d "$PAYLOAD" "${MOTHER_URL}/api/nodes/report" >/dev/null 2>&1; then REPORTED=1; fi
 elif have wget; then
   if wget -q -T 8 -O /dev/null --header="Content-Type: application/json" --header="X-Node-Token: ${NODE_TOKEN}" --post-data="$PAYLOAD" "${MOTHER_URL}/api/nodes/report" 2>/dev/null; then REPORTED=1; fi
 fi
