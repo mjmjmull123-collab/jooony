@@ -167,10 +167,10 @@ func TestV110LocalTCPPingNoFakeRTT(t *testing.T) {
 
 // Embedded UI and Go constant must agree on the panel version.
 func TestV110VersionConsistent(t *testing.T) {
-	if panelVersion != "1.5.5" {
+	if panelVersion != "1.7.0" {
 		t.Fatalf("panelVersion = %q", panelVersion)
 	}
-	for _, want := range []string{`var panelVersion = "1.5.5"`, `id="updBadge"`, `/api/probe/random-port`, `/api/probe/exit-ports`, `/api/tuning/`, `/api/tunnels/watchdog`, `tuningAction`} {
+	for _, want := range []string{`var panelVersion = "1.7.0"`, `id="updBadge"`, `/api/probe/random-port`, `/api/probe/exit-ports`, `/api/tuning/`, `/api/tunnels/watchdog`, `tuningAction`} {
 		if !strings.Contains(pageHTML, want) {
 			t.Fatalf("index.html missing %q", want)
 		}

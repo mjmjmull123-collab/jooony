@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.2.0"
+	coreTagDefault  = "core-v0.3.0"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -35,6 +35,8 @@ const (
 	// coreProfileDefault is used only for newly created tunnels; existing
 	// tunnels keep whatever profile is stored in their meta.json.
 	coreProfileDefault = "adaptive"
+	// default concurrent mux lanes for new tunnels (1..=8)
+	coreStripeLanesDefault = 4
 )
 
 var (
@@ -52,30 +54,34 @@ func jcMetaPath(id string) string { return jcDir(id) + "/meta.json" }
 
 // jcMeta is the panel-side bookkeeping record (never sent to the core as config).
 type jcMeta struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Role         string `json:"role"`        // entry (Iran) | exit (foreign)
-	Mode         string `json:"mode"`        // direct | reverse
-	Transport    string `json:"transport"`   // tcp | tls | httpupgrade | ws | auto
-	Profile      string `json:"profile"`     // adaptive | balanced | gaming | throughput | stealth (+ legacy fast/extreme)
-	TunnelPort   string `json:"tunnel_port"` // tunnel listen port on the listener side
-	Ports        string `json:"ports"`       // forwarded ports spec on the dialer side
-	Sni          string `json:"sni,omitempty"`
-	CdnIP        string `json:"cdn_ip,omitempty"` // clean Cloudflare IP the dialer connects to (SNI stays Sni)
-	WsPath       string `json:"ws_path,omitempty"`
-	PeerIP       string `json:"peer_ip,omitempty"` // other side's IP (dialer peer)
-	Key          string `json:"key"`
-	PeerKey      string `json:"peer_key"`
-	Psk          string `json:"psk"`
-	HealthPort   int    `json:"health_port,omitempty"`
-	Unit         string `json:"unit"`
-	PeerNodeID   string `json:"peer_node_id,omitempty"`
-	PeerNodeIP   string `json:"peer_node_ip,omitempty"`
-	PeerPaired   bool   `json:"peer_paired,omitempty"`
-	Created      string `json:"created"`
-	Updated      string `json:"updated"`
-	Version      string `json:"version,omitempty"`
-	RemoteTunnel string `json:"remote_tunnel_id,omitempty"`
+	ID                string  `json:"id"`
+	Name              string  `json:"name"`
+	Role              string  `json:"role"`                   // entry (Iran) | exit (foreign)
+	Mode              string  `json:"mode"`                   // direct | reverse
+	Transport         string  `json:"transport"`              // tcp | tls | httpupgrade | ws | auto
+	Profile           string  `json:"profile"`                // adaptive | balanced | gaming | throughput | stealth (+ legacy fast/extreme)
+	TunnelPort        string  `json:"tunnel_port"`            // tunnel listen port on the listener side
+	Ports             string  `json:"ports"`                  // forwarded ports spec on the dialer side
+	StripeLanes       int     `json:"stripe_lanes,omitempty"` // concurrent mux lanes 1..=8 (0 on old meta = default 4)
+	RatioBalance      bool    `json:"ratio_balance,omitempty"`
+	TargetRxRatio     float64 `json:"target_rx_ratio,omitempty"`
+	RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour,omitempty"`
+	Sni               string  `json:"sni,omitempty"`
+	CdnIP             string  `json:"cdn_ip,omitempty"` // clean Cloudflare IP the dialer connects to (SNI stays Sni)
+	WsPath            string  `json:"ws_path,omitempty"`
+	PeerIP            string  `json:"peer_ip,omitempty"` // other side's IP (dialer peer)
+	Key               string  `json:"key"`
+	PeerKey           string  `json:"peer_key"`
+	Psk               string  `json:"psk"`
+	HealthPort        int     `json:"health_port,omitempty"`
+	Unit              string  `json:"unit"`
+	PeerNodeID        string  `json:"peer_node_id,omitempty"`
+	PeerNodeIP        string  `json:"peer_node_ip,omitempty"`
+	PeerPaired        bool    `json:"peer_paired,omitempty"`
+	Created           string  `json:"created"`
+	Updated           string  `json:"updated"`
+	Version           string  `json:"version,omitempty"`
+	RemoteTunnel      string  `json:"remote_tunnel_id,omitempty"`
 }
 
 // jcConfig mirrors core/src/config.rs Config exactly (field names + defaults).
@@ -97,9 +103,43 @@ type jcConfig struct {
 	Alpn      string   `json:"alpn"`
 	// HttpupgradeTLS wraps the httpupgrade HTTP in TLS (SNI/Host = sni) so
 	// Cloudflare orange-cloud/CDN HTTPS ports can terminate and forward it.
-	HttpupgradeTLS bool   `json:"httpupgrade_tls,omitempty"`
-	HealthListen   string `json:"health_listen"`
-	StateDir       string `json:"state_dir,omitempty"`
+	HttpupgradeTLS    bool    `json:"httpupgrade_tls,omitempty"`
+	HealthListen      string  `json:"health_listen"`
+	StateDir          string  `json:"state_dir,omitempty"`
+	StripeLanes       int     `json:"stripe_lanes,omitempty"`
+	RatioBalance      bool    `json:"ratio_balance,omitempty"`
+	TargetRxRatio     float64 `json:"target_rx_ratio,omitempty"`
+	RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour,omitempty"`
+}
+
+// jcNormOptions validates/normalizes optional 0.3.0 tuning fields:
+// stripe_lanes defaults to 4 and must be 1..=8; ratio_balance defaults off,
+// with target_rx_ratio 1.0 and ratio_cap_mb_per_hour 25 when enabled.
+func jcNormOptions(m *jcMeta) error {
+	if m.StripeLanes == 0 {
+		m.StripeLanes = coreStripeLanesDefault
+	}
+	if m.StripeLanes < 1 || m.StripeLanes > 8 {
+		return fmt.Errorf("stripe_lanes must be between 1 and 8")
+	}
+	if m.RatioBalance {
+		if m.TargetRxRatio == 0 {
+			m.TargetRxRatio = 1.0
+		}
+		if m.RatioCapMBPerHour == 0 {
+			m.RatioCapMBPerHour = 25
+		}
+		if !(m.TargetRxRatio >= 0.1 && m.TargetRxRatio <= 5.0) {
+			return fmt.Errorf("target_rx_ratio must be between 0.1 and 5")
+		}
+		if m.RatioCapMBPerHour < 1 || m.RatioCapMBPerHour > 100 {
+			return fmt.Errorf("ratio_cap_mb_per_hour must be between 1 and 100")
+		}
+	} else {
+		m.TargetRxRatio = 0
+		m.RatioCapMBPerHour = 0
+	}
+	return nil
 }
 
 func readJCMeta(id string) (jcMeta, error) {
@@ -317,6 +357,24 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		// Learning state (adaptive-state.json) lives inside the tunnel dir.
 		cfg.StateDir = jcDir(m.ID)
 	}
+	if m.StripeLanes > 0 {
+		cfg.StripeLanes = m.StripeLanes
+	} else {
+		cfg.StripeLanes = coreStripeLanesDefault
+	}
+	if m.RatioBalance {
+		cfg.RatioBalance = true
+		t := m.TargetRxRatio
+		if t == 0 {
+			t = 1.0
+		}
+		cfg.TargetRxRatio = t
+		c := m.RatioCapMBPerHour
+		if c == 0 {
+			c = 25
+		}
+		cfg.RatioCapMBPerHour = c
+	}
 	return cfg
 }
 
@@ -495,7 +553,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.2.0",
+  "core": "0.3.0",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -558,6 +616,26 @@ func jcExtractGovAdaptive(hj map[string]interface{}) (map[string]interface{}, ma
 	gov, _ := hj["governor"].(map[string]interface{})
 	ad, _ := hj["adaptive"].(map[string]interface{})
 	return gov, ad
+}
+
+func jcMetaLanes(m jcMeta) int {
+	if m.StripeLanes > 0 {
+		return m.StripeLanes
+	}
+	return coreStripeLanesDefault
+}
+
+// jcExtractLiveExtras copies the 0.3.0 health fields (lanes, traffic, ratio,
+// rekeys, replays_dropped) that exist in the payload; absent keys are skipped
+// so older core versions keep working.
+func jcExtractLiveExtras(hj map[string]interface{}) map[string]interface{} {
+	out := map[string]interface{}{}
+	for _, k := range []string{"lanes", "traffic", "ratio", "rekeys", "replays_dropped"} {
+		if v, ok := hj[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func jcFetchHealth(port int) (map[string]interface{}, string) {
@@ -783,6 +861,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 		active, st := jcSystemState(m.ID)
 		activeTransport, sessions := "", 0
 		var gov, adaptive map[string]interface{}
+		var live map[string]interface{}
 		if active && m.HealthPort > 0 {
 			if hj, herr := jcFetchHealth(m.HealthPort); herr == "" {
 				if v, ok := hj["active_transport"].(string); ok {
@@ -792,6 +871,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 					sessions = int(v)
 				}
 				gov, adaptive = jcExtractGovAdaptive(hj)
+				live = jcExtractLiveExtras(hj)
 			}
 		}
 		row := map[string]interface{}{
@@ -802,6 +882,11 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"peer_node_id": m.PeerNodeID, "peer_node_ip": m.PeerNodeIP, "peer_paired": m.PeerPaired,
 			"health_port": m.HealthPort, "unit": jcUnitName(m.ID), "active": active, "state": st,
 			"updated": m.Updated, "created": m.Created,
+			"stripe_lanes": jcMetaLanes(m), "ratio_balance": m.RatioBalance,
+			"target_rx_ratio": m.TargetRxRatio, "ratio_cap_mb_per_hour": m.RatioCapMBPerHour,
+		}
+		for k, v := range live {
+			row[k] = v
 		}
 		if gov != nil {
 			row["governor"] = gov
@@ -825,19 +910,23 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID         string `json:"id"`
-		Name       string `json:"name"`
-		Mode       string `json:"mode"`
-		Transport  string `json:"transport"`
-		Profile    string `json:"profile"`
-		TunnelPort string `json:"tunnel_port"`
-		Ports      string `json:"ports"`
-		Sni        string `json:"sni"`
-		CdnIP      string `json:"cdn_ip"`
-		WsPath     string `json:"ws_path"`
-		EntryID    string `json:"entry_id"`
-		ExitID     string `json:"exit_id"`
-		RegenKeys  bool   `json:"regen_keys"`
+		ID                string  `json:"id"`
+		Name              string  `json:"name"`
+		Mode              string  `json:"mode"`
+		Transport         string  `json:"transport"`
+		Profile           string  `json:"profile"`
+		TunnelPort        string  `json:"tunnel_port"`
+		Ports             string  `json:"ports"`
+		Sni               string  `json:"sni"`
+		CdnIP             string  `json:"cdn_ip"`
+		WsPath            string  `json:"ws_path"`
+		EntryID           string  `json:"entry_id"`
+		ExitID            string  `json:"exit_id"`
+		RegenKeys         bool    `json:"regen_keys"`
+		StripeLanes       int     `json:"stripe_lanes"`
+		RatioBalance      bool    `json:"ratio_balance"`
+		TargetRxRatio     float64 `json:"target_rx_ratio"`
+		RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -909,6 +998,23 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		oldLocal = om
 	}
+	opt := jcMeta{
+		StripeLanes: req.StripeLanes, RatioBalance: req.RatioBalance,
+		TargetRxRatio: req.TargetRxRatio, RatioCapMBPerHour: req.RatioCapMBPerHour,
+	}
+	// Editing through an older client that omits the new fields keeps the
+	// existing values instead of resetting them.
+	if editID != "" && opt.StripeLanes == 0 && !opt.RatioBalance &&
+		opt.TargetRxRatio == 0 && opt.RatioCapMBPerHour == 0 {
+		opt = jcMeta{
+			StripeLanes: oldLocal.StripeLanes, RatioBalance: oldLocal.RatioBalance,
+			TargetRxRatio: oldLocal.TargetRxRatio, RatioCapMBPerHour: oldLocal.RatioCapMBPerHour,
+		}
+	}
+	if err := jcNormOptions(&opt); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
 	if err := jcCheckConflicts(editID, portNum, ports); err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
@@ -971,7 +1077,9 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		Name: name, Mode: mode, Transport: transport, Profile: profile,
 		TunnelPort: strings.TrimSpace(req.TunnelPort), Ports: ports,
 		Sni: strings.TrimSpace(req.Sni), CdnIP: cdnIP, WsPath: wsPath, Psk: psk,
-		PeerPaired: true,
+		PeerPaired:  true,
+		StripeLanes: opt.StripeLanes, RatioBalance: opt.RatioBalance,
+		TargetRxRatio: opt.TargetRxRatio, RatioCapMBPerHour: opt.RatioCapMBPerHour,
 	}
 	entryM := common
 	entryM.ID, entryM.Role, entryM.Key, entryM.PeerKey = id, "entry", entryKey, exitPub
@@ -1089,6 +1197,14 @@ func apiCoreApplyHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if m.Profile == "" {
 			m.Profile = old.Profile
+		}
+		if m.StripeLanes == 0 {
+			m.StripeLanes = old.StripeLanes
+		}
+		if !m.RatioBalance && m.TargetRxRatio == 0 && m.RatioCapMBPerHour == 0 {
+			m.RatioBalance = old.RatioBalance
+			m.TargetRxRatio = old.TargetRxRatio
+			m.RatioCapMBPerHour = old.RatioCapMBPerHour
 		}
 	}
 	if m.Mode != "direct" && m.Mode != "reverse" {

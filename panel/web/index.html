@@ -652,7 +652,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.6.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.7.0</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -974,7 +974,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.2.0"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.3.0"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -994,6 +994,11 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="tls" data-i18n="jcTrTls">tls</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="auto" data-i18n="jcTrAuto">auto</option></select></div>
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
           <div class="jc-full hint hidden" id="jcAdaptNote"></div>
+          <div class="field"><label data-i18n="jcStripeLanes">لاین‌های موازی (۱ تا ۸)</label><input id="jcStripeLanes" type="number" min="1" max="8" step="1" value="4" dir="ltr"></div>
+          <div class="field"><label data-i18n="jcRatioBalance">موازنه نسبت ترافیک</label><label style="display:flex;align-items:center;gap:8px;min-height:38px;font-weight:600;cursor:pointer"><input type="checkbox" id="jcRatioBalance" style="width:auto;height:auto" onchange="jcRatioUI()"><span data-i18n="jcRatioOn">فعال</span></label></div>
+          <div class="field hidden" id="jcRatioTargetField"><label data-i18n="jcRatioTarget">نسبت هدف rx/tx</label><input id="jcRatioTarget" type="number" step="0.1" min="0.1" max="5" value="1" dir="ltr"></div>
+          <div class="field hidden" id="jcRatioCapField"><label data-i18n="jcRatioCap">سقف پرکردن (مگابایت/ساعت)</label><input id="jcRatioCap" type="number" min="1" max="100" value="25" dir="ltr"></div>
+          <div class="jc-full hint hidden" id="jcRatioNote" data-i18n="jcRatioNote"></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
           <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
           <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
@@ -1230,6 +1235,7 @@ var I18N = {
     dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
     jcCdnScanBtn:"تست اتصال CDN", jcCdnScanning:"در حال تست CDN…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
+    jcStripeLanes:"لاین‌های موازی (۱ تا ۸)", jcRatioBalance:"موازنه نسبت ترافیک", jcRatioOn:"فعال", jcRatioTarget:"نسبت هدف rx/tx", jcRatioCap:"سقف پرکردن (مگابایت/ساعت)", jcRatioNote:"نسبت دریافت/ارسال را در محدودهٔ سقف تعیین‌شده متعادل می‌کند و بایت‌های واقعی دانلود کاربران را حذف نمی‌کند.", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
     jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) حالت SSL/TLS کلودفلر باید Full باشد — Flexible یا Full (strict) با گواهی self-signed مبدأ کار نمی‌کند؛ ۳) کلودفلر به‌صورت پیش‌فرض به پورت مبدأ ۴۴۳ وصل می‌شود؛ اگر پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) غیر از 443 است، در کلودفلر یک Origin Rule با Destination port به همان پورت بسازید؛ ۴) جهت تانل direct، ترنسپورت httpupgrade و SNI همان دامنهٔ ابر نارنجی باشد.",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
@@ -1415,6 +1421,7 @@ var I18N = {
     dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
     jcCdnScanBtn:"Test CDN", jcCdnScanning:"Testing CDN…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
+    jcStripeLanes:"Parallel mux lanes (1–8)", jcRatioBalance:"Traffic ratio balancing", jcRatioOn:"Enabled", jcRatioTarget:"Target rx/tx ratio", jcRatioCap:"Fill cap (MB/hour)", jcRatioNote:"Balances the rx/tx ratio within the configured cap; it does not remove real user download bytes.", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
     jcCdnWarn:"⚠️ Before using: 1) the domain's A record in Cloudflare must point to the Exit server IP with the orange cloud ON; 2) Cloudflare SSL/TLS mode MUST be Full — Flexible or Full (strict) cannot work with the self-signed origin cert; 3) Cloudflare dials the ORIGIN on port 443 by default; if the tunnel port is another Cloudflare HTTPS port (443, 2053, 2083, 2087, 2096, 8443) add a Cloudflare Origin Rule with Destination port = tunnel port; 4) tunnel mode must be direct, transport httpupgrade, and SNI must be the orange-cloud domain.",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
@@ -1794,9 +1801,10 @@ function jcScanCdn(btn){
     box.style.color = "var(--muted)";
     box.innerHTML = '<div style="margin-bottom:4px">' + esc(d.jcCdnPick || "") + '</div>' +
       res.map(function(r){
-        var st = r.ok ? ("101 ✓") : (r.code ? String(r.code) : (r.error || "error"));
+        var st = r.ok ? ("101 ✓") : (r.error ? String(r.error) : (r.code ? ("HTTP " + r.code) : "error"));
+        var hostPort = String(r.ip || "") + (r.port ? (":" + r.port) : "");
         return '<div class="bench-row" style="cursor:pointer;margin-bottom:4px;padding:6px 10px;color:' + (r.ok ? "var(--ok)" : "var(--bad)") + '" onclick="jcPickCdn(\'' + esc(String(r.ip).replace(/'/g, "")) + '\')">' +
-          '<span class="bname ltr-num">' + esc(r.ip) + ':' + esc(String(r.port || "")) + ' · ' + esc(st) + '</span>' +
+          '<span class="bname ltr-num">' + esc(hostPort) + ' · ' + esc(st) + '</span>' +
           '<span class="brtt ltr-num">' + (r.rtt_ms != null ? esc(Number(r.rtt_ms).toFixed(1)) + ' ms' : '—') + '</span></div>';
       }).join("");
   }).catch(function(e){ if(btn) btn.disabled = false; box.style.color = "var(--bad)"; box.textContent = (d.jcCdnFail || "error: ") + ((e && e.message) || "error"); });
@@ -1806,11 +1814,23 @@ function jcPickCdn(ip){
   if(el) el.value = ip;
 }
 function jcOnTransportChange(){ jcApplyTransportUI(true); }
+function jcRatioUI(){
+  var rb = document.getElementById("jcRatioBalance");
+  var on = !!(rb && rb.checked);
+  ["jcRatioTargetField", "jcRatioCapField", "jcRatioNote"].forEach(function(id){
+    var el = document.getElementById(id); if(el){ if(on) el.classList.remove("hidden"); else el.classList.add("hidden"); }
+  });
+}
 function jcResetForm(){
   _jcEdit = null;
   ["jcName", "jcPort", "jcPorts", "jcSni", "jcWsPath", "jcCdnIp"].forEach(function(id){
     var el = document.getElementById(id); if(el) el.value = "";
   });
+  var sl = document.getElementById("jcStripeLanes"); if(sl) sl.value = "4";
+  var rb = document.getElementById("jcRatioBalance"); if(rb) rb.checked = false;
+  var rt = document.getElementById("jcRatioTarget"); if(rt) rt.value = "1";
+  var rc = document.getElementById("jcRatioCap"); if(rc) rc.value = "25";
+  jcRatioUI();
   var cr = document.getElementById("jcCdnRes"); if(cr) cr.innerHTML = "";
   var cb = document.getElementById("jcCdnResBox"); if(cb) cb.classList.add("hidden");
   var ts = document.getElementById("jcTransport"); if(ts) ts.value = "tcp";
@@ -1859,7 +1879,7 @@ function loadJCInfo(){
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.2.0", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.3.0", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -1937,6 +1957,13 @@ function jcAction(id, action, btn){
     loadJCTunnels();
   }).catch(function(){ if(btn) btn.disabled = false; });
 }
+function jcFmtBytes(n){
+  n = Number(n) || 0;
+  if(n < 1024) return n + " B";
+  if(n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  if(n < 1073741824) return (n / 1048576).toFixed(2) + " MB";
+  return (n / 1073741824).toFixed(2) + " GB";
+}
 function jcHealth(id, btn){
   var h = document.getElementById("jcH_" + id);
   if(btn) btn.disabled = true;
@@ -1956,6 +1983,12 @@ function jcHealth(id, btn){
       if(adp && adp.chosen){
         txt += " · adaptive: " + adp.chosen + ((adp.cooldowns || 0) > 0 ? (" (" + adp.cooldowns + " cooldown)") : "");
       }
+      var lanes = (hh.lanes != null ? hh.lanes : "—") + (hh.stripe_lanes ? ("/" + hh.stripe_lanes) : "");
+      var trf = hh.traffic || {};
+      txt += " · " + (d.jcLanesL || "lanes") + " " + lanes;
+      txt += " · " + (d.jcTxRxL || "tx/rx") + " " + jcFmtBytes(trf.tx_bytes) + "/" + jcFmtBytes(trf.rx_bytes);
+      txt += " · " + (d.jcRekeyL || "rekeys") + " " + (hh.rekeys || 0);
+      txt += " · " + (d.jcReplayL || "replays") + " " + (hh.replays_dropped || 0);
       if((hh.sessions || 0) > 0) h.style.color = "var(--ok)";
       else { h.style.color = "var(--warn)"; txt += " · " + (d.jcNoSess || "بدون نشست"); }
     } else {
@@ -2013,6 +2046,11 @@ function jcEdit(id){
   setVal("jcSni", t.sni);
   setVal("jcCdnIp", t.cdn_ip || "");
   setVal("jcWsPath", t.ws_path);
+  setVal("jcStripeLanes", String(t.stripe_lanes || 4));
+  var rb = document.getElementById("jcRatioBalance"); if(rb) rb.checked = !!t.ratio_balance;
+  setVal("jcRatioTarget", String(t.target_rx_ratio || 1));
+  setVal("jcRatioCap", String(t.ratio_cap_mb_per_hour || 25));
+  jcRatioUI();
   var ms = document.getElementById("jcMode");
   if(ms) ms.value = (t.mode === "reverse") ? "reverse" : "direct";
   var ts = document.getElementById("jcTransport");
@@ -2056,6 +2094,10 @@ function jcCreate(btn){
     sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
     cdn_ip: (tr === "httpupgrade" && jcVal("jcMode") === "direct") ? jcVal("jcCdnIp") : "",
     entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
+    stripe_lanes: parseInt(jcVal("jcStripeLanes"), 10) || 4,
+    ratio_balance: !!(document.getElementById("jcRatioBalance") && document.getElementById("jcRatioBalance").checked),
+    target_rx_ratio: parseFloat(jcVal("jcRatioTarget")) || 1,
+    ratio_cap_mb_per_hour: parseInt(jcVal("jcRatioCap"), 10) || 25,
     regen_keys: !!(_jcEdit && rg && rg.checked)
   };
   if(btn) btn.disabled = true;
@@ -2303,7 +2345,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.6.0";
+var panelVersion = "1.7.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){

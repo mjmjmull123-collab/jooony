@@ -14,10 +14,12 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,6 +48,60 @@ func msSince(t time.Time) float64 {
 	return float64(time.Since(t).Microseconds()) / 1000.0
 }
 
+// cdnErrText condenses low-level dial/TLS/read errors into a short,
+// human-readable reason so the UI never shows an empty reason after the ip:port.
+// Examples: "timeout", "TLS handshake failed", "connection refused",
+// "connection closed before response".
+func cdnErrText(stage string, err error) string {
+	if err == nil {
+		return stage + " failed"
+	}
+	msg := strings.ToLower(err.Error())
+	if ne, ok := err.(net.Error); (ok && ne.Timeout()) || os.IsTimeout(err) ||
+		strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline exceeded") {
+		return "timeout"
+	}
+	switch stage {
+	case "tls":
+		return "TLS handshake failed"
+	case "dial":
+		if strings.Contains(msg, "connection refused") {
+			return "connection refused"
+		}
+		if errors.Is(err, io.EOF) || strings.Contains(msg, "eof") {
+			return "connection closed"
+		}
+		return "dial failed"
+	case "write":
+		return "write failed"
+	case "read":
+		if errors.Is(err, io.EOF) || strings.Contains(msg, "eof") || strings.Contains(msg, "closed") {
+			return "connection closed before response"
+		}
+		return "read failed"
+	}
+	return stage + " failed"
+}
+
+// cdnFinalizeError guarantees every failed probe carries a concise reason
+// (HTTP status when known, else a readable message) and never an empty string.
+func cdnFinalizeError(res *cdnScanResult) {
+	if res.Ok {
+		res.Error = ""
+		return
+	}
+	if res.Code > 0 {
+		if res.Error == "" || strings.HasPrefix(strings.ToLower(res.Error), "expected") ||
+			strings.HasPrefix(strings.ToLower(res.Error), "read") {
+			res.Error = "HTTP " + strconv.Itoa(res.Code)
+		}
+		return
+	}
+	if strings.TrimSpace(res.Error) == "" {
+		res.Error = "probe failed"
+	}
+}
+
 // probeCDNEndToEnd dials ip:port, does TLS with SNI=sni, sends the exact
 // httpupgrade request the core sends and reports the HTTP status line.
 func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
@@ -60,7 +116,9 @@ func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
 	start := time.Now()
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), cdnProbeTimeout)
 	if err != nil {
-		res.Error = err.Error()
+		res.RttMs = msSince(start)
+		res.Error = cdnErrText("dial", err)
+		cdnFinalizeError(&res)
 		return res
 	}
 	defer conn.Close()
@@ -73,7 +131,8 @@ func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
 	})
 	if err := tc.Handshake(); err != nil {
 		res.RttMs = msSince(start)
-		res.Error = "tls: " + err.Error()
+		res.Error = cdnErrText("tls", err)
+		cdnFinalizeError(&res)
 		return res
 	}
 	res.TlsMs = msSince(start)
@@ -83,13 +142,15 @@ func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
 		path, strings.TrimSpace(sni), base64.StdEncoding.EncodeToString(key[:]))
 	if _, err := tc.Write([]byte(req)); err != nil {
 		res.RttMs = msSince(start)
-		res.Error = "write: " + err.Error()
+		res.Error = cdnErrText("write", err)
+		cdnFinalizeError(&res)
 		return res
 	}
 	line, err := bufio.NewReader(io.LimitReader(tc, 8192)).ReadString('\n')
 	res.RttMs = msSince(start)
 	if err != nil {
-		res.Error = "read: " + err.Error()
+		res.Error = cdnErrText("read", err)
+		cdnFinalizeError(&res)
 		return res
 	}
 	res.HTTPStatus = strings.TrimSpace(line)
@@ -100,8 +161,13 @@ func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
 	}
 	res.Ok = res.Code == 101
 	if !res.Ok {
-		res.Error = "expected 101, got: " + res.HTTPStatus
+		if res.Code > 0 {
+			res.Error = "HTTP " + strconv.Itoa(res.Code)
+		} else {
+			res.Error = "unexpected response"
+		}
 	}
+	cdnFinalizeError(&res)
 	return res
 }
 
