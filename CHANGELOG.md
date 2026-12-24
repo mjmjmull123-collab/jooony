@@ -2,6 +2,16 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## v1.5.5 (panel) + core-v0.1.5
+
+- **Cloudflare CDN rules are now enforced** — with a **CDN IP** set the panel rejects everything that could never work: `auto` transport (its listener only serves plain `tcp`), `reverse` mode (the origin would be the Iran side), a `sni` that is blank or an IP (it silently became `www.microsoft.com`), and a tunnel port outside Cloudflare's HTTPS set (443/2053/2083/2087/2096/8443). The CDN fields only appear for **httpupgrade + direct**.
+- **Free port 443 is no longer reserved** — `jcCheckConflicts` only reserves 22 and the panel port; 80/443 count as busy only when something is actually listening. Cloudflare dials the origin on **443** by default, so the old blanket reserve made the default CDN setup impossible from the UI.
+- **CDN-aware Ping / Reachability** — the probe now dials `cdn_ip:tunnel_port` (was the exit's raw IP, which flipped ping red/amber whenever the CDN IP was toggled) and returns a concrete hint: Cloudflare SSL/TLS must be **Full**, origin port 443 or an Origin Rule, SNI = the orange-cloud domain.
+- **Honest status colors** — tunnel card chip and the Health line are amber (`بدون نشست`) while `sessions == 0` instead of bright green; green now means a live session.
+- **CDN helper text rewritten** (fa/en) — A record → Exit IP with orange cloud ON, SSL/TLS mode **Full** (Flexible and Full (strict) fail with the self-signed origin cert), origin port 443 or an Origin Rule, direct + httpupgrade + SNI = the domain.
+- **End-to-end CDN probe** (`panel/cdn.go`) — replaces the hardcoded `:443`/`cloudflare.com` handshake scan: it performs the real dial (TCP → TLS with the entered SNI → HTTP upgrade with `Host` = the domain on the real tunnel port) and reports the measured RTT, TLS time and the HTTP status code (`101` = works; `400/403/521/526` shown as-is). An unreachable/unknown Iran entry node is now an error instead of a silent local scan.
+- **`jooony-core` 0.1.5** — client sockets now wait up to 800 ms for the first tunnel session (`pool.pick` warm-up/reconnect retry) instead of being closed immediately, and the httpupgrade `101` reply carries a proper `Sec-WebSocket-Accept` header.
+
 ## v1.5.4 (panel) + core-v0.1.4
 
 - **Fixed httpupgrade through Cloudflare CDN (sessions: 0)** — root cause: `httpupgrade` spoke plaintext HTTP (no TLS) to the Cloudflare HTTPS edge on ports like 2053, so the edge dropped it. `jooony-core` 0.1.4 adds `httpupgrade_tls`: when a **CDN IP** is set with `httpupgrade`/`auto`, the dialer does TLS (SNI = domain) → HTTP upgrade (Host = domain) → 101, and the exit origin accepts TLS too. Added a clear warning in «هسته جونی» when CDN IP is set: A record → Exit IP with orange cloud ON, mode `direct`, and a Cloudflare-supported port (HTTPS: 443/2053/2083/2087/2096/8443 · HTTP: 80/8080/8880/2052/2082/2086/2095).

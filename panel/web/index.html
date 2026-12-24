@@ -652,7 +652,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.5.4</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.5.5</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -974,7 +974,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.4"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.5"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -990,7 +990,7 @@ details.acc[open] > summary{margin-bottom:10px}
             <button class="svc-btn" type="button" onclick="jcCancelEdit()" data-i18n="jcCancelEdit">انصراف از ویرایش</button>
           </div>
           <div class="field"><label data-i18n="jcName">نام</label><input id="jcName" placeholder="core1"></div>
-          <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
+          <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode" onchange="jcApplyTransportUI(false)"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
           <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="tls" data-i18n="jcTrTls">tls</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="auto" data-i18n="jcTrAuto">auto</option></select></div>
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
@@ -1000,11 +1000,11 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="field hidden" id="jcCdnIpField"><label data-i18n="jcCdnIpL">آی‌پی تمیز کلودفلر (CDN IP — اختیاری)</label>
             <div style="display:flex;gap:6px">
               <input id="jcCdnIp" placeholder="104.16.132.229" dir="ltr">
-              <button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcScanCdn(this)" data-i18n="jcCdnScanBtn">اسکن آی‌پی تمیز</button>
+              <button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcScanCdn(this)" data-i18n="jcCdnScanBtn">تست اتصال CDN</button>
             </div>
           </div>
           <div class="jc-full hidden" id="jcCdnResBox"><div id="jcCdnRes" class="hint"></div></div>
-          <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) جهت تانل direct باشد؛ ۳) پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) یا HTTP (80، 8080، 8880، 2052، 2082، 2086، 2095) باشد.</div>
+          <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) حالت SSL/TLS کلودفلر باید Full باشد — Flexible یا Full (strict) با گواهی self-signed مبدأ کار نمی‌کند؛ ۳) کلودفلر به‌صورت پیش‌فرض به پورت مبدأ ۴۴۳ وصل می‌شود؛ اگر پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) غیر از 443 است، در کلودفلر یک Origin Rule با Destination port به همان پورت بسازید؛ ۴) جهت تانل direct، ترنسپورت httpupgrade و SNI همان دامنهٔ ابر نارنجی باشد.</div>
           <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
           <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
           <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
@@ -1213,7 +1213,7 @@ var I18N = {
     jcTrTcp:"tcp", jcTrTls:"tls", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto",
     jcRandom:"🎲 تصادفی", jcEditBtn:"ویرایش", jcSaveBtn:"ذخیره تغییرات", jcCancelEdit:"انصراف از ویرایش", jcEditMode:"حالت ویرایش: %s",
     jcRegen:"تولید مجدد کلیدها (نشست فعلی قطع می‌شود)",
-    jcPingBtn:"پینگ / دسترسی",
+    jcPingBtn:"پینگ / دسترسی", jcNoSess:"بدون نشست",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"خاموش",
     jcProfileNote:"پروفایل‌ها فقط این موارد را تغییر می‌دهند: Padding (طول رکورد)، Jitter (تأخیر تصادفی فرگمنت)، Fragmentation (اندازهٔ تکه‌های ارسال)، Chaff (رکورد بی‌مصرف دوره‌ای) و تعداد نشست/اندازهٔ فریم که مستقیم روی مصرف CPU/RAM اثر دارد. Mux به‌صورت داخلی در هسته فعال است و توسط همان پروفایل به‌طور خودکار تنظیم می‌شود؛ نیازی به سوییچ جداگانهٔ tcpmux/wsmux نیست.",
     jcDescBalanced:"عادی: تعادل مصرف CPU/RAM و پوشش ضد-DPI؛ Padding سبک (۱۶–۹۶ بایت) بدون فرگمنت — پیش‌فرض مناسب استفادهٔ روزمره.",
@@ -1225,8 +1225,8 @@ var I18N = {
     topoStOnline:"آنلاین • لینک پایدار", topoStDegraded:"کاهش کیفیت", topoStOffline:"آفلاین",
     dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
-    jcCdnScanBtn:"اسکن آی‌پی تمیز", jcCdnScanning:"در حال اسکن…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
-    jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) جهت تانل direct باشد؛ ۳) پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) یا HTTP (80، 8080، 8880، 2052، 2082، 2086، 2095) باشد.",
+    jcCdnScanBtn:"تست اتصال CDN", jcCdnScanning:"در حال تست CDN…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
+    jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) حالت SSL/TLS کلودفلر باید Full باشد — Flexible یا Full (strict) با گواهی self-signed مبدأ کار نمی‌کند؛ ۳) کلودفلر به‌صورت پیش‌فرض به پورت مبدأ ۴۴۳ وصل می‌شود؛ اگر پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) غیر از 443 است، در کلودفلر یک Origin Rule با Destination port به همان پورت بسازید؛ ۴) جهت تانل direct، ترنسپورت httpupgrade و SNI همان دامنهٔ ابر نارنجی باشد.",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
@@ -1395,7 +1395,7 @@ var I18N = {
     jcTrTcp:"tcp", jcTrTls:"tls", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto",
     jcRandom:"🎲 Random", jcEditBtn:"Edit", jcSaveBtn:"Save changes", jcCancelEdit:"Cancel edit", jcEditMode:"Edit mode: %s",
     jcRegen:"Regenerate keys (drops the current session)",
-    jcPingBtn:"Ping / Reachability",
+    jcPingBtn:"Ping / Reachability", jcNoSess:"no session",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"off",
     jcProfileNote:"Profiles only change: Padding (record length), Jitter (random fragment delay), Fragmentation (chunk size), Chaff (periodic dummy records), and sessions/frame size which drive CPU/RAM usage. Mux is built into the core and auto-tuned by the profile — no separate tcpmux/wsmux toggle is needed.",
     jcDescBalanced:"Balanced: CPU/RAM vs anti-DPI middle ground; light padding (16–96 B), no fragmentation — the everyday default.",
@@ -1407,8 +1407,8 @@ var I18N = {
     topoStOnline:"Online • stable link", topoStDegraded:"Degraded", topoStOffline:"Offline",
     dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
-    jcCdnScanBtn:"Scan clean IPs", jcCdnScanning:"Scanning…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
-    jcCdnWarn:"⚠️ Before using: 1) the domain's A record in Cloudflare must point to the Exit server IP with the orange cloud ON; 2) tunnel mode must be direct; 3) tunnel port must be a Cloudflare-supported port — HTTPS (443, 2053, 2083, 2087, 2096, 8443) or HTTP (80, 8080, 8880, 2052, 2082, 2086, 2095).",
+    jcCdnScanBtn:"Test CDN", jcCdnScanning:"Testing CDN…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
+    jcCdnWarn:"⚠️ Before using: 1) the domain's A record in Cloudflare must point to the Exit server IP with the orange cloud ON; 2) Cloudflare SSL/TLS mode MUST be Full — Flexible or Full (strict) cannot work with the self-signed origin cert; 3) Cloudflare dials the ORIGIN on port 443 by default; if the tunnel port is another Cloudflare HTTPS port (443, 2053, 2083, 2087, 2096, 8443) add a Cloudflare Origin Rule with Destination port = tunnel port; 4) tunnel mode must be direct, transport httpupgrade, and SNI must be the orange-cloud domain.",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
@@ -1745,7 +1745,7 @@ function jcApplyTransportUI(fill){
   var cdnF = document.getElementById("jcCdnIpField"), cdnBox = document.getElementById("jcCdnResBox");
   var showSni = (tr === "tls" || tr === "httpupgrade" || tr === "ws" || tr === "auto");
   var showWs = (tr === "httpupgrade" || tr === "ws" || tr === "auto");
-  var showCdn = (tr === "httpupgrade" || tr === "auto");
+  var showCdn = (tr === "httpupgrade" && jcVal("jcMode") === "direct");
   if(sniF) sniF.classList.toggle("hidden", !showSni);
   if(wsF) wsF.classList.toggle("hidden", !showWs);
   if(cdnF) cdnF.classList.toggle("hidden", !showCdn);
@@ -1769,7 +1769,8 @@ function jcScanCdn(btn){
   box.style.color = "var(--muted)";
   box.textContent = d.jcCdnScanning || "…";
   fetch("/api/core/cdn-scan", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
-    body: JSON.stringify({entry_id: jcVal("jcEntry")})})
+    body: JSON.stringify({entry_id: jcVal("jcEntry"), cdn_ip: jcVal("jcCdnIp"), sni: jcVal("jcSni"),
+      tunnel_port: parseInt(jcVal("jcPort"), 10) || 443, ws_path: jcVal("jcWsPath")})})
   .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
   .then(function(j){
     if(btn) btn.disabled = false;
@@ -1779,9 +1780,10 @@ function jcScanCdn(btn){
     box.style.color = "var(--muted)";
     box.innerHTML = '<div style="margin-bottom:4px">' + esc(d.jcCdnPick || "") + '</div>' +
       res.map(function(r){
-        return '<div class="bench-row" style="cursor:pointer;margin-bottom:4px;padding:6px 10px" onclick="jcPickCdn(\'' + esc(String(r.ip).replace(/'/g, "")) + '\')">' +
-          '<span class="bname ltr-num">' + esc(r.ip) + '</span>' +
-          '<span class="brtt ltr-num">' + esc(Number(r.rtt_ms).toFixed(1)) + ' ms</span></div>';
+        var st = r.ok ? ("101 ✓") : (r.code ? String(r.code) : (r.error || "error"));
+        return '<div class="bench-row" style="cursor:pointer;margin-bottom:4px;padding:6px 10px;color:' + (r.ok ? "var(--ok)" : "var(--bad)") + '" onclick="jcPickCdn(\'' + esc(String(r.ip).replace(/'/g, "")) + '\')">' +
+          '<span class="bname ltr-num">' + esc(r.ip) + ':' + esc(String(r.port || "")) + ' · ' + esc(st) + '</span>' +
+          '<span class="brtt ltr-num">' + (r.rtt_ms != null ? esc(Number(r.rtt_ms).toFixed(1)) + ' ms' : '—') + '</span></div>';
       }).join("");
   }).catch(function(e){ if(btn) btn.disabled = false; box.style.color = "var(--bad)"; box.textContent = (d.jcCdnFail || "error: ") + ((e && e.message) || "error"); });
 }
@@ -1843,7 +1845,7 @@ function loadJCInfo(){
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.1.4", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.1.5", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -1878,7 +1880,9 @@ function loadJCTunnels(){
       var up = t.active === true;
       html += '<div class="card jc-card" data-jc="' + esc(id) + '">';
       html += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:15px">' + esc(t.name || id) + '</div>';
-      html += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (up ? "ok" : "") + '">' + esc(up ? (d.active || "فعال") : (t.state || "inactive")) + '</span>';
+      var sessN = (typeof t.sessions === "number") ? t.sessions : 0;
+      var chipCls = up ? (sessN > 0 ? "ok" : "warn") : "";
+      html += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + chipCls + '">' + esc(up ? (sessN > 0 ? (d.active || "فعال") : (d.jcNoSess || "بدون نشست")) : (t.state || "inactive")) + '</span>';
       html += '<span class="chip accent">' + esc(t.mode === "reverse" ? (d.jcReverse || "reverse") : (d.jcDirect || "direct")) + '</span>';
       var trLabel = (t.transport === "auto") ? ("auto" + (t.active_transport ? (" → " + t.active_transport) : "")) : ((t.transport || "") + ((t.active_transport && t.active_transport !== t.transport) ? (" → " + t.active_transport) : ""));
       html += '<span class="chip">' + esc(trLabel) + '</span><span class="chip">' + esc(t.profile || "") + '</span></div></div>';
@@ -1923,7 +1927,8 @@ function jcHealth(id, btn){
     var hh = j.health || {}, txt = "";
     if(hh && hh.ok){
       txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · transport: " + (hh.active_transport || hh.transport || "—") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
-      h.style.color = "var(--ok)";
+      if((hh.sessions || 0) > 0) h.style.color = "var(--ok)";
+      else { h.style.color = "var(--warn)"; txt += " · " + (d.jcNoSess || "بدون نشست"); }
     } else {
       txt = (j.state || "inactive") + (j.health_error ? " · " + j.health_error : "");
       h.style.color = j.active ? "var(--warn)" : "var(--muted)";
@@ -1949,7 +1954,7 @@ function jcPing(id, btn){
       stopped: jcT("jcVStopped", "Service stopped")
     };
     var tcp = j.tcp_ok ? "OK" : (j.tcp_error || "fail");
-    h.textContent = "sessions: " + (j.sessions != null ? j.sessions : "—") + " · TCP " + (j.target || "") + ": " + tcp + " · " + (vmap[j.verdict] || j.verdict || "");
+    h.textContent = "sessions: " + (j.sessions != null ? j.sessions : "—") + " · TCP " + (j.target || "") + ": " + tcp + " · " + (vmap[j.verdict] || j.verdict || "") + (j.hint ? (" · " + j.hint) : "");
     h.style.color = (j.sessions > 0) ? "var(--ok)" : (j.tcp_ok ? "var(--warn)" : "var(--bad)");
   }).catch(function(e){ if(btn) btn.disabled = false; if(h){ h.textContent = (e && e.message) || "error"; h.style.color = "var(--bad)"; } });
 }
@@ -2020,7 +2025,7 @@ function jcCreate(btn){
     name: jcVal("jcName"), mode: jcVal("jcMode"), transport: tr,
     profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"),
     sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
-    cdn_ip: (tr === "httpupgrade" || tr === "auto") ? jcVal("jcCdnIp") : "",
+    cdn_ip: (tr === "httpupgrade" && jcVal("jcMode") === "direct") ? jcVal("jcCdnIp") : "",
     entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
     regen_keys: !!(_jcEdit && rg && rg.checked)
   };
@@ -2269,7 +2274,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.5.4";
+var panelVersion = "1.5.5";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){

@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.1.4"
+	coreTagDefault  = "core-v0.1.5"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -213,6 +213,45 @@ func coreInstalledVersion() string {
 		return ""
 	}
 	return out
+}
+
+// cfHTTPSPorts are the ports Cloudflare's edge accepts HTTPS/WebSocket on.
+// Cloudflare always dials the ORIGIN on 443 unless a dashboard Origin Rule
+// rewrites the destination port, so 443 is the only zero-config choice.
+var cfHTTPSPorts = map[int]bool{443: true, 2053: true, 2083: true, 2087: true, 2096: true, 8443: true}
+
+// jcValidCDNSNI reports whether sni can be used as the Cloudflare TLS SNI and
+// HTTP Host: it must be the orange-cloud domain — never blank (buildJCConfig
+// would silently fall back to www.microsoft.com) and never a bare IP.
+func jcValidCDNSNI(sni string) bool {
+	sni = strings.TrimSpace(sni)
+	if sni == "" || net.ParseIP(sni) != nil {
+		return false
+	}
+	if strings.ContainsAny(sni, " /\\:") {
+		return false
+	}
+	return strings.Contains(sni, ".")
+}
+
+// jcCDNRuleError returns a human error when the Cloudflare CDN fields cannot
+// work end to end, else "". Called by the create/update handler whenever a
+// cdn_ip is set: auto serves tcp on the listener, reverse puts the origin on
+// the Iran side, and the origin port must be a Cloudflare HTTPS port.
+func jcCDNRuleError(mode, transport string, port int, sni string) string {
+	if strings.ToLower(strings.TrimSpace(transport)) != "httpupgrade" {
+		return "با CDN فقط ترنسپورت httpupgrade کار می‌کند (auto روی listener فقط tcp سرو می‌کند)"
+	}
+	if strings.ToLower(strings.TrimSpace(mode)) != "direct" {
+		return "حالت CDN فقط با جهت direct کار می‌کند"
+	}
+	if !cfHTTPSPorts[port] {
+		return "پورت تانل با CDN باید یکی از پورت‌های HTTPS کلودفلر باشد: 443، 2053، 2083، 2087، 2096، 8443"
+	}
+	if !jcValidCDNSNI(sni) {
+		return "با CDN فیلد SNI باید دامنهٔ ابر نارنجی باشد (خالی یا IP مجاز نیست)"
+	}
+	return ""
 }
 
 // buildJCConfig converts a jcMeta into the exact core/src/config.rs JSON.
@@ -448,7 +487,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.1.4",
+  "core": "0.1.5",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -534,13 +573,32 @@ func jcTunnelPorts(m jcMeta) map[int]bool {
 	return out
 }
 
+// portListening reports whether something accepts TCP on loopback:<p> now.
+func portListening(p int) bool {
+	c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)), 400*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
 // jcCheckConflicts rejects tunnel/fwd ports already used by another core
 // tunnel, an active sb-tun tunnel on this host, or the panel itself. The
 // tunnel being edited (excludeID) is skipped so its own ports never conflict.
 func jcCheckConflicts(excludeID string, tunnelPort int, portsSpec string) error {
 	used := map[int]bool{}
-	for _, p := range []int{22, 80, 443, atoiSafe(getPanelPort())} {
+	for _, p := range []int{22, atoiSafe(getPanelPort())} {
 		if p > 0 {
+			used[p] = true
+		}
+	}
+	// 80/443 are reserved only when something is actually listening right now:
+	// Cloudflare always dials the ORIGIN on 443, so a free 443 must stay
+	// available to a CDN tunnel (a blanket reserve made the default CF setup
+	// impossible from the UI).
+	for _, p := range []int{80, 443} {
+		if portListening(p) {
 			used[p] = true
 		}
 	}
@@ -792,9 +850,15 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		wsPath = "/" + wsPath
 	}
 	cdnIP := strings.TrimSpace(req.CdnIP)
-	if cdnIP != "" && net.ParseIP(cdnIP) == nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "آی‌پی تمیز کلودفلر نامعتبر است"})
-		return
+	if cdnIP != "" {
+		if net.ParseIP(cdnIP) == nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "آی‌پی تمیز کلودفلر نامعتبر است"})
+			return
+		}
+		if msg := jcCDNRuleError(mode, transport, portNum, req.Sni); msg != "" {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": msg})
+			return
+		}
 	}
 	entryID := strings.TrimSpace(req.EntryID)
 	exitID := strings.TrimSpace(req.ExitID)
@@ -1178,9 +1242,17 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 	var tcpOK bool
 	var tcpErr string
 	if dialer {
-		target := net.JoinHostPort(meta.PeerIP, meta.TunnelPort)
+		// With a CDN IP the real dial target is cdn_ip:tunnel_port, not the
+		// exit's raw IP — probing PeerIP flipped ping red/amber whenever
+		// cdn_ip was toggled, even though the tunnel dials the CDN.
+		dialHost := meta.PeerIP
+		if ip := strings.TrimSpace(meta.CdnIP); ip != "" {
+			dialHost = ip
+			out["cdn_ip"] = ip
+		}
+		target := net.JoinHostPort(dialHost, meta.TunnelPort)
 		out["target"] = target
-		if meta.PeerIP == "" || meta.TunnelPort == "" {
+		if dialHost == "" || meta.TunnelPort == "" {
 			tcpErr = "peer address unknown"
 		} else if conn, err := net.DialTimeout("tcp", target, 2*time.Second); err != nil {
 			tcpErr = err.Error()
@@ -1219,5 +1291,13 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out["verdict"] = verdict
+	if active && verdict != "ok" {
+		switch {
+		case meta.CdnIP != "" && verdict == "handshake":
+			out["hint"] = "CDN: در کلودفلر SSL/TLS را Full بگذارید و پورت مبدأ 443 باشد (یا Origin Rule برای پورت تانل) — SNI باید همان دامنهٔ ابر نارنجی باشد"
+		case meta.CdnIP != "" && verdict == "unreachable":
+			out["hint"] = "CDN: اتصال به آی‌پی تمیز کلودفلر برقرار نشد؛ آی‌پی/پورت را با تست CDN بررسی کنید"
+		}
+	}
 	writeJSON(w, out)
 }
