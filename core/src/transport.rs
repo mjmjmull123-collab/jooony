@@ -378,58 +378,7 @@ struct UpgradeL {
     acceptor: Option<tokio_rustls::TlsAcceptor>,
 }
 
-/// Listener-side httpupgrade stream that defers the `HTTP/1.1 101` reply
-/// until the inner layer first writes. The Noise responder writes nothing
-/// unless the initiator's handshake is authentic, so scanners/active probes
-/// that send a bad handshake see a silent close instead of a 101 banner.
-struct DeferredReply {
-    inner: BoxIo,
-    pending: Vec<u8>,
-    pos: usize,
-}
 
-impl AsyncRead for DeferredReply {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskCtx<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for DeferredReply {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskCtx<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        let this = self.as_mut().get_mut();
-        while this.pos < this.pending.len() {
-            match Pin::new(&mut this.inner).poll_write(cx, &this.pending[this.pos..]) {
-                Poll::Ready(Ok(0)) => {
-                    return Poll::Ready(Err(io::Error::new(
-                        io::ErrorKind::WriteZero,
-                        "deferred httpupgrade reply write zero",
-                    )))
-                }
-                Poll::Ready(Ok(n)) => this.pos += n,
-                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-        if buf.is_empty() {
-            return Poll::Ready(Ok(0));
-        }
-        Pin::new(&mut this.inner).poll_write(cx, buf)
-    }
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_flush(cx)
-    }
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_shutdown(cx)
-    }
-}
 
 impl ListenerInner for UpgradeL {
     fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
@@ -441,17 +390,55 @@ impl ListenerInner for UpgradeL {
                 None => BoxIo::new(s),
             };
             let head = read_http_head(&mut io).await?;
-            let reply = format!(
-                "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n{}\r\n",
-                ws_accept(&head)
-            );
-            Ok(BoxIo::new(DeferredReply {
-                inner: io,
-                pending: reply.into_bytes(),
-                pos: 0,
-            }))
+            // Cloudflare waits for HTTP/1.1 101 before forwarding Noise msg1,
+            // so the reply goes out immediately after a valid upgrade request
+            // is read — never held behind the Noise handshake. Invalid or
+            // wrong-path probes are silently dropped (no 101 banner).
+            if is_valid_upgrade(&head, &self.path) {
+                let reply = format!(
+                    "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n{}\r\n",
+                    ws_accept(&head)
+                );
+                io.write_all(reply.as_bytes()).await?;
+                io.flush().await?;
+                Ok(io)
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "httpupgrade: not a websocket upgrade for this path",
+                ))
+            }
         })
     }
+}
+
+/// True when `head` is an HTTP/1.1 GET Upgrade request whose request-target
+/// matches the listener path. Anything else (plain probes, wrong path,
+/// missing Upgrade header) must be silently dropped, never answered with 101.
+fn is_valid_upgrade(head: &str, path: &str) -> bool {
+    let mut lines = head.lines();
+    let Some(first) = lines.next() else { return false };
+    let mut parts = first.split_whitespace();
+    if parts.next() != Some("GET") || parts.next() != Some(path) {
+        return false;
+    }
+    let mut upgrade = false;
+    for line in lines {
+        let (k, v) = match line.split_once(':') {
+            Some(p) => p,
+            None => continue,
+        };
+        let k = k.trim();
+        let v = v.trim();
+        if k.eq_ignore_ascii_case("connection")
+            && v.split(',').any(|p| p.trim().eq_ignore_ascii_case("upgrade"))
+        {
+            upgrade = true;
+        } else if k.eq_ignore_ascii_case("upgrade") && v.eq_ignore_ascii_case("websocket") {
+            upgrade = true;
+        }
+    }
+    upgrade
 }
 
 impl HttpUpgrade {
@@ -607,10 +594,12 @@ impl Transport for HttpUpgrade {
             let mut key = [0u8; 16];
             rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut key);
             let req = format!(
-                "GET {} HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+                "GET {} HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36\r\nOrigin: https://{}\r\nReferer: https://{}/\r\nSec-WebSocket-Extensions: permessage-deflate\r\n\r\n",
                 self.path,
                 host,
-                crate::secure::b64(&key)
+                crate::secure::b64(&key),
+                host,
+                host
             );
             let mut io: BoxIo = if let Some(t) = &self.tls {
                 let tcp = TcpStream::connect(addr).await?;
@@ -838,5 +827,113 @@ mod tests {
         let lower = "GET / HTTP/1.1\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
         assert!(ws_accept(lower).starts_with("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
         assert_eq!(ws_accept("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "");
+    }
+
+    /// Cloudflare waits for HTTP/1.1 101 before sending Noise msg1: the
+    /// listener must answer immediately after reading the upgrade request,
+    /// having received zero Noise bytes. Wrong-path probes are dropped.
+    #[tokio::test]
+    async fn httpupgrade_tls_sends_101_before_noise_msg1() {
+        use crate::config::Config;
+        use rand::RngCore;
+        use std::sync::Arc;
+        use tokio::io::{AsyncReadBufExt, AsyncReadExt, AsyncWriteExt};
+        use tokio_rustls::TlsConnector;
+
+        let (private, public) = crate::secure::keypair().unwrap();
+        let cfg = Config {
+            role: "exit".to_string(),
+            mode: "direct".to_string(),
+            transport: "httpupgrade".to_string(),
+            chain: Vec::new(),
+            profile: "adaptive".to_string(),
+            listen: "".to_string(),
+            peer: "".to_string(),
+            key: crate::secure::b64(&private),
+            peer_key: crate::secure::b64(&public),
+            psk: "".to_string(),
+            fwd_ports: "".to_string(),
+            fwd_listen: "0.0.0.0".to_string(),
+            sni: "localhost".to_string(),
+            ws_path: "/jooony".to_string(),
+            alpn: "http/1.1".to_string(),
+            httpupgrade_tls: true,
+            health_listen: "".to_string(),
+            state_dir: "".to_string(),
+            stripe_lanes: 0,
+            ratio_balance: false,
+            target_rx_ratio: 1.0,
+            ratio_cap_mb_per_hour: 0,
+            peer_v6: "".to_string(),
+            listen_v6: "".to_string(),
+            overrides: Default::default(),
+        };
+        let t = HttpUpgrade::new(&cfg).unwrap();
+
+        let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let addr = format!("127.0.0.1:{port}");
+
+        let mut listener = t.listen(&addr).await.unwrap();
+        let accepted = tokio::spawn(async move { listener.accept().await });
+
+        // Dialer: TLS + HTTP Upgrade, zero Noise bytes sent yet.
+        let tcp = tokio::net::TcpStream::connect(&addr).await.unwrap();
+        let provider = rustls::crypto::ring::default_provider();
+        let cc = rustls::ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(AcceptAny { provider }))
+            .with_no_client_auth();
+        let connector = TlsConnector::from(Arc::new(cc));
+        let mut io = connector
+            .connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                tcp,
+            )
+            .await
+            .unwrap();
+
+        let mut keyb = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut keyb);
+        let kb = crate::secure::b64(&keyb);
+        let req = format!(
+            "GET /jooony HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {kb}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+        io.write_all(req.as_bytes()).await.unwrap();
+
+        let mut head = String::new();
+        for _ in 0..64 {
+            let mut line = String::new();
+            if io.read_line(&mut line).await.unwrap() == 0 {
+                break;
+            }
+            head.push_str(&line);
+            if head.ends_with("\r\n\r\n") {
+                break;
+            }
+        }
+        assert!(
+            head.lines().next().unwrap_or_default().contains(" 101 "),
+            "101 must be sent before any Noise msg1, got: {head}"
+        );
+        assert!(head.contains("Sec-WebSocket-Accept:"));
+
+        // Wrong path: silent drop, no 101, connection closed.
+        let tcp2 = tokio::net::TcpStream::connect(&addr).await.unwrap();
+        let mut io2 = connector
+            .connect(
+                rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+                tcp2,
+            )
+            .await
+            .unwrap();
+        let bad = "GET /nope HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dropped\r\nSec-WebSocket-Version: 13\r\n\r\n";
+        io2.write_all(bad.as_bytes()).await.unwrap();
+        let mut buf = [0u8; 128];
+        assert_eq!(io2.read(&mut buf).await.unwrap(), 0);
+
+        // Listener completed the upgrade: 101 left before Noise msg1.
+        let _ = accepted.await.unwrap();
     }
 }
