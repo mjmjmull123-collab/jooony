@@ -1,6 +1,6 @@
 [package]
 name = "jooony-core"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 license = "GPL-3.0"
 description = "jooony-core (هسته جونی): compact chameleon tunnel core - Noise IK + multiplexed streams + layered outer transports"

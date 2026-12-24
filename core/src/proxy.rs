@@ -624,6 +624,58 @@ mod tests {
         xh.abort();
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+
+    /// Regression for v1.5.3 live bug: httpupgrade through Cloudflare CDN
+    /// (orange cloud, port 2053) gave `sessions: 0` because the transport
+    /// spoke plaintext HTTP to the CDN HTTPS edge. With httpupgrade_tls the
+    /// dialer does TLS(SNI=domain) -> HTTP upgrade (Host=domain) -> 101, and
+    /// the exit origin accepts TLS too. Simulates cdn_ip by pointing `peer`
+    /// at 127.0.0.1 while sni/host stay the proxied domain.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn httpupgrade_tls_with_host_and_cdn_ip_loopback() {
+        let a = crate::keygen().unwrap();
+        let b = crate::keygen().unwrap();
+        let tunnel_port = free_port();
+        let fwd_port = free_port();
+        echo_server(fwd_port).await;
+
+        let entry_cfg: Config = serde_json::from_value(json!({
+            "role": "entry", "mode": "direct", "transport": "httpupgrade",
+            "profile": "balanced",
+            "listen": "",
+            "peer": format!("127.0.0.1:{tunnel_port}"), // simulated clean CDN IP
+            "key": a["key"], "peer_key": b["public"], "psk": a["psk"],
+            "fwd_ports": fwd_port.to_string(), "fwd_listen": "127.0.0.2",
+            "sni": "cdn.example.com", "ws_path": "/jooony",
+            "httpupgrade_tls": true,
+        }))
+        .unwrap();
+        let exit_cfg: Config = serde_json::from_value(json!({
+            "role": "exit", "mode": "direct", "transport": "httpupgrade",
+            "profile": "balanced",
+            "listen": format!("127.0.0.1:{tunnel_port}"),
+            "peer": "",
+            "key": b["key"], "peer_key": a["public"], "psk": a["psk"],
+            "fwd_ports": fwd_port.to_string(), "fwd_listen": "0.0.0.0",
+            "sni": "cdn.example.com", "ws_path": "/jooony",
+            "httpupgrade_tls": true,
+        }))
+        .unwrap();
+
+        let eh = tokio::spawn(run(entry_cfg));
+        let xh = tokio::spawn(run(exit_cfg));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+
+        let got = tokio::time::timeout(Duration::from_secs(8), roundtrip(fwd_port, b"hello-cdn"))
+            .await
+            .unwrap_or_else(|_| panic!("httpupgrade+tls: timed out"))
+            .unwrap_or_else(|e| panic!("httpupgrade+tls: {e}"));
+        assert_eq!(&got, b"hello-cdn");
+
+        eh.abort();
+        xh.abort();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 #[cfg(test)]

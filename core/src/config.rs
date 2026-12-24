@@ -93,6 +93,9 @@ pub struct Config {
     /// PEM private key for TLS server (empty + tls_cert empty = self-signed)
     #[serde(default)]
     pub tls_key: String,
+    /// httpupgrade over TLS (Cloudflare orange-cloud / CDN: SNI + Host = sni)
+    #[serde(default)]
+    pub httpupgrade_tls: bool,
     /// optional localhost HTTP health endpoint, e.g. "127.0.0.1:9100"
     #[serde(default)]
     pub health_listen: String,

@@ -336,36 +336,54 @@ async fn read_http_head<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<String> {
 pub struct HttpUpgrade {
     path: String,
     host: String,
+    /// Set when cfg.httpupgrade_tls: the HTTP upgrade runs inside TLS so a
+    /// Cloudflare orange-cloud / CDN (HTTPS ports) can terminate and forward
+    /// it. The dialer still connects TCP to peer (which may be a clean CDN IP)
+    /// while sending SNI = Host = `host` (the proxied domain).
+    tls: Option<TlsTransport>,
 }
 
-struct UpgradeL(TcpListener);
+struct UpgradeL {
+    listener: TcpListener,
+    acceptor: Option<tokio_rustls::TlsAcceptor>,
+}
 
 impl ListenerInner for UpgradeL {
     fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
         Box::pin(async move {
-            let (mut s, _) = self.0.accept().await?;
+            let (s, _) = self.listener.accept().await?;
             let _ = s.set_nodelay(true);
-            let _head = read_http_head(&mut s).await?;
-            s.write_all(
+            let mut io: BoxIo = match &self.acceptor {
+                Some(a) => BoxIo::new(a.accept(s).await?),
+                None => BoxIo::new(s),
+            };
+            let _head = read_http_head(&mut io).await?;
+            io.write_all(
                 b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
             )
             .await?;
-            s.flush().await?;
-            Ok(BoxIo::new(s))
+            io.flush().await?;
+            Ok(io)
         })
     }
 }
 
 impl HttpUpgrade {
-    pub fn new(cfg: &Config) -> Self {
-        HttpUpgrade {
+    pub fn new(cfg: &Config) -> Result<Self> {
+        let tls = if cfg.httpupgrade_tls {
+            Some(TlsTransport::new(cfg)?)
+        } else {
+            None
+        };
+        Ok(HttpUpgrade {
             path: if cfg.ws_path.trim().is_empty() {
                 "/".to_string()
             } else {
                 cfg.ws_path.trim().to_string()
             },
             host: cfg.sni.trim().to_string(),
-        }
+            tls,
+        })
     }
 }
 
@@ -375,8 +393,6 @@ impl Transport for HttpUpgrade {
     }
     fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
         Box::pin(async move {
-            let mut tcp = TcpStream::connect(addr).await?;
-            let _ = tcp.set_nodelay(true);
             let host = if self.host.is_empty() {
                 addr.to_string()
             } else {
@@ -390,9 +406,25 @@ impl Transport for HttpUpgrade {
                 host,
                 crate::secure::b64(&key)
             );
-            tcp.write_all(req.as_bytes()).await?;
-            tcp.flush().await?;
-            let head = read_http_head(&mut tcp).await?;
+            let mut io: BoxIo = if let Some(t) = &self.tls {
+                let tcp = TcpStream::connect(addr).await?;
+                let _ = tcp.set_nodelay(true);
+                // SNI must be a bare hostname; strip :port if the user put one in sni
+                let bare = host.split(':').next().unwrap_or(&host).trim().to_string();
+                let name = rustls::pki_types::ServerName::try_from(bare)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("bad sni: {e}")))?;
+                let tls = t.connector.connect(name, tcp).await.map_err(|e| {
+                    io::Error::new(io::ErrorKind::Other, format!("httpupgrade tls: {e}"))
+                })?;
+                BoxIo::new(tls)
+            } else {
+                let tcp = TcpStream::connect(addr).await?;
+                let _ = tcp.set_nodelay(true);
+                BoxIo::new(tcp)
+            };
+            io.write_all(req.as_bytes()).await?;
+            io.flush().await?;
+            let head = read_http_head(&mut io).await?;
             let status = head.lines().next().unwrap_or("");
             if !status.contains(" 101") {
                 return Err(io::Error::new(
@@ -400,13 +432,16 @@ impl Transport for HttpUpgrade {
                     format!("httpupgrade: unexpected response '{status}'"),
                 ));
             }
-            Ok(BoxIo::new(tcp))
+            Ok(io)
         })
     }
     fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {
         Box::pin(async move {
             let l = bind_tcp(addr).await?;
-            Ok(Listener(Box::new(UpgradeL(l))))
+            Ok(Listener(Box::new(UpgradeL {
+                listener: l,
+                acceptor: self.tls.as_ref().map(|t| tokio_rustls::TlsAcceptor::from(t.acceptor.clone())),
+            })))
         })
     }
 }
@@ -567,7 +602,7 @@ pub fn build(cfg: &Config, names: &[String]) -> Result<Arc<dyn Transport>> {
         let t: Arc<dyn Transport> = match n.as_str() {
             "tcp" => Arc::new(TcpTransport),
             "tls" => Arc::new(TlsTransport::new(cfg)?),
-            "httpupgrade" => Arc::new(HttpUpgrade::new(cfg)),
+            "httpupgrade" => Arc::new(HttpUpgrade::new(cfg)?),
             "ws" => Arc::new(WsTransport::new(cfg)),
             other => bail!("unknown transport '{other}'"),
         };
