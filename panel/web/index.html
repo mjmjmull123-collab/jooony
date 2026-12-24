@@ -652,7 +652,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.5.5</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.6.0</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -974,7 +974,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.5"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.2.0"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -993,6 +993,7 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode" onchange="jcApplyTransportUI(false)"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
           <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="tls" data-i18n="jcTrTls">tls</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="auto" data-i18n="jcTrAuto">auto</option></select></div>
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
+          <div class="jc-full hint hidden" id="jcAdaptNote"></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
           <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
           <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
@@ -1220,6 +1221,9 @@ var I18N = {
     jcDescGaming:"گیمینگ / پینگ پایین: بدون Jitter، Padding ثابت و حداقلی (۸ بایت)، بدون فرگمنت و بدون Chaff، با TCP_NODELAY — کمترین تأخیر برای بازی و تماس.",
     jcDescThroughput:"پهنای باند بالا / دانلود: نشست/پول بیشتر (۴)، صف‌های Mux بزرگ‌تر و فریم ۶۰KB، بدون فرگمنت و Padding حداقلی — بهترین سرعت دانلود.",
     jcDescStealth:"ضد-DPI سنگین: Padding تصادفی (۳۲–۱۹۲)، Jitter فرگمنت، فرگمنت ۵۱۲ بایتی و Chaff دوره‌ای — بیشترین مقاومت در برابر DPI با مصرف CPU/RAM بیشتر.",
+    jcDescAdaptive:"هوشمند (تطبیقی): خودکار بهترین ترکیب ترنسپورت/پروفایل را بر اساس کیفیت واقعی برای هر طرف انتخاب می‌کند.",
+    jcAdaptNote:"هوشمند: به‌جای قفل دستی، سالم‌ترین ترکیب ترنسپورت/پروفایل را خودکار انتخاب می‌کند و مسیر خراب را موقتاً کنار می‌گذارد.",
+    jcGovTier:"منبع", jcGovMem:"حافظه یادگیری",
     liveTitle:"ترافیک زنده لینک‌ها", liveNoLinks:"تانلی برای نمایش نیست", liveConn:"اتصال", liveRate:"نرخ", liveUpdated:"به‌روزرسانی",
     topoTitle:"توپولوژی زنده شبکه", topoIranLbl:"ایران (ورود)", topoForeignLbl:"خارج (خروج)", topoRateLbl:"سرعت زنده", topoConnsLbl:"اتصال فعال", topoRttLbl:"RTT",
     topoStOnline:"آنلاین • لینک پایدار", topoStDegraded:"کاهش کیفیت", topoStOffline:"آفلاین",
@@ -1402,6 +1406,9 @@ var I18N = {
     jcDescGaming:"Gaming / low ping: zero jitter, minimal fixed padding (8 B), no fragmentation, no chaff, TCP_NODELAY — lowest latency for games and calls.",
     jcDescThroughput:"Throughput / download: larger session pool (4), bigger Mux queues and 60KB frames, no fragmentation, minimal padding — best download speed.",
     jcDescStealth:"Heavy anti-DPI: random padding (32–192), fragment jitter, 512 B fragmentation and periodic chaff — strongest DPI resistance at higher CPU/RAM cost.",
+    jcDescAdaptive:"Adaptive (smart): automatically picks the healthiest transport/profile combo per peer from real observed quality.",
+    jcAdaptNote:"Adaptive: picks the healthiest transport/profile combo automatically and briefly sidelines failing routes.",
+    jcGovTier:"resource", jcGovMem:"learning mem",
     liveTitle:"Live link traffic", liveNoLinks:"No tunnels to show", liveConn:"conn", liveRate:"rate", liveUpdated:"updated",
     topoTitle:"Live network topology", topoIranLbl:"Iran (entry)", topoForeignLbl:"Foreign (exit)", topoRateLbl:"live rate", topoConnsLbl:"active conns", topoRttLbl:"RTT",
     topoStOnline:"Online • stable link", topoStDegraded:"Degraded", topoStOffline:"Offline",
@@ -1664,13 +1671,19 @@ function jcMsg(txt, bad){ var el = document.getElementById("jcMsg"); if(!el) ret
 function jcT(k, fb){ var d = I18N[lang] || {}; return (d[k] !== undefined) ? d[k] : fb; }
 function jcProfDesc(name){
   var base = name === "fast" ? "gaming" : (name === "extreme" ? "stealth" : name);
-  var keys = {balanced:"jcDescBalanced", gaming:"jcDescGaming", throughput:"jcDescThroughput", stealth:"jcDescStealth"};
+  var keys = {balanced:"jcDescBalanced", gaming:"jcDescGaming", throughput:"jcDescThroughput", stealth:"jcDescStealth", adaptive:"jcDescAdaptive"};
   return keys[base] ? jcT(keys[base], "") : "";
 }
 function jcProfHint(){
   var el = document.getElementById("jcProfHint");
   if(!el) return;
   var sel = jcVal("jcProfile");
+  var an = document.getElementById("jcAdaptNote");
+  if(an){
+    var showAdapt = (sel === "adaptive");
+    an.classList.toggle("hidden", !showAdapt);
+    an.textContent = showAdapt ? jcT("jcAdaptNote", "") : "";
+  }
   var p = (_jcProfilesAll || []).filter(function(x){ return x && x.name === sel; })[0];
   if(!p && sel) p = (_jcProfiles || []).filter(function(x){ return x && x.name === sel; })[0];
   var lines = [];
@@ -1717,7 +1730,8 @@ function jcRenderProfiles(selected){
       {name:"balanced", label_fa:"عادی", label_en:"Balanced"},
       {name:"gaming", label_fa:"گیمینگ / پینگ پایین", label_en:"Gaming"},
       {name:"throughput", label_fa:"پهنای باند بالا / دانلود", label_en:"Throughput"},
-      {name:"stealth", label_fa:"ضد-DPI سنگین", label_en:"Stealth"}
+      {name:"stealth", label_fa:"ضد-DPI سنگین", label_en:"Stealth"},
+      {name:"adaptive", label_fa:"هوشمند (تطبیقی)", label_en:"Adaptive"}
     ];
   }
   var html = list.map(function(p){
@@ -1804,7 +1818,7 @@ function jcResetForm(){
   var bar = document.getElementById("jcEditBar"); if(bar) bar.classList.add("hidden");
   var rr = document.getElementById("jcRegenRow"); if(rr) rr.classList.add("hidden");
   var b = document.getElementById("jcCreateBtn"); if(b) b.textContent = jcT("jcCreateBtn", "Create core tunnel");
-  jcRenderProfiles("balanced");
+  jcRenderProfiles("adaptive");
   jcApplyTransportUI(false);
 }
 function jcCancelEdit(){ jcResetForm(); jcMsg("", false); }
@@ -1840,12 +1854,12 @@ function loadJCInfo(){
     if(bp) bp.textContent = (j.bin_path || "") + " · " + (j.arch || "");
     _jcProfilesAll = Array.isArray(j.profiles) ? j.profiles : [];
     _jcProfiles = _jcProfilesAll.slice();
-    jcRenderProfiles();
+    jcRenderProfiles(jcVal("jcProfile") || "adaptive");
   }).catch(function(){});
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.1.5", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.2.0", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -1891,6 +1905,14 @@ function loadJCTunnels(){
       html += '<span>' + esc(d.jcPorts || "Ports") + ': <b class="ltr-num">' + esc(t.ports || "") + '</b></span>';
       if(t.peer_ip) html += '<span>peer: <b class="ltr-num">' + esc(t.peer_ip) + '</b></span>';
       html += '</div>';
+      var gov = t.governor || null, ad = t.adaptive || null;
+      if(gov){
+        var usedMb = ((gov.mem_used_bytes || 0) / 1048576).toFixed(2);
+        var capMb = ((gov.mem_cap_bytes || 0) / 1048576).toFixed(0);
+        var gm = jcT("jcGovTier", "resource") + " " + (gov.tier || "—") + " · " + jcT("jcGovMem", "learning mem") + " " + usedMb + "/" + capMb + " MB";
+        if(ad && ad.chosen) gm += " · adaptive " + ad.chosen + ((ad.cooldowns || 0) > 0 ? (" (" + ad.cooldowns + ")") : "");
+        html += '<div class="dash-meta" style="margin-top:6px"><span class="ltr-num">' + esc(gm) + '</span></div>';
+      }
       html += '<div class="btn-row" style="margin-top:8px">';
       html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'start\',this)">' + esc(d.tunStart || d.start || "Start") + '</button>';
       html += '<button class="svc-btn" onclick="jcAction(\'' + safe + '\',\'stop\',this)">' + esc(d.tunStop || d.stop || "Stop") + '</button>';
@@ -1927,6 +1949,13 @@ function jcHealth(id, btn){
     var hh = j.health || {}, txt = "";
     if(hh && hh.ok){
       txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · transport: " + (hh.active_transport || hh.transport || "—") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
+      var gv = hh.governor || null, adp = hh.adaptive || null;
+      if(gv){
+        txt += " · mem " + (((gv.mem_used_bytes || 0) / 1048576).toFixed(2)) + "/" + (((gv.mem_cap_bytes || 0) / 1048576).toFixed(0)) + "MB · tier " + (gv.tier || "—");
+      }
+      if(adp && adp.chosen){
+        txt += " · adaptive: " + adp.chosen + ((adp.cooldowns || 0) > 0 ? (" (" + adp.cooldowns + " cooldown)") : "");
+      }
       if((hh.sessions || 0) > 0) h.style.color = "var(--ok)";
       else { h.style.color = "var(--warn)"; txt += " · " + (d.jcNoSess || "بدون نشست"); }
     } else {
@@ -2274,7 +2303,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.5.5";
+var panelVersion = "1.6.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){

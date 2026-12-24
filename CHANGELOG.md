@@ -2,6 +2,13 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## v1.6.0 (panel) + core-v0.2.0 — Living jooony-core (phase 1)
+
+- **Entry dead-session detection fixed** — when the Exit is killed or drops, `secure::wrap` now propagates EOF both ways via explicit stop signals + half-close shutdown, so the Entry mux reader sees EOF immediately, the pooled handle is marked closed, the dead session is evicted, and `sessions` drops back to 0 instead of lingering in `CLOSE-WAIT`. Regression tests: `peer_death_propagates_eof_to_wrapped_stream` (secure) and `dial_session_closes_promptly_when_exit_dies` (proxy).
+- **Resource Governor (`core/src/governor.rs`)** — on startup measures CPU cores (`available_parallelism`), total/available RAM (`/proc/meminfo` MemAvailable) and disk for the tunnel state dir (`statvfs`), derives RAM-tier bounded limits (4/8/16 sessions) and the dynamic learning-memory cap: full **15 MB** on spacious disks, scaled to 1–3 MB when free space is tight, with a 256 MB safe margin. Exposed in health JSON as `governor` (`cpu_cores`, `ram_free_mb`, `disk_free_mb`, `mem_cap_bytes`, `mem_used_bytes`, `tier`).
+- **Bounded adaptive engine (`core/src/adaptive.rs`) + 5th profile `adaptive`** — per-peer scores for each (transport, profile) pair from real events (handshake fail, reset, timeout, dead-session drop, RTT); repeated failures or sharp RTT degradation trigger exponential cooldown (30 s → 5 min) with automatic re-probe; state persisted atomically to `adaptive-state.json` in the tunnel state dir, strictly bounded by the governor cap and pruned only by lowest value / oldest entries when tight. Pure local statistics — no self-modification, no external API. The four manual profiles (balanced, gaming, throughput, stealth) and all legacy aliases/transports are unchanged.
+- **Panel integration** — `adaptive` is valid and the default profile for newly created tunnels (existing tunnels untouched), labelled «هوشمند (تطبیقی)» with a one-line inline Persian note, and the tunnel card / health view shows governor tier, learning memory used/cap (of 15 MB) and the active adaptive choice. Default core tag is `core-v0.2.0`.
+
 ## v1.5.5 (panel) + core-v0.1.5
 
 - **Cloudflare CDN rules are now enforced** — with a **CDN IP** set the panel rejects everything that could never work: `auto` transport (its listener only serves plain `tcp`), `reverse` mode (the origin would be the Iran side), a `sni` that is blank or an IP (it silently became `www.microsoft.com`), and a tunnel port outside Cloudflare's HTTPS set (443/2053/2083/2087/2096/8443). The CDN fields only appear for **httpupgrade + direct**.

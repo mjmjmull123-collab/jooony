@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.1.5"
+	coreTagDefault  = "core-v0.2.0"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -32,6 +32,9 @@ const (
 	// connection refused while the unit still looks healthy (sessions: 0).
 	coreListenHost = "0.0.0.0"
 	coreFwdListen  = "0.0.0.0"
+	// coreProfileDefault is used only for newly created tunnels; existing
+	// tunnels keep whatever profile is stored in their meta.json.
+	coreProfileDefault = "adaptive"
 )
 
 var (
@@ -54,7 +57,7 @@ type jcMeta struct {
 	Role         string `json:"role"`        // entry (Iran) | exit (foreign)
 	Mode         string `json:"mode"`        // direct | reverse
 	Transport    string `json:"transport"`   // tcp | tls | httpupgrade | ws | auto
-	Profile      string `json:"profile"`     // balanced | fast | stealth | extreme
+	Profile      string `json:"profile"`     // adaptive | balanced | gaming | throughput | stealth (+ legacy fast/extreme)
 	TunnelPort   string `json:"tunnel_port"` // tunnel listen port on the listener side
 	Ports        string `json:"ports"`       // forwarded ports spec on the dialer side
 	Sni          string `json:"sni,omitempty"`
@@ -96,6 +99,7 @@ type jcConfig struct {
 	// Cloudflare orange-cloud/CDN HTTPS ports can terminate and forward it.
 	HttpupgradeTLS bool   `json:"httpupgrade_tls,omitempty"`
 	HealthListen   string `json:"health_listen"`
+	StateDir       string `json:"state_dir,omitempty"`
 }
 
 func readJCMeta(id string) (jcMeta, error) {
@@ -161,10 +165,10 @@ func jcDialer(role, mode string) bool {
 }
 
 // validCoreProfile reports whether the profile name is accepted by the core
-// (canonical 4 + legacy aliases fast/extreme).
+// (4 manual profiles + adaptive + legacy aliases fast/extreme).
 func validCoreProfile(profile string) bool {
 	switch strings.ToLower(strings.TrimSpace(profile)) {
-	case "balanced", "gaming", "throughput", "stealth", "fast", "extreme":
+	case "adaptive", "balanced", "gaming", "throughput", "stealth", "fast", "extreme":
 		return true
 	}
 	return false
@@ -282,7 +286,7 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		cfg.Chain = []string{"tcp", "tls", "httpupgrade", "ws"}
 	}
 	if cfg.Profile == "" {
-		cfg.Profile = "balanced"
+		cfg.Profile = coreProfileDefault
 	}
 	if cfg.Sni == "" {
 		cfg.Sni = coreSNIDefault
@@ -308,6 +312,10 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 	}
 	if healthPort > 0 {
 		cfg.HealthListen = fmt.Sprintf("127.0.0.1:%d", healthPort)
+	}
+	if m.ID != "" {
+		// Learning state (adaptive-state.json) lives inside the tunnel dir.
+		cfg.StateDir = jcDir(m.ID)
 	}
 	return cfg
 }
@@ -473,7 +481,7 @@ func coreProfiles() map[string]interface{} {
 	if out, err := runCoreBin("--list-profiles"); err == nil {
 		var j map[string]interface{}
 		if json.Unmarshal([]byte(out), &j) == nil {
-			if arr, _ := j["profiles"].([]interface{}); len(arr) == 4 {
+			if arr, _ := j["profiles"].([]interface{}); len(arr) == 5 {
 				j["source"] = "binary"
 				return j
 			}
@@ -487,12 +495,13 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.1.5",
+  "core": "0.2.0",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"throughput","label_en":"Throughput","label_fa":"پهنای باند بالا / دانلود","padding":{"min":4,"max":16},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":4,"frame_size":60000,"mux":{"stream_q":256,"out_q":1024,"max_data":65536},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}},
-    {"name":"stealth","label_en":"Stealth","label_fa":"ضد-DPI سنگین","padding":{"min":32,"max":192},"fragmentation":{"chunk":512,"jitter_ms":5},"chaff":{"min_ms":15000,"max_ms":45000},"sessions":2,"frame_size":16384,"mux":{"stream_q":96,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}}
+    {"name":"stealth","label_en":"Stealth","label_fa":"ضد-DPI سنگین","padding":{"min":32,"max":192},"fragmentation":{"chunk":512,"jitter_ms":5},"chaff":{"min_ms":15000,"max_ms":45000},"sessions":2,"frame_size":16384,"mux":{"stream_q":96,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}},
+    {"name":"adaptive","label_en":"Adaptive","label_fa":"هوشمند (تطبیقی)","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}}
   ],
   "aliases": {"fast": "gaming", "extreme": "stealth"}
 }`
@@ -538,6 +547,17 @@ func jcSystemState(id string) (bool, string) {
 		st = "inactive"
 	}
 	return st == "active", st
+}
+
+// jcExtractGovAdaptive pulls the Resource Governor and adaptive summary
+// objects out of a core health payload (nil when the core predates 0.2.0).
+func jcExtractGovAdaptive(hj map[string]interface{}) (map[string]interface{}, map[string]interface{}) {
+	if hj == nil {
+		return nil, nil
+	}
+	gov, _ := hj["governor"].(map[string]interface{})
+	ad, _ := hj["adaptive"].(map[string]interface{})
+	return gov, ad
 }
 
 func jcFetchHealth(port int) (map[string]interface{}, string) {
@@ -762,6 +782,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 	for _, m := range listJCMetas() {
 		active, st := jcSystemState(m.ID)
 		activeTransport, sessions := "", 0
+		var gov, adaptive map[string]interface{}
 		if active && m.HealthPort > 0 {
 			if hj, herr := jcFetchHealth(m.HealthPort); herr == "" {
 				if v, ok := hj["active_transport"].(string); ok {
@@ -770,9 +791,10 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 				if v, ok := hj["sessions"].(float64); ok {
 					sessions = int(v)
 				}
+				gov, adaptive = jcExtractGovAdaptive(hj)
 			}
 		}
-		out = append(out, map[string]interface{}{
+		row := map[string]interface{}{
 			"id": m.ID, "name": m.Name, "role": m.Role, "mode": m.Mode,
 			"transport": m.Transport, "active_transport": activeTransport, "sessions": sessions,
 			"profile": m.Profile, "tunnel_port": m.TunnelPort,
@@ -780,7 +802,14 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"peer_node_id": m.PeerNodeID, "peer_node_ip": m.PeerNodeIP, "peer_paired": m.PeerPaired,
 			"health_port": m.HealthPort, "unit": jcUnitName(m.ID), "active": active, "state": st,
 			"updated": m.Updated, "created": m.Created,
-		})
+		}
+		if gov != nil {
+			row["governor"] = gov
+		}
+		if adaptive != nil {
+			row["adaptive"] = adaptive
+		}
+		out = append(out, row)
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "tunnels": out})
 }
@@ -829,10 +858,10 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	profile := strings.ToLower(strings.TrimSpace(req.Profile))
 	if profile == "" {
-		profile = "balanced"
+		profile = coreProfileDefault
 	}
 	if !validCoreProfile(profile) {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "profile must be balanced|gaming|throughput|stealth (legacy: fast|extreme)"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "profile must be adaptive|balanced|gaming|throughput|stealth (legacy: fast|extreme)"})
 		return
 	}
 	portNum, err := strconv.Atoi(strings.TrimSpace(req.TunnelPort))
