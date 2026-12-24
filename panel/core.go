@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.3.0"
+	coreTagDefault  = "core-v0.3.1"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -313,10 +313,11 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		WsPath:    m.WsPath,
 		Alpn:      coreALPNDefault,
 	}
-	// CDN (orange cloud) serves TLS on its HTTPS ports; httpupgrade alone is
-	// plaintext HTTP, so when a clean CDN IP is set we wrap it in TLS with the
-	// domain as SNI + Host (core >= 0.1.4).
-	if strings.TrimSpace(m.CdnIP) != "" && (cfg.Transport == "httpupgrade" || cfg.Transport == "auto") {
+	// CDN (orange cloud) serves TLS on its HTTPS ports: whenever SNI is set
+	// the httpupgrade/auto listener speaks TLS to Cloudflare (SNI + Host =
+	// domain) even with no clean CDN IP (domain-only — Cloudflare resolves
+	// the IP itself). httpupgrade without SNI stays plaintext.
+	if strings.TrimSpace(m.Sni) != "" && (cfg.Transport == "httpupgrade" || cfg.Transport == "auto") {
 		cfg.HttpupgradeTLS = true
 	}
 	if cfg.Transport == "" {
@@ -553,7 +554,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.3.0",
+  "core": "0.3.1",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
