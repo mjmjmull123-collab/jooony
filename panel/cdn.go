@@ -138,8 +138,8 @@ func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
 	res.TlsMs = msSince(start)
 	var key [16]byte
 	_, _ = rand.Read(key[:])
-	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n",
-		path, strings.TrimSpace(sni), base64.StdEncoding.EncodeToString(key[:]))
+	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Extensions: permessage-deflate\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nAccept-Language: en-US,en;q=0.9\r\nCache-Control: no-cache\r\nPragma: no-cache\r\nOrigin: https://%s\r\nReferer: https://%s/\r\n\r\n",
+		path, strings.TrimSpace(sni), base64.StdEncoding.EncodeToString(key[:]), bare, bare)
 	if _, err := tc.Write([]byte(req)); err != nil {
 		res.RttMs = msSince(start)
 		res.Error = cdnErrText("write", err)
@@ -213,13 +213,36 @@ func cdnProbeTargets(cdnIP, sni string, port int) ([]string, string) {
 	if !cfHTTPSPorts[port] {
 		return nil, "پورت تانل با CDN باید یکی از پورت‌های HTTPS کلودفلر باشد: 443، 2053، 2083، 2087، 2096، 8443"
 	}
+	var targets []string
+	seen := map[string]bool{}
+	add := func(ip string) {
+		ip = strings.TrimSpace(ip)
+		if ip == "" || seen[ip] {
+			return
+		}
+		seen[ip] = true
+		targets = append(targets, ip)
+	}
 	if cdnIP = strings.TrimSpace(cdnIP); cdnIP != "" {
 		if net.ParseIP(cdnIP) == nil {
 			return nil, "آی‌پی تمیز کلودفلر نامعتبر است"
 		}
-		return []string{cdnIP}, ""
+		add(cdnIP)
 	}
-	return cfEdgeIPs, ""
+	// Resolve the SNI domain's real Cloudflare edge/A IPs as well, so the user
+	// sees whether the domain itself reaches the origin cleanly (not just the
+	// curated clean-edge candidates). Fall back to cfEdgeIPs when nothing resolves.
+	if sni != "" {
+		if ips, err := net.LookupHost(sni); err == nil {
+			for _, ip := range ips {
+				add(ip)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		targets = cfEdgeIPs
+	}
+	return targets, ""
 }
 
 // POST /api/core/cdn-scan {entry_id, cdn_ip, sni, tunnel_port, ws_path}
