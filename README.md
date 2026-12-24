@@ -1,6 +1,6 @@
 # jooony-panel — v1.7.2
 
-Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (Rust, anti-DPI).
+Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
 نسخهٔ فارسی: [README_FA.md](README_FA.md) · تاریخچهٔ نسخه‌ها: [CHANGELOG.md](CHANGELOG.md)
@@ -26,7 +26,7 @@ Removes **only** `jooony-panel`, `sb-tunnel`, `/opt/sb-tunnel`, and `/usr/local/
 | | |
 |---|---|
 | **Panel** | 5-step paired tunnel wizard with live pair probe · VLESS+Reality, Hysteria2, AnyTLS, SNI-Spoof engines · multi-port & range forwarding · SNI scanner · smart 3-mode watchdog · honest Reports tab · mobile-first fa/en UI · update check + apply |
-| **«هسته جونی»** | jooony-core (Rust) tunnels in `jc-tun-*` · `direct` / `reverse` · `tcp`/`tls`/`httpupgrade`/`ws`/`auto` · 4 profiles: عادی (balanced) / گیمینگ (gaming) / پهنای‌باند بالا (throughput) / ضد-DPI سنگین (stealth) · live traffic strip (real Mbps, connections, state) · binary install from GitHub Releases |
+| **«هسته جووونی»** | jooony-core (Rust) paired Iran ⇄ Foreign tunnels in `jc-tun-*` · `direct` / `reverse` · pluggable transports · live traffic strip · binary install from GitHub Releases |
 
 ## Multi-node in 1 line
 
@@ -50,5 +50,5 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 `core/` (jooony-core) is under the PolyForm Noncommercial License 1.0.0
 (see `core/LICENSE`): free for personal / non-commercial use with attribution;
 commercial use, resale, or bundling into paid panels requires written permission
-from the author (commercial licensing available on request).
+commercial licensing is available on request: https://github.com/mjmjmull123-collab/jooony/issues.
 `panel/` is NOT covered by this license; it remains under its own terms.

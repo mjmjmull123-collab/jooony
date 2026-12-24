@@ -1,16 +1,13 @@
-# jooony-core (هسته جونی)
+# jooony-core (هسته جووونی)
 
 **License:** `core/` is under the PolyForm Noncommercial License 1.0.0 (see `core/LICENSE`).
 Commercial use, resale, or bundling into paid panels requires written permission from the author;
-commercial licensing is available on request. `panel/` is NOT covered by this license.
+commercial licensing is available on request: https://github.com/mjmjmull123-collab/jooony/issues.
+`panel/` is NOT covered by this license.
 
-Compact chameleon tunnel core. Independent crate inside this repo; it does not
-touch the Go panel under `panel/`.
-
-- Inner security: `snow` Noise_IK_25519_ChaChaPoly_BLAKE2s (keypair + optional PSK bound as prologue). Invalid handshakes are closed silently.
-- Multiplexing: framed mux (`src/mux.rs`) — many TCP streams over a few encrypted sessions (`sessions` pool).
-- Outer transports: `tcp`, `tls` (tokio-rustls, configurable SNI/ALPN, self-signed fallback), `httpupgrade` (HTTP/1.1 Upgrade), `ws` (WebSocket), `auto` (ordered fallback chain).
-- Anti-DPI: profile-driven record padding, optional write fragmentation + jitter, optional idle chaff.
+jooony-core is the optional Rust tunnel core for paired Iran ⇄ Foreign tunnels, with framed
+multiplexed streams over encrypted sessions and pluggable transports. It does not touch
+the Go panel under `panel/`.
 
 ## Directions
 
