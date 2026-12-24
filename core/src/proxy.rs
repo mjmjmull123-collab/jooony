@@ -82,9 +82,6 @@ pub async fn run(cfg: Config) -> Result<()> {
     let dialer = cfg.is_dialer()?;
     let pool = Arc::new(Pool::default());
     let sessions = Arc::new(AtomicUsize::new(0));
-    // active_transport tracks which transport is actually carrying sessions
-    // (for `auto` mode this is the inner transport that last dialed OK).
-    let active_transport = Arc::new(std::sync::Mutex::new(names.join(",").to_string()));
 
     println!(
         "jooony-core {} role={} mode={} side={} transport={} profile={} listen={} peer={}",
@@ -106,7 +103,7 @@ pub async fn run(cfg: Config) -> Result<()> {
             profile: profile.name.to_string(),
             sessions: sessions.clone(),
             started: Instant::now(),
-            active_transport: active_transport.clone(),
+            tr: tr.clone(),
         };
         let addr = cfg.health_listen.trim().to_string();
         tokio::spawn(async move {
@@ -116,11 +113,10 @@ pub async fn run(cfg: Config) -> Result<()> {
         });
     }
 
-    let active = Some(active_transport);
     if cfg.role == "entry" {
-        run_entry(cfg, dpi, keys, tr, dialer, pool, sessions, active).await
+        run_entry(cfg, dpi, keys, tr, dialer, pool, sessions).await
     } else {
-        run_exit(cfg, dpi, keys, tr, dialer, sessions, active).await
+        run_exit(cfg, dpi, keys, tr, dialer, sessions).await
     }
 }
 
@@ -133,14 +129,8 @@ async fn dial_session(
     keys: &Keys,
     dpi: &DpiParams,
     role: &str,
-    active: Option<&std::sync::Mutex<String>>,
 ) -> Result<MuxSession> {
     let io = tr.dial(peer).await.context("transport dial")?;
-    if let Some(a) = active {
-        if let Some(name) = tr.active() {
-            *a.lock().unwrap_or_else(|e| e.into_inner()) = name.to_string();
-        }
-    }
     let sec = secure::wrap(io, keys.clone(), true, dpi.clone())
         .await
         .context("noise handshake")?;
@@ -157,7 +147,6 @@ async fn run_entry(
     dialer: bool,
     pool: Arc<Pool>,
     sessions: Arc<AtomicUsize>,
-    active: Option<std::sync::Arc<std::sync::Mutex<String>>>,
 ) -> Result<()> {
     let ports = cfg.fwd_ports_parsed().context("fwd_ports")?;
     if ports.is_empty() {
@@ -175,14 +164,9 @@ async fn run_entry(
             let dpi = dpi.clone();
             let pool = pool.clone();
             let sessions = sessions.clone();
-            let active = active.clone();
             tunnel_joins.push(tokio::spawn(async move {
                 loop {
-                    let active_ref = active.as_ref();
-                    match dial_session(
-                        &tr, &cfg.peer, &keys, &dpi, "entry",
-                        active_ref,
-                    ).await {
+                    match dial_session(&tr, &cfg.peer, &keys, &dpi, "entry").await {
                         Ok(sess) => {
                             pool.add(sess.handle.clone());
                             sessions.fetch_add(1, Ordering::Relaxed);
@@ -303,7 +287,6 @@ async fn run_exit(
     tr: Arc<dyn Transport>,
     dialer: bool,
     sessions: Arc<AtomicUsize>,
-    active: Option<std::sync::Arc<std::sync::Mutex<String>>>,
 ) -> Result<()> {
     if dialer {
         // reverse mode: exit dials entry, then accepts the streams entry opens
@@ -314,11 +297,9 @@ async fn run_exit(
             let keys = keys.clone();
             let dpi = dpi.clone();
             let sessions = sessions.clone();
-            let active = active.clone();
             joins.push(tokio::spawn(async move {
                 loop {
-                    let active_ref = active.as_ref();
-                    match dial_session(&tr, &cfg.peer, &keys, &dpi, "exit", active_ref).await {
+                    match dial_session(&tr, &cfg.peer, &keys, &dpi, "exit").await {
                         Ok(sess) => {
                             sessions.fetch_add(1, Ordering::Relaxed);
                             serve_exit(sess).await;
@@ -384,7 +365,7 @@ struct Health {
     profile: String,
     sessions: Arc<AtomicUsize>,
     started: Instant,
-    active_transport: Arc<std::sync::Mutex<String>>,
+    tr: Arc<dyn Transport>,
 }
 
 async fn health_server(addr: &str, st: Health) -> Result<()> {
@@ -403,10 +384,11 @@ async fn health_server(addr: &str, st: Health) -> Result<()> {
         tokio::spawn(async move {
             let mut buf = [0u8; 1024];
             let _ = tokio::time::timeout(Duration::from_secs(2), s.read(&mut buf)).await;
-            let active = st.active_transport
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            // Active transport is what the sessions actually ride on. For a
+            // fixed transport this equals `transport`; for `auto` the core
+            // reports the inner transport that last established a session
+            // (listener side: the first chain entry it is serving on).
+            let active = st.tr.active().unwrap_or("").to_string();
             let body = serde_json::json!({
                 "ok": true,
                 "core": crate::VERSION,
@@ -641,5 +623,40 @@ mod tests {
         eh.abort();
         xh.abort();
         tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[cfg(test)]
+mod health_tests {
+    use super::*;
+
+    /// Health JSON must report the transport the sessions actually ride on.
+    #[tokio::test]
+    async fn health_reports_active_transport() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let st = Health {
+            role: "entry".into(),
+            mode: "direct".into(),
+            transport: "tcp".into(),
+            profile: "balanced".into(),
+            sessions: Arc::new(AtomicUsize::new(0)),
+            started: Instant::now(),
+            tr: Arc::new(crate::transport::TcpTransport),
+        };
+        tokio::spawn(health_server(&format!("127.0.0.1:{port}"), st));
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        s.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+        let mut buf = Vec::new();
+        let _ = s.read_to_end(&mut buf).await;
+        let txt = String::from_utf8_lossy(&buf);
+        assert!(
+            txt.contains("\"active_transport\":\"tcp\""),
+            "health body missing active_transport: {txt}"
+        );
     }
 }

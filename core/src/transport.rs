@@ -525,7 +525,11 @@ impl Transport for AutoTransport {
     }
     fn active(&self) -> Option<&'static str> {
         let g = self.active.lock().unwrap_or_else(|e| e.into_inner());
-        g.as_ref().and_then(|&i| self.chain.get(i)).map(|t| t.name())
+        match *g {
+            Some(i) => self.chain.get(i).map(|t| t.name()),
+            // listener side with `auto` serves on chain[0] (see listen())
+            None => self.chain.first().map(|t| t.name()),
+        }
     }
     fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
         Box::pin(async move {
@@ -533,7 +537,7 @@ impl Transport for AutoTransport {
             for (i, t) in self.chain.iter().enumerate() {
                 match t.dial(addr).await {
                     Ok(io) => {
-                        let g = self.active.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut g = self.active.lock().unwrap_or_else(|e| e.into_inner());
                         *g = Some(i);
                         return Ok(io);
                     }
