@@ -2,6 +2,24 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## v1.5.3 (panel) + core-v0.1.3
+
+- **Live network topology card** at the top of the dashboard (Warm Daylight): Iran (entry) node card on the right, Foreign (exit) node card on the left with live CPU/RAM %, online dots, and an SVG dual-lane curved bridge with CSS/SMIL animated flow dots (green outbound, amber inbound). Floating real metric badges show total live throughput, active connection count and measured RTT — `—` when unavailable, never invented numbers.
+- **Compact live tunnel rows** for both `sb-tun-*` and `jc-tun-*`: engine type, direction (مستقیم / معکوس), active transport badge (`auto → tls`), live throughput, connection count, RTT and a lightweight inline SVG sparkline built from the last 15 real browser-side samples.
+- **Real `active_transport` reporting** — `jooony-core` now reports the transport actually carrying sessions in its health JSON (`active_transport`, e.g. `tcp`, `tls`, `httpupgrade`); the panel shows `auto → <active_transport>` on the tunnel card and dashboard row.
+- **Cloudflare CDN support** for `httpupgrade` / `auto`: optional **Host / SNI** (orange-cloud domain) and **CDN IP** fields. When a CDN IP is set the dialer connects TCP to that IP while TLS SNI and HTTP Host stay the domain; the listener side is unchanged.
+- **Clean-IP scanner** — «اسکن آی‌پی تمیز» runs a real TCP/443 + TLS handshake probe (~2s timeout, concurrency capped at 4) against a small built-in set of Cloudflare IPv4 anycast ranges **from the entry (Iran) node** and returns the 5 fastest reachable IPs with measured RTT; clicking one fills the CDN IP field.
+
+## v1.5.2 (panel) + core-v0.1.2
+
+- **Critical reverse-mode fix in `jooony-core` 0.1.2** — forward listeners (`fwd_ports`) are now bound only on `role=entry`, never on the exit node, in both `direct` and `reverse` modes (fixes `bind forward listener 0.0.0.0:2340: Address in use` against local services like 3x-ui). The exit always dials `127.0.0.1:<port>`. Regression test covers a mock backend already owning the exit's forwarded port.
+- **4 distinct profiles** — `balanced` (عادی), `gaming` (گیمینگ / پینگ پایین), `throughput` (پهنای باند بالا / دانلود), `stealth` (ضد-DPI سنگین); `fast` / `extreme` remain accepted as legacy aliases with dynamic Persian explanations and built-in auto-tuned mux.
+- **Live traffic strip** — real per-link throughput from kernel counters (`ss -tInp` byte deltas), active connection counts (established sockets / health sessions) for both `sb-tun-*` and `jc-tun-*`, online/degraded/offline dots, `—` when unknown.
+
+## v1.5.1 (panel)
+
+- «هسته جونی» tab polish and core installation UX improvements.
+
 ## v1.5.0 (panel)
 
 - **New «هسته جونی» (jooony-core) tab** — a separate, compact tab in the Warm Daylight navigation (now 5 short tabs: Dashboard / Core / Servers / Settings / Reports) for running the Rust chameleon core alongside existing tunnels. Existing sing-box / anytls / reality / sni-spoof / hysteria2 tunnels are untouched.

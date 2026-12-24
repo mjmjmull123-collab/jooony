@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.1.2"
+	coreTagDefault  = "core-v0.1.3"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -58,6 +58,7 @@ type jcMeta struct {
 	TunnelPort   string `json:"tunnel_port"` // tunnel listen port on the listener side
 	Ports        string `json:"ports"`       // forwarded ports spec on the dialer side
 	Sni          string `json:"sni,omitempty"`
+	CdnIP        string `json:"cdn_ip,omitempty"` // clean Cloudflare IP the dialer connects to (SNI stays Sni)
 	WsPath       string `json:"ws_path,omitempty"`
 	PeerIP       string `json:"peer_ip,omitempty"` // other side's IP (dialer peer)
 	Key          string `json:"key"`
@@ -242,7 +243,13 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		cfg.WsPath = coreWSDefault
 	}
 	if jcDialer(m.Role, m.Mode) {
-		cfg.Peer = net.JoinHostPort(m.PeerIP, m.TunnelPort)
+		// CDN mode (httpupgrade/auto behind Cloudflare): dial the clean CDN IP
+		// while TLS SNI + HTTP Host stay the orange-cloud domain in `sni`.
+		dialHost := m.PeerIP
+		if ip := strings.TrimSpace(m.CdnIP); ip != "" {
+			dialHost = ip
+		}
+		cfg.Peer = net.JoinHostPort(dialHost, m.TunnelPort)
 	} else {
 		cfg.Listen = net.JoinHostPort(coreListenHost, m.TunnelPort)
 	}
@@ -432,7 +439,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.1.2",
+  "core": "0.1.3",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -603,6 +610,8 @@ func apiCoreDispatch(w http.ResponseWriter, r *http.Request, p string) {
 		apiCoreDeleteHandler(w, r)
 	case "core/tunnels/ping":
 		apiCorePingHandler(w, r)
+	case "core/cdn-scan":
+		apiCoreCDNScanHandler(w, r)
 	case "core/health":
 		apiCoreHealthHandler(w, r)
 	default:
@@ -685,10 +694,22 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]interface{}{}
 	for _, m := range listJCMetas() {
 		active, st := jcSystemState(m.ID)
+		activeTransport, sessions := "", 0
+		if active && m.HealthPort > 0 {
+			if hj, herr := jcFetchHealth(m.HealthPort); herr == "" {
+				if v, ok := hj["active_transport"].(string); ok {
+					activeTransport = v
+				}
+				if v, ok := hj["sessions"].(float64); ok {
+					sessions = int(v)
+				}
+			}
+		}
 		out = append(out, map[string]interface{}{
 			"id": m.ID, "name": m.Name, "role": m.Role, "mode": m.Mode,
-			"transport": m.Transport, "profile": m.Profile, "tunnel_port": m.TunnelPort,
-			"ports": m.Ports, "sni": m.Sni, "ws_path": m.WsPath, "peer_ip": m.PeerIP,
+			"transport": m.Transport, "active_transport": activeTransport, "sessions": sessions,
+			"profile": m.Profile, "tunnel_port": m.TunnelPort,
+			"ports": m.Ports, "sni": m.Sni, "cdn_ip": m.CdnIP, "ws_path": m.WsPath, "peer_ip": m.PeerIP,
 			"peer_node_id": m.PeerNodeID, "peer_node_ip": m.PeerNodeIP, "peer_paired": m.PeerPaired,
 			"health_port": m.HealthPort, "unit": jcUnitName(m.ID), "active": active, "state": st,
 			"updated": m.Updated, "created": m.Created,
@@ -716,6 +737,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		TunnelPort string `json:"tunnel_port"`
 		Ports      string `json:"ports"`
 		Sni        string `json:"sni"`
+		CdnIP      string `json:"cdn_ip"`
 		WsPath     string `json:"ws_path"`
 		EntryID    string `json:"entry_id"`
 		ExitID     string `json:"exit_id"`
@@ -759,6 +781,11 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	wsPath := strings.TrimSpace(req.WsPath)
 	if wsPath != "" && !strings.HasPrefix(wsPath, "/") {
 		wsPath = "/" + wsPath
+	}
+	cdnIP := strings.TrimSpace(req.CdnIP)
+	if cdnIP != "" && net.ParseIP(cdnIP) == nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "آی‌پی تمیز کلودفلر نامعتبر است"})
+		return
 	}
 	entryID := strings.TrimSpace(req.EntryID)
 	exitID := strings.TrimSpace(req.ExitID)
@@ -841,7 +868,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	common := jcMeta{
 		Name: name, Mode: mode, Transport: transport, Profile: profile,
 		TunnelPort: strings.TrimSpace(req.TunnelPort), Ports: ports,
-		Sni: strings.TrimSpace(req.Sni), WsPath: wsPath, Psk: psk,
+		Sni: strings.TrimSpace(req.Sni), CdnIP: cdnIP, WsPath: wsPath, Psk: psk,
 		PeerPaired: true,
 	}
 	entryM := common

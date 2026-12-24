@@ -559,6 +559,53 @@ details.acc[open] > summary{margin-bottom:10px}
 .live-arrow{color:var(--accent);font-weight:700}
 .live-metric{margin-inline-start:auto;font-size:12.5px;font-weight:800;color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
 .live-conns{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.live-spark{width:92px;height:26px;flex:0 0 auto}
+.live-spark polyline{fill:none;stroke:var(--ok);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.live-badge{font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:var(--accent-tint);border:1px solid #F1D6BF;color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;white-space:nowrap}
+.live-badge.muted-badge{background:var(--bg2);border-color:var(--stroke2);color:var(--muted)}
+.live-dir{font-size:11px;color:var(--muted);white-space:nowrap}
+.live-rtt{font-size:11.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;white-space:nowrap}
+/* ---------- Live topology card ---------- */
+.topo-card{margin-bottom:12px;padding:16px 16px 14px}
+.topo-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.topo-head .card-title{margin-bottom:0}
+.topo-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:var(--bg2);border:1px solid var(--stroke2);color:var(--muted);margin-inline-start:auto}
+.topo-status.online{background:var(--ok-tint);border-color:#B7E4D0;color:var(--ok)}
+.topo-status.degraded{background:var(--warn-tint);border-color:#F1D6BF;color:var(--warn)}
+.topo-status.offline{background:var(--bad-tint);border-color:#F6C9C9;color:var(--bad)}
+.topo-stage{display:grid;grid-template-columns:minmax(150px,1fr) minmax(190px,1.5fr) minmax(150px,1fr);align-items:center;gap:10px}
+.topo-node{position:relative;border:1px solid var(--stroke);border-radius:14px;background:var(--glass2);padding:12px 13px;min-width:0}
+.topo-node-role{font-size:10.5px;font-weight:800;letter-spacing:.02em;color:var(--accent);margin-bottom:6px}
+.topo-node-role.foreign{color:#0E7490}
+.topo-node-head{display:flex;align-items:center;gap:7px;min-width:0}
+.topo-node-name{font-weight:800;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topo-node-ip{font-size:11.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;margin:2px 0 8px}
+.topo-meters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.topo-meter{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:11px;color:var(--muted);background:#fff;border:1px solid var(--stroke);border-radius:9px;padding:4px 8px}
+.topo-meter b{color:var(--fg);font-weight:800;font-size:11.5px}
+.topo-bridge{position:relative;height:118px;min-width:0}
+.topo-svg{width:100%;height:100%;display:block;overflow:visible}
+.topo-lane{fill:none;stroke-width:1.6;stroke-dasharray:4 5;opacity:.55}
+.topo-lane.out{stroke:var(--ok)}
+.topo-lane.in{stroke:var(--accent)}
+.topo-flow{animation:none}
+.topo-flow.out{fill:var(--ok)}
+.topo-flow.in{fill:var(--accent)}
+.topo-flow.o2{opacity:.55}
+.topo-flow.i2{opacity:.55}
+.topo-badges{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;pointer-events:none}
+.topo-badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;color:var(--fg);background:#fff;border:1px solid var(--stroke2);border-radius:999px;padding:2px 10px;box-shadow:0 1px 2px rgba(31,36,33,.05);white-space:nowrap}
+.topo-badge b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;direction:ltr;color:var(--accent)}
+.topo-badge.rate b{color:var(--ok)}
+.topo-badge small{font-size:10px;font-weight:700;color:var(--muted)}
+.live-subhead{font-size:11.5px;font-weight:800;color:var(--muted);margin:2px 0 8px}
+@media (max-width:640px){
+  .topo-stage{grid-template-columns:1fr;gap:8px}
+  .topo-bridge{height:84px;order:2}
+  .topo-node{order:1}
+  .topo-node.exit-node{order:3}
+  .live-spark{width:70px}
+}
 </style>
 </head>
 <body>
@@ -587,7 +634,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.5.2</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.5.3</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -609,6 +656,57 @@ details.acc[open] > summary{margin-bottom:10px}
 
     <!-- Dashboard -->
     <section class="panel active" id="panel-overview">
+      <div class="card topo-card" id="topoCard">
+        <div class="topo-head">
+          <div class="card-title" data-i18n="topoTitle">توپولوژی زنده شبکه</div>
+          <span class="topo-status offline" id="topoStatus"><span class="live-dot offline" id="topoStatusDot"></span><span id="topoStatusText">—</span></span>
+          <span class="chip ltr-num" id="topoUpdated">—</span>
+        </div>
+        <div class="topo-stage">
+          <div class="topo-node" id="topoIranNode">
+            <div class="topo-node-role" data-i18n="topoIranLbl">ایران (ورود)</div>
+            <div class="topo-node-head"><span class="live-dot offline" id="topoIranDot"></span><span class="topo-node-name ltr-num" id="topoIranName">—</span></div>
+            <div class="topo-node-ip ltr-num" id="topoIranIp">—</div>
+            <div class="topo-meters">
+              <div class="topo-meter"><span>CPU</span><b class="ltr-num" id="topoIranCpu">—</b></div>
+              <div class="topo-meter"><span>RAM</span><b class="ltr-num" id="topoIranRam">—</b></div>
+            </div>
+          </div>
+          <div class="topo-bridge" aria-hidden="true">
+            <svg class="topo-svg" viewBox="0 0 300 118" preserveAspectRatio="none">
+              <path class="topo-lane out" d="M4 38 C 80 4, 220 4, 296 38"/>
+              <path class="topo-lane in" d="M4 80 C 80 114, 220 114, 296 80"/>
+              <circle class="topo-flow out" r="3.5"><animateMotion dur="2.6s" repeatCount="indefinite" path="M4 38 C 80 4, 220 4, 296 38"/></circle>
+              <circle class="topo-flow out o2" r="2.6"><animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite" path="M4 38 C 80 4, 220 4, 296 38"/></circle>
+              <circle class="topo-flow in" r="3.5"><animateMotion dur="2.9s" repeatCount="indefinite" path="M296 80 C 220 114, 80 114, 4 80"/></circle>
+              <circle class="topo-flow in i2" r="2.6"><animateMotion dur="2.9s" begin="1.45s" repeatCount="indefinite" path="M296 80 C 220 114, 80 114, 4 80"/></circle>
+            </svg>
+            <div class="topo-badges">
+              <span class="topo-badge rate"><b id="topoRate">—</b><small data-i18n="topoRateLbl">سرعت زنده</small></span>
+              <span class="topo-badge"><b id="topoConns">—</b><small data-i18n="topoConnsLbl">اتصال فعال</small></span>
+              <span class="topo-badge"><b id="topoRtt">—</b><small data-i18n="topoRttLbl">RTT</small></span>
+            </div>
+          </div>
+          <div class="topo-node exit-node" id="topoExitNode">
+            <div class="topo-node-role foreign" data-i18n="topoForeignLbl">خارج (خروج)</div>
+            <div class="topo-node-head"><span class="live-dot offline" id="topoExitDot"></span><span class="topo-node-name ltr-num" id="topoExitName">—</span></div>
+            <div class="topo-node-ip ltr-num" id="topoExitIp">—</div>
+            <div class="topo-meters">
+              <div class="topo-meter"><span>CPU</span><b class="ltr-num" id="topoExitCpu">—</b></div>
+              <div class="topo-meter"><span>RAM</span><b class="ltr-num" id="topoExitRam">—</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card live-strip" id="liveStripCard">
+        <div class="live-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="liveTitle">ترافیک زنده لینک‌ها</div>
+          <span class="chip ltr-num" id="liveUpdated">—</span>
+        </div>
+        <div id="liveRows" class="live-rows"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div>
+
       <div class="grid g2 dash-grid">
         <div class="card dash-card" id="dashLocalCard">
           <div class="dash-head">
@@ -663,14 +761,6 @@ details.acc[open] > summary{margin-bottom:10px}
             <span id="diagRtt" class="ltr-num" style="font-size:11.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace">RTT: — ms</span>
           </div>
         </div>
-      </div>
-
-      <div class="card live-strip" id="liveStripCard">
-        <div class="live-head">
-          <div class="card-title" style="margin-bottom:0" data-i18n="liveTitle">ترافیک زنده لینک‌ها</div>
-          <span class="chip ltr-num" id="liveUpdated">—</span>
-        </div>
-        <div id="liveRows" class="live-rows"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
       </div>
 
       <div class="refresh-bar">
@@ -866,7 +956,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.2"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.3"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -887,8 +977,15 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
           <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
-          <div class="field hidden" id="jcSniField"><label data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
+          <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
           <div class="field hidden" id="jcWsField"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
+          <div class="field hidden" id="jcCdnIpField"><label data-i18n="jcCdnIpL">آی‌پی تمیز کلودفلر (CDN IP — اختیاری)</label>
+            <div style="display:flex;gap:6px">
+              <input id="jcCdnIp" placeholder="104.16.132.229" dir="ltr">
+              <button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcScanCdn(this)" data-i18n="jcCdnScanBtn">اسکن آی‌پی تمیز</button>
+            </div>
+          </div>
+          <div class="jc-full hidden" id="jcCdnResBox"><div id="jcCdnRes" class="hint"></div></div>
           <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
           <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
           <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
@@ -1105,6 +1202,11 @@ var I18N = {
     jcDescThroughput:"پهنای باند بالا / دانلود: نشست/پول بیشتر (۴)، صف‌های Mux بزرگ‌تر و فریم ۶۰KB، بدون فرگمنت و Padding حداقلی — بهترین سرعت دانلود.",
     jcDescStealth:"ضد-DPI سنگین: Padding تصادفی (۳۲–۱۹۲)، Jitter فرگمنت، فرگمنت ۵۱۲ بایتی و Chaff دوره‌ای — بیشترین مقاومت در برابر DPI با مصرف CPU/RAM بیشتر.",
     liveTitle:"ترافیک زنده لینک‌ها", liveNoLinks:"تانلی برای نمایش نیست", liveConn:"اتصال", liveRate:"نرخ", liveUpdated:"به‌روزرسانی",
+    topoTitle:"توپولوژی زنده شبکه", topoIranLbl:"ایران (ورود)", topoForeignLbl:"خارج (خروج)", topoRateLbl:"سرعت زنده", topoConnsLbl:"اتصال فعال", topoRttLbl:"RTT",
+    topoStOnline:"آنلاین • لینک پایدار", topoStDegraded:"کاهش کیفیت", topoStOffline:"آفلاین",
+    dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
+    jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
+    jcCdnScanBtn:"اسکن آی‌پی تمیز", jcCdnScanning:"در حال اسکن…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
@@ -1281,6 +1383,11 @@ var I18N = {
     jcDescThroughput:"Throughput / download: larger session pool (4), bigger Mux queues and 60KB frames, no fragmentation, minimal padding — best download speed.",
     jcDescStealth:"Heavy anti-DPI: random padding (32–192), fragment jitter, 512 B fragmentation and periodic chaff — strongest DPI resistance at higher CPU/RAM cost.",
     liveTitle:"Live link traffic", liveNoLinks:"No tunnels to show", liveConn:"conn", liveRate:"rate", liveUpdated:"updated",
+    topoTitle:"Live network topology", topoIranLbl:"Iran (entry)", topoForeignLbl:"Foreign (exit)", topoRateLbl:"live rate", topoConnsLbl:"active conns", topoRttLbl:"RTT",
+    topoStOnline:"Online • stable link", topoStDegraded:"Degraded", topoStOffline:"Offline",
+    dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
+    jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
+    jcCdnScanBtn:"Scan clean IPs", jcCdnScanning:"Scanning…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
@@ -1612,23 +1719,61 @@ function jcRenderProfiles(selected){
 }
 function jcApplyTransportUI(fill){
   var tr = jcVal("jcTransport");
+  var d = I18N[lang] || {};
   var sniF = document.getElementById("jcSniField"), wsF = document.getElementById("jcWsField");
+  var cdnF = document.getElementById("jcCdnIpField"), cdnBox = document.getElementById("jcCdnResBox");
   var showSni = (tr === "tls" || tr === "httpupgrade" || tr === "ws" || tr === "auto");
   var showWs = (tr === "httpupgrade" || tr === "ws" || tr === "auto");
+  var showCdn = (tr === "httpupgrade" || tr === "auto");
   if(sniF) sniF.classList.toggle("hidden", !showSni);
   if(wsF) wsF.classList.toggle("hidden", !showWs);
+  if(cdnF) cdnF.classList.toggle("hidden", !showCdn);
+  if(cdnBox && !showCdn) cdnBox.classList.add("hidden");
+  var sl = document.getElementById("jcSniLabel");
+  if(sl) sl.textContent = showCdn ? (d.jcCdnHostL || "Host / SNI") : (d.jcSniL || "SNI");
   if(fill){
     var sni = document.getElementById("jcSni"), ws = document.getElementById("jcWsPath");
-    if(showSni && sni && !sni.value.trim()) sni.value = "www.microsoft.com";
+    if(showSni && sni && !sni.value.trim()) sni.value = showCdn ? "" : "www.microsoft.com";
     if(showWs && ws && !ws.value.trim()) ws.value = "/jooony";
   }
+}
+function jcScanCdn(btn){
+  var d = I18N[lang] || {};
+  var box = document.getElementById("jcCdnRes"), wrap = document.getElementById("jcCdnResBox");
+  if(!box) return;
+  if(wrap) wrap.classList.remove("hidden");
+  if(btn) btn.disabled = true;
+  box.style.color = "var(--muted)";
+  box.textContent = d.jcCdnScanning || "…";
+  fetch("/api/core/cdn-scan", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+    body: JSON.stringify({entry_id: jcVal("jcEntry")})})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || !j.ok){ box.style.color = "var(--bad)"; box.textContent = (d.jcCdnFail || "error: ") + ((j && j.error) || "error"); return; }
+    var res = Array.isArray(j.results) ? j.results : [];
+    if(!res.length){ box.style.color = "var(--warn)"; box.textContent = d.jcCdnNoRes || "—"; return; }
+    box.style.color = "var(--muted)";
+    box.innerHTML = '<div style="margin-bottom:4px">' + esc(d.jcCdnPick || "") + '</div>' +
+      res.map(function(r){
+        return '<div class="bench-row" style="cursor:pointer;margin-bottom:4px;padding:6px 10px" onclick="jcPickCdn(\'' + esc(String(r.ip).replace(/'/g, "")) + '\')">' +
+          '<span class="bname ltr-num">' + esc(r.ip) + '</span>' +
+          '<span class="brtt ltr-num">' + esc(Number(r.rtt_ms).toFixed(1)) + ' ms</span></div>';
+      }).join("");
+  }).catch(function(e){ if(btn) btn.disabled = false; box.style.color = "var(--bad)"; box.textContent = (d.jcCdnFail || "error: ") + ((e && e.message) || "error"); });
+}
+function jcPickCdn(ip){
+  var el = document.getElementById("jcCdnIp");
+  if(el) el.value = ip;
 }
 function jcOnTransportChange(){ jcApplyTransportUI(true); }
 function jcResetForm(){
   _jcEdit = null;
-  ["jcName", "jcPort", "jcPorts", "jcSni", "jcWsPath"].forEach(function(id){
+  ["jcName", "jcPort", "jcPorts", "jcSni", "jcWsPath", "jcCdnIp"].forEach(function(id){
     var el = document.getElementById(id); if(el) el.value = "";
   });
+  var cr = document.getElementById("jcCdnRes"); if(cr) cr.innerHTML = "";
+  var cb = document.getElementById("jcCdnResBox"); if(cb) cb.classList.add("hidden");
   var ts = document.getElementById("jcTransport"); if(ts) ts.value = "tcp";
   var rg = document.getElementById("jcRegenKeys"); if(rg) rg.checked = false;
   var bar = document.getElementById("jcEditBar"); if(bar) bar.classList.add("hidden");
@@ -1675,7 +1820,7 @@ function loadJCInfo(){
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.1.2", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.1.3", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -1712,7 +1857,8 @@ function loadJCTunnels(){
       html += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:15px">' + esc(t.name || id) + '</div>';
       html += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (up ? "ok" : "") + '">' + esc(up ? (d.active || "فعال") : (t.state || "inactive")) + '</span>';
       html += '<span class="chip accent">' + esc(t.mode === "reverse" ? (d.jcReverse || "reverse") : (d.jcDirect || "direct")) + '</span>';
-      html += '<span class="chip">' + esc(t.transport || "") + '</span><span class="chip">' + esc(t.profile || "") + '</span></div></div>';
+      var trLabel = (t.transport === "auto") ? ("auto" + (t.active_transport ? (" → " + t.active_transport) : "")) : ((t.transport || "") + ((t.active_transport && t.active_transport !== t.transport) ? (" → " + t.active_transport) : ""));
+      html += '<span class="chip">' + esc(trLabel) + '</span><span class="chip">' + esc(t.profile || "") + '</span></div></div>';
       html += '<span class="chip ltr-num">' + esc(t.unit || "") + '</span></div>';
       html += '<div class="dash-meta" style="margin-top:8px"><span>' + esc(d.jcTunPort || "Port") + ': <b class="ltr-num">' + esc(t.tunnel_port || "") + '</b></span>';
       html += '<span>' + esc(d.jcPorts || "Ports") + ': <b class="ltr-num">' + esc(t.ports || "") + '</b></span>';
@@ -1753,7 +1899,7 @@ function jcHealth(id, btn){
     if(!j || !j.ok){ h.textContent = (j && j.error) || "error"; h.style.color = "var(--bad)"; return; }
     var hh = j.health || {}, txt = "";
     if(hh && hh.ok){
-      txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
+      txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · transport: " + (hh.active_transport || hh.transport || "—") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
       h.style.color = "var(--ok)";
     } else {
       txt = (j.state || "inactive") + (j.health_error ? " · " + j.health_error : "");
@@ -1808,6 +1954,7 @@ function jcEdit(id){
   setVal("jcPort", t.tunnel_port);
   setVal("jcPorts", t.ports);
   setVal("jcSni", t.sni);
+  setVal("jcCdnIp", t.cdn_ip || "");
   setVal("jcWsPath", t.ws_path);
   var ms = document.getElementById("jcMode");
   if(ms) ms.value = (t.mode === "reverse") ? "reverse" : "direct";
@@ -1850,6 +1997,7 @@ function jcCreate(btn){
     name: jcVal("jcName"), mode: jcVal("jcMode"), transport: tr,
     profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"),
     sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
+    cdn_ip: (tr === "httpupgrade" || tr === "auto") ? jcVal("jcCdnIp") : "",
     entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
     regen_keys: !!(_jcEdit && rg && rg.checked)
   };
@@ -2098,7 +2246,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.5.2";
+var panelVersion = "1.5.3";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -3740,16 +3888,59 @@ function setWatchdog(id, el){
 }
 
 var _liveTimer = null;
+var _liveSamples = {};   // key -> last ~15 real rate samples (bps), null = unknown
+var _liveLastLinks = [];
+var _liveLastSummary = null;
 function liveFmtRate(bps, known){
   if(!known || bps == null || bps < 0) return "—";
   if(bps >= 1e6) return (bps / 1e6).toFixed(2) + " Mbps";
   return (bps / 8000).toFixed(1) + " KB/s";
+}
+function liveFmtRtt(ms, known){
+  if(!known || ms == null || ms < 0) return "—";
+  return (Number(ms).toFixed(1)) + " ms";
+}
+function liveTransportText(l){
+  var tr = (l && l.transport) ? l.transport : "";
+  var at = (l && l.active_transport) ? l.active_transport : "";
+  if(!tr) return "";
+  if(tr === "auto") return at ? ("auto → " + at) : "auto";
+  if(at && at !== tr) return tr + " → " + at;
+  return tr;
+}
+function liveEngineLabel(l){
+  if(l.kind === "jc") return (I18N[lang] && I18N[lang].tabCore) || "هسته جونی";
+  var names = {reality:"VLESS + Reality", hysteria2:"Hysteria2", anytls:"AnyTLS", "sni-spoof":"SNI-Spoofing-Go", backpack:"BackPack"};
+  return names[l.mode] || "sb-tun";
+}
+function liveSparkSvg(samples){
+  // Real samples only; gaps (unknown) are skipped, never zero-filled.
+  var vals = (samples || []).filter(function(v){ return v != null && v >= 0; });
+  if(vals.length < 2) return '<svg class="live-spark" viewBox="0 0 92 26"></svg>';
+  var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals);
+  var span = (mx - mn) || 1;
+  var pts = [];
+  vals.forEach(function(v, i){
+    var x = 2 + (i * 88 / (vals.length - 1));
+    var y = 23 - ((v - mn) / span) * 19;
+    pts.push(x.toFixed(1) + "," + y.toFixed(1));
+  });
+  return '<svg class="live-spark" viewBox="0 0 92 26"><polyline points="' + pts.join(" ") + '"/></svg>';
 }
 function renderLiveTraffic(links){
   var el = document.getElementById("liveRows");
   if(!el) return;
   var d = I18N[lang] || {};
   var arr = Array.isArray(links) ? links : [];
+  _liveLastLinks = arr;
+  // record one real sample per link per poll
+  arr.forEach(function(l){
+    var k = l.kind + ":" + l.id;
+    var v = (l.rate_known === true && l.rate_bps != null && l.rate_bps >= 0) ? Number(l.rate_bps) : null;
+    if(!_liveSamples[k]) _liveSamples[k] = [];
+    _liveSamples[k].push(v);
+    if(_liveSamples[k].length > 15) _liveSamples[k].shift();
+  });
   if(!arr.length){
     el.innerHTML = '<div class="empty">' + esc(d.liveNoLinks || "—") + '</div>';
     return;
@@ -3757,24 +3948,88 @@ function renderLiveTraffic(links){
   var html = "";
   arr.forEach(function(l){
     var st = (l.state === "online" || l.state === "degraded" || l.state === "offline") ? l.state : "offline";
-    var kind = l.kind === "jc" ? "jooony-core" : "sb-tun";
     var rate = liveFmtRate(l.rate_bps, l.rate_known === true);
-    html += '<div class="live-row" data-live="' + esc(l.kind + ":" + l.id) + '">';
+    var trTxt = liveTransportText(l);
+    var dirTxt = (l.mode === "reverse") ? (d.dirReverse || "معکوس: خارج ← ایران") : (d.dirDirect || "مستقیم: ایران ⇄ خارج");
+    var key = l.kind + ":" + l.id;
+    html += '<div class="live-row" data-live="' + esc(key) + '">';
     html += '<span class="live-dot ' + st + '" title="' + esc(st) + '"></span>';
-    html += '<span class="live-name">' + esc(l.name || l.id) + ' <span class="chip">' + esc(kind) + '</span></span>';
+    html += '<span class="live-name">' + esc(l.name || l.id) + ' <span class="chip">' + esc(liveEngineLabel(l)) + '</span></span>';
+    if(trTxt) html += '<span class="live-badge' + (l.transport === "auto" ? "" : " muted-badge") + '">' + esc(trTxt) + '</span>';
     html += '<span class="live-path"><b>' + esc(l.entry || "—") + '</b><span class="live-arrow">⇄</span><b>' + esc(l.exit || "—") + '</b></span>';
+    html += '<span class="live-dir">' + esc(dirTxt) + '</span>';
     html += '<span class="live-metric">' + esc(rate) + '</span>';
     html += '<span class="live-conns">' + esc(String(l.conns != null ? l.conns : 0)) + ' ' + esc(d.liveConn || "conn") + '</span>';
+    html += '<span class="live-rtt">RTT ' + esc(liveFmtRtt(l.rtt_ms, l.rtt_known === true)) + '</span>';
+    html += liveSparkSvg(_liveSamples[key]);
     html += '</div>';
   });
   el.innerHTML = html;
+}
+function renderTopology(summary, links){
+  if(!summary) return;
+  var d = I18N[lang] || {};
+  var arr = Array.isArray(links) ? links : [];
+  var local = summary.local || {};
+  var peer = summary.peer || {};
+  // Which side is Iran/entry? Taken from the live links' own role field.
+  var localIsEntry = true;
+  for(var i = 0; i < arr.length; i++){
+    if(arr[i].role === "entry"){ localIsEntry = true; break; }
+    if(arr[i].role === "exit"){ localIsEntry = false; break; }
+  }
+  var anyOnline = arr.some(function(l){ return l.state === "online" || l.state === "degraded"; });
+  var lcpu = (local.cpu_load != null) ? Math.min(100, Number(local.cpu_load) * 10) : null;
+  var lram = (local.ram_used_pct != null) ? Number(local.ram_used_pct) : null;
+  var pOnline = peer.online === true;
+  var pcpu = (pOnline && peer.cpu_load != null) ? Math.min(100, Number(peer.cpu_load) * 10) : null;
+  var pram = (pOnline && peer.ram_used_pct != null) ? Number(peer.ram_used_pct) : null;
+  var localInfo = {
+    name: local.host || (d.dashLocal || "—"), ip: local.ip || "—",
+    cpu: lcpu != null ? (Math.round(lcpu) + "%") : "—",
+    ram: lram != null ? (lram.toFixed(0) + "%") : "—",
+    online: anyOnline
+  };
+  var peerInfo = {
+    name: peer.name || peer.ip || (d.dashNoPeer || "—"), ip: peer.ip || "—",
+    cpu: pcpu != null ? (Math.round(pcpu) + "%") : "—",
+    ram: pram != null ? (pram.toFixed(0) + "%") : "—",
+    online: pOnline
+  };
+  var iran = localIsEntry ? localInfo : peerInfo;
+  var exit = localIsEntry ? peerInfo : localInfo;
+  var setT = function(id, txt){ var e = document.getElementById(id); if(e) e.textContent = txt; };
+  var setDot = function(id, on){
+    var e = document.getElementById(id);
+    if(e) e.className = "live-dot " + (on ? "online" : "offline");
+  };
+  setT("topoIranName", iran.name); setT("topoIranIp", iran.ip);
+  setT("topoIranCpu", iran.cpu); setT("topoIranRam", iran.ram);
+  setDot("topoIranDot", iran.online);
+  setT("topoExitName", exit.name); setT("topoExitIp", exit.ip);
+  setT("topoExitCpu", exit.cpu); setT("topoExitRam", exit.ram);
+  setDot("topoExitDot", exit.online);
+  var stt = (summary.state === "online") ? (d.topoStOnline || "آنلاین • لینک پایدار")
+    : (summary.state === "degraded" ? (d.topoStDegraded || "کاهش کیفیت") : (d.topoStOffline || "آفلاین"));
+  var sb = document.getElementById("topoStatus");
+  if(sb){ sb.className = "topo-status " + (summary.state || "offline"); }
+  var sbd = document.getElementById("topoStatusDot");
+  if(sbd){ sbd.className = "live-dot " + (summary.state || "offline"); }
+  setT("topoStatusText", stt);
+  setT("topoRate", liveFmtRate(summary.total_rate_bps, summary.rate_known === true));
+  setT("topoConns", String(summary.conns != null ? summary.conns : 0));
+  setT("topoRtt", liveFmtRtt(summary.rtt_ms, summary.rtt_known === true));
+  var up = document.getElementById("topoUpdated");
+  if(up) up.textContent = new Date().toLocaleTimeString();
 }
 function loadLiveTraffic(){
   fetch("/api/live/traffic", {credentials:"same-origin", cache:"no-store"})
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(!j || !j.ok) return;
+    _liveLastSummary = j.summary || null;
     renderLiveTraffic(j.links);
+    renderTopology(_liveLastSummary, j.links);
     var up = document.getElementById("liveUpdated");
     if(up) up.textContent = (I18N[lang] && I18N[lang].liveUpdated ? I18N[lang].liveUpdated : "updated") + " " + new Date().toLocaleTimeString();
   }).catch(function(){});

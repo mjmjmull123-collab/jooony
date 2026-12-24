@@ -7,10 +7,12 @@ package main
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +34,14 @@ type liveLink struct {
 	RateBps    float64 `json:"rate_bps"` // -1 = unknown
 	RateKnown  bool    `json:"rate_known"`
 	TunnelPort string  `json:"tunnel_port"`
+	// jc-only fields (real values from the tunnel meta + loopback health)
+	Transport       string  `json:"transport,omitempty"`        // configured: tcp|tls|httpupgrade|ws|auto
+	ActiveTransport string  `json:"active_transport,omitempty"` // actual transport from health_listen
+	Profile         string  `json:"profile,omitempty"`
+	Sni             string  `json:"sni,omitempty"`
+	CdnIP           string  `json:"cdn_ip,omitempty"`
+	RttMs           float64 `json:"rtt_ms"` // measured TCP connect RTT to the peer, -1 = unknown
+	RttKnown        bool    `json:"rtt_known"`
 }
 
 var (
@@ -218,6 +228,67 @@ func liveTunnelPorts(port, ports string) map[int]bool {
 	return out
 }
 
+var (
+	liveRttMu    sync.Mutex
+	liveRttCache = map[string]liveRttSample{}
+)
+
+type liveRttSample struct {
+	ms float64
+	ok bool
+	at time.Time
+}
+
+// liveRTT is a real TCP-connect RTT to the peer, cached 12s so the 3s
+// dashboard poll never re-dials more than once per peer. Unknown when the
+// peer is unreachable or this isn't a live server (never invented).
+func liveRTT(ip, port string, now time.Time) (float64, bool) {
+	if ip == "" || port == "" || !isLiveServer() {
+		return 0, false
+	}
+	addr := net.JoinHostPort(ip, port)
+	liveRttMu.Lock()
+	if s, ok := liveRttCache[addr]; ok && now.Sub(s.at) < 12*time.Second {
+		liveRttMu.Unlock()
+		return s.ms, s.ok
+	}
+	liveRttMu.Unlock()
+	ok, ms := tcpProbe(ip, port)
+	liveRttMu.Lock()
+	liveRttCache[addr] = liveRttSample{ms: ms, ok: ok, at: now}
+	liveRttMu.Unlock()
+	return ms, ok
+}
+
+// livePeerRTT picks a real dialable port on the peer: the tunnel port when
+// this side dials it, otherwise the peer's registered panel port.
+func livePeerRTT(peerIP, tunnelPort, cdnIP string, dialer bool, now time.Time) (float64, bool) {
+	if !dialer {
+		if n := findRegisteredNode("", peerIP); n != nil {
+			return liveRTT(peerIP, nodeStr(n, "port"), now)
+		}
+		return 0, false
+	}
+	host := peerIP
+	if strings.TrimSpace(cdnIP) != "" {
+		host = cdnIP
+	}
+	return liveRTT(host, tunnelPort, now)
+}
+
+// liveSbRTT measures real TCP-connect RTT to the far end of an sb tunnel:
+// the exit's tunnel port from the entry side, or the entry's panel port from
+// the exit side.
+func liveSbRTT(entryIP, exitIP, port, role string, now time.Time) (float64, bool) {
+	if role == "entry" {
+		return liveRTT(exitIP, port, now)
+	}
+	if n := findRegisteredNode("", entryIP); n != nil {
+		return liveRTT(entryIP, nodeStr(n, "port"), now)
+	}
+	return 0, false
+}
+
 func liveState(active bool, conns int, healthOK bool) string {
 	if !active {
 		return "offline"
@@ -279,11 +350,16 @@ func liveLinks() []liveLink {
 			Mode: panelMode(sc["MODE"]), Role: sc["ROLE"],
 			Entry: sc["ENTRY_IP"], Exit: sc["EXIT_IP"], Active: active,
 			State: liveState(active, conns, active), Conns: conns,
-			RateBps: -1, TunnelPort: sc["PORT"],
+			RateBps: -1, TunnelPort: sc["PORT"], RttMs: -1,
 		}
 		if ok {
 			if bps, known := liveRate("sb:legacy", rx, tx, now); known {
 				l.RateBps, l.RateKnown = bps, true
+			}
+		}
+		if active {
+			if rtt, rk := liveSbRTT(sc["ENTRY_IP"], sc["EXIT_IP"], sc["PORT"], sc["ROLE"], now); rk {
+				l.RttMs, l.RttKnown = rtt, true
 			}
 		}
 		links = append(links, l)
@@ -299,11 +375,16 @@ func liveLinks() []liveLink {
 			Kind: "sb", ID: m.ID, Name: m.Name, Unit: unit, Mode: m.Mode, Role: m.Role,
 			Entry: m.EntryIP, Exit: m.ExitIP, Active: active,
 			State: liveState(active, conns, active), Conns: conns,
-			RateBps: -1, TunnelPort: m.Port,
+			RateBps: -1, TunnelPort: m.Port, RttMs: -1,
 		}
 		if ok {
 			if bps, known := liveRate("sb:"+m.ID, rx, tx, now); known {
 				l.RateBps, l.RateKnown = bps, true
+			}
+		}
+		if active {
+			if rtt, rk := liveSbRTT(m.EntryIP, m.ExitIP, m.Port, m.Role, now); rk {
+				l.RttMs, l.RttKnown = rtt, true
 			}
 		}
 		links = append(links, l)
@@ -314,11 +395,15 @@ func liveLinks() []liveLink {
 		active, _ := jcSystemState(m.ID)
 		conns := 0
 		healthOK := false
+		activeTransport := ""
 		if active && m.HealthPort > 0 {
 			if hj, herr := jcFetchHealth(m.HealthPort); herr == "" {
 				healthOK = true
 				if sv, ok := hj["sessions"].(float64); ok {
 					conns = int(sv)
+				}
+				if at, ok := hj["active_transport"].(string); ok {
+					activeTransport = at
 				}
 			}
 		}
@@ -332,10 +417,18 @@ func liveLinks() []liveLink {
 			Entry: entry, Exit: exit, Active: active,
 			State: liveState(active, conns, healthOK), Conns: conns,
 			RateBps: -1, TunnelPort: m.TunnelPort,
+			Transport: m.Transport, ActiveTransport: activeTransport,
+			Profile: m.Profile, Sni: m.Sni, CdnIP: m.CdnIP,
+			RttMs: -1,
 		}
 		if ok {
 			if bps, known := liveRate("jc:"+m.ID, rx, tx, now); known {
 				l.RateBps, l.RateKnown = bps, true
+			}
+		}
+		if active {
+			if rtt, rk := livePeerRTT(m.PeerIP, m.TunnelPort, m.CdnIP, jcDialer(m.Role, m.Mode), now); rk {
+				l.RttMs, l.RttKnown = rtt, true
 			}
 		}
 		links = append(links, l)
@@ -344,6 +437,82 @@ func liveLinks() []liveLink {
 }
 
 // GET /api/live/traffic — real-time link metrics for the dashboard strip.
+// liveSummary aggregates the topology card: real totals across links plus
+// this node's and the peer node's live CPU/RAM so the dashboard never has to
+// guess. Unknown values stay absent / -1.
+func liveSummary(links []liveLink) map[string]interface{} {
+	var totalRate float64
+	rateKnown := false
+	conns := 0
+	onlineN, degradedN := 0, 0
+	minRtt := -1.0
+	for _, l := range links {
+		conns += l.Conns
+		if l.RateKnown {
+			totalRate += l.RateBps
+			rateKnown = true
+		}
+		switch l.State {
+		case "online":
+			onlineN++
+		case "degraded":
+			degradedN++
+		}
+		if l.RttKnown && (minRtt < 0 || l.RttMs < minRtt) {
+			minRtt = l.RttMs
+		}
+	}
+	state := "offline"
+	if onlineN > 0 || degradedN > 0 {
+		state = "online"
+		if degradedN > 0 {
+			state = "degraded"
+		}
+	}
+	local := map[string]interface{}{
+		"host": getHostname(), "ip": localIP(),
+		"cpu_load": parseFloatSafe(getLoadAvg()), "cores": runtime.NumCPU(),
+	}
+	if usedKB, totalKB := getRAM(); totalKB > 0 {
+		local["ram_used_mb"] = int(usedKB / 1024)
+		local["ram_total_mb"] = int(totalKB / 1024)
+		local["ram_used_pct"] = int(usedKB * 100 / totalKB)
+	}
+	peer := map[string]interface{}{"online": false}
+	peerIP := strings.TrimSpace(getStateConf()["EXIT_IP"])
+	if peerIP == "" {
+		for _, m := range listJCMetas() {
+			if m.PeerIP != "" {
+				peerIP = m.PeerIP
+				break
+			}
+		}
+	}
+	if nodes, ok := readServers()["nodes"].([]map[string]interface{}); ok {
+		for _, n := range nodes {
+			ip := nodeStr(n, "ip")
+			if ip == "" || ip == localIP() {
+				continue
+			}
+			if peerIP == "" || ip == peerIP {
+				peer = map[string]interface{}{
+					"name": nodeStr(n, "name"), "ip": ip,
+					"online":       n["online"] == true,
+					"cpu_load":     nodeMetric(n, "cpu_load"),
+					"ram_used_pct": nodeMetric(n, "ram_used_pct"),
+					"rtt_ms":       nodeMetric(n, "rtt_ms"),
+				}
+				break
+			}
+		}
+	}
+	return map[string]interface{}{
+		"state": state, "total_rate_bps": totalRate, "rate_known": rateKnown,
+		"conns": conns, "rtt_ms": minRtt, "rtt_known": minRtt >= 0,
+		"local": local, "peer": peer,
+	}
+}
+
 func apiLiveTrafficHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -355,5 +524,6 @@ func apiLiveTrafficHandler(w http.ResponseWriter, r *http.Request) {
 	links := liveLinks()
 	writeJSON(w, map[string]interface{}{
 		"ok": true, "ts": liveNowFunc().Unix(), "links": links,
+		"summary": liveSummary(links),
 	})
 }

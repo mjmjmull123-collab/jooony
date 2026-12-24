@@ -1,4 +1,4 @@
-# jooony-panel — نسخهٔ 1.5.2
+# jooony-panel — نسخهٔ 1.5.3
 
 پنل وب تک‌فایلی برای تانل‌های **ایران ⇄ خارج** بر پایهٔ **[sing-box](https://github.com/SagerNet/sing-box)** و در صورت نیاز **هستهٔ جونی** (Rust، ضد-DPI).
 با یک دستور همه‌چیز نصب می‌شود؛ بدون Docker و بدون وابستگی اضافه — کنار `3x-ui`، مرزبان یا تانل فعلی بی‌خطر است.
@@ -40,7 +40,7 @@ curl -fsSL http://<mother>:7788/install-node.sh | MOTHER_URL=http://<mother>:778
 
 ## جزئیات
 
-- [تاریخچهٔ نسخه‌ها](CHANGELOG.md) — تغییرات نسخه‌به‌نسخه (v1.3.1 ← v1.5.2)
+- [تاریخچهٔ نسخه‌ها](CHANGELOG.md) — تغییرات نسخه‌به‌نسخه (v1.3.1 ← v1.5.3)
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — باینری‌ها و جزئیات ریلیزها
 - CLI قدیمی: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) بدون پنل وب هم کار می‌کند.
 - مدیریت: `systemctl status|restart jooony-panel` · فایل‌های محرمانه در گیت نیستند.

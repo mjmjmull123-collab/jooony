@@ -5,7 +5,7 @@
 # GitHub token: GITHUB_TOKEN env, else the token embedded in git origin.
 set -euo pipefail
 
-VERSION="${1:-1.5.2}"
+VERSION="${1:-1.5.3}"
 CHANGELOG="${2:-}"
 REPO="${GITHUB_REPO:-mjmjmull123-collab/jooony}"
 
