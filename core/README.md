@@ -1,5 +1,9 @@
 # jooony-core (هسته جونی)
 
+**License:** `core/` is under the PolyForm Noncommercial License 1.0.0 (see `core/LICENSE`).
+Commercial use, resale, or bundling into paid panels requires written permission from the author;
+commercial licensing is available on request. `panel/` is NOT covered by this license.
+
 Compact chameleon tunnel core. Independent crate inside this repo; it does not
 touch the Go panel under `panel/`.
 

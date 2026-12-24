@@ -45,4 +45,10 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · config/secrets are git-ignored.
 
-MIT
+## License
+
+`core/` (jooony-core) is under the PolyForm Noncommercial License 1.0.0
+(see `core/LICENSE`): free for personal / non-commercial use with attribution;
+commercial use, resale, or bundling into paid panels requires written permission
+from the author (commercial licensing available on request).
+`panel/` is NOT covered by this license; it remains under its own terms.

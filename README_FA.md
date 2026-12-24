@@ -45,4 +45,10 @@ curl -fsSL http://<mother>:7788/install-node.sh | MOTHER_URL=http://<mother>:778
 - CLI قدیمی: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) بدون پنل وب هم کار می‌کند.
 - مدیریت: `systemctl status|restart jooony-panel` · فایل‌های محرمانه در گیت نیستند.
 
-MIT
+## لایسنس
+
+`core/` (هسته جونی) تحت لایسنس PolyForm Noncommercial 1.0.0 است
+(راجع به `core/LICENSE`): استفاده فردی / غیرتجاری با ذکر منبع رایگان است؛
+استفاده تجاری، فروش یا بسته‌بندی در پنل‌های پولی نیاز به مجوز خطی از نویسنده دارد
+(لایسنس تجاری در صورت درخواست در دسترس است).
+`panel/` تحت این لایسنس نیست و شرایط جداگانه‌ای دارد.
