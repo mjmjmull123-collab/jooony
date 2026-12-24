@@ -23,6 +23,14 @@ fn d_ws_path() -> String {
 fn d_alpn() -> String {
     DEFAULT_ALPN.into()
 }
+fn d_target_ratio() -> f64 {
+    1.0
+}
+
+fn d_ratio_cap() -> u64 {
+    25
+}
+
 fn d_fwd_listen() -> String {
     DEFAULT_FWD_LISTEN.into()
 }
@@ -102,6 +110,23 @@ pub struct Config {
     /// state directory for governor/adaptive data; empty = current dir
     #[serde(default)]
     pub state_dir: String,
+    /// concurrent mux lanes per tunnel: 0 = profile default (4 for balanced/
+    /// throughput/adaptive, 1 for gaming/stealth); explicit allowed 1..=8.
+    #[serde(default)]
+    pub stripe_lanes: u8,
+    /// optional traffic-ratio balancing on Entry (OFF by default)
+    #[serde(default)]
+    pub ratio_balance: bool,
+    #[serde(default = "d_target_ratio")]
+    pub target_rx_ratio: f64,
+    #[serde(default = "d_ratio_cap")]
+    pub ratio_cap_mb_per_hour: u64,
+    /// optional IPv6 backup address for dialer/lane failover (empty = IPv4-only)
+    #[serde(default)]
+    pub peer_v6: String,
+    /// optional extra IPv6 listener address (empty = single listener as before)
+    #[serde(default)]
+    pub listen_v6: String,
     #[serde(default)]
     pub overrides: Overrides,
 }
@@ -146,7 +171,42 @@ impl Config {
         if self.role == "entry" && self.fwd_ports_parsed()?.is_empty() {
             bail!("fwd_ports is required on the entry side");
         }
+        if self.stripe_lanes > 8 {
+            bail!("stripe_lanes must be between 1 and 8");
+        }
+        if self.ratio_balance {
+            if !self.target_rx_ratio.is_finite()
+                || self.target_rx_ratio <= 0.0
+                || self.target_rx_ratio > 10.0
+            {
+                bail!("target_rx_ratio must be greater than 0 and at most 10");
+            }
+            if self.ratio_cap_mb_per_hour == 0 {
+                bail!("ratio_cap_mb_per_hour must be at least 1");
+            }
+        }
+        if !self.peer_v6.trim().is_empty() && self.is_dialer()? {
+            parse_socket_addr(self.peer_v6.trim())
+                .context("bad peer_v6 address (use [ipv6]:port)")?;
+        }
+        if !self.listen_v6.trim().is_empty() && !self.is_dialer()? {
+            parse_socket_addr(self.listen_v6.trim())
+                .context("bad listen_v6 address (use [ipv6]:port)")?;
+        }
         Ok(())
+    }
+
+    /// Effective mux lane count: explicit stripe_lanes (1..=8) or the profile
+    /// default (4 for balanced/throughput/adaptive, 1 for gaming/stealth).
+    pub fn effective_lanes(&self, profile_name: &str) -> usize {
+        if self.stripe_lanes == 0 {
+            match profile_name {
+                "gaming" | "stealth" => 1,
+                _ => 4,
+            }
+        } else {
+            self.stripe_lanes.clamp(1, 8) as usize
+        }
     }
 
     /// true when this node dials the tunnel transport sessions.
@@ -391,4 +451,76 @@ mod tests {
         }));
         assert!(no_peer_key.validate().is_err());
     }
+    #[test]
+    fn stripe_lanes_and_ratio_defaults_backward_compatible() {
+        // legacy config without the new fields: defaults apply, validates OK
+        let cfg = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p",
+            "fwd_ports": "8080"
+        }));
+        assert_eq!(cfg.stripe_lanes, 0);
+        assert!(!cfg.ratio_balance);
+        assert_eq!(cfg.target_rx_ratio, 1.0);
+        assert_eq!(cfg.ratio_cap_mb_per_hour, 25);
+        assert_eq!(cfg.effective_lanes("balanced"), 4);
+        assert_eq!(cfg.effective_lanes("throughput"), 4);
+        assert_eq!(cfg.effective_lanes("adaptive"), 4);
+        assert_eq!(cfg.effective_lanes("gaming"), 1);
+        assert_eq!(cfg.effective_lanes("stealth"), 1);
+        cfg.validate().unwrap();
+
+        // explicit lanes 1..=8 accepted, 1 still valid, >8 rejected
+        for n in 1..=8u8 {
+            let c = base_cfg(serde_json::json!({
+                "role": "entry", "mode": "direct", "transport": "tcp",
+                "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p",
+                "fwd_ports": "8080", "stripe_lanes": n
+            }));
+            c.validate().unwrap();
+            assert_eq!(c.effective_lanes("gaming"), n as usize);
+        }
+        let too_many = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p",
+            "fwd_ports": "8080", "stripe_lanes": 9
+        }));
+        assert!(too_many.validate().is_err());
+
+        let bad_ratio = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p",
+            "fwd_ports": "8080", "ratio_balance": true, "target_rx_ratio": -1.0
+        }));
+        assert!(bad_ratio.validate().is_err());
+        let bad_cap = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p",
+            "fwd_ports": "8080", "ratio_balance": true, "ratio_cap_mb_per_hour": 0
+        }));
+        assert!(bad_cap.validate().is_err());
+        let good_ratio = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "key": "k", "peer_key": "p",
+            "fwd_ports": "8080", "ratio_balance": true, "target_rx_ratio": 1.5,
+            "ratio_cap_mb_per_hour": 10, "stripe_lanes": 4
+        }));
+        good_ratio.validate().unwrap();
+        assert_eq!(good_ratio.target_rx_ratio, 1.5);
+
+        // optional IPv6 addresses validate only when configured
+        let v6 = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "peer_v6": "[2001:db8::1]:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        v6.validate().unwrap();
+        let badv6 = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443", "peer_v6": "not-an-addr",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert!(badv6.validate().is_err());
+    }
+
 }

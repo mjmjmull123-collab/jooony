@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -25,6 +25,22 @@ const HDR: usize = 9;
 const MAX_FRAME: usize = 1 << 24;
 const STREAM_Q: usize = 128;
 const MAX_DATA: usize = 64 * 1024;
+
+/// Aggregate payload byte counters shared by every lane of one tunnel.
+#[derive(Default)]
+pub struct TrafficStats {
+    pub tx: AtomicU64,
+    pub rx: AtomicU64,
+}
+
+impl TrafficStats {
+    pub fn tx_bytes(&self) -> u64 {
+        self.tx.load(Ordering::Relaxed)
+    }
+    pub fn rx_bytes(&self) -> u64 {
+        self.rx.load(Ordering::Relaxed)
+    }
+}
 
 /// Per-profile mux tuning (queue depths / max DATA payload).
 #[derive(Debug, Clone, Copy)]
@@ -80,11 +96,18 @@ pub struct MuxHandle {
     next_id: Arc<AtomicU32>,
     closed: Arc<AtomicBool>,
     tune: MuxTune,
+    stats: Arc<TrafficStats>,
 }
 
 impl MuxHandle {
     pub fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Relaxed)
+    }
+
+    /// Number of currently open streams on this lane (used for least-loaded
+    /// spreading across striped lanes).
+    pub fn load(&self) -> usize {
+        lock(&self.streams).len()
     }
 
     pub fn open(&self, port: u16) -> Option<Stream> {
@@ -98,7 +121,7 @@ impl MuxHandle {
             lock(&self.streams).remove(&id);
             return None;
         }
-        Some(Stream::new(id, self.tx.clone(), drx, self.tune.max_data))
+        Some(Stream::new(id, self.tx.clone(), drx, self.tune.max_data, self.stats.clone()))
     }
 }
 
@@ -108,6 +131,15 @@ pub fn spawn(io: BoxIo, parity: u32) -> MuxSession {
 }
 
 pub fn spawn_tuned(io: BoxIo, parity: u32, tune: MuxTune) -> MuxSession {
+    spawn_tuned_stats(io, parity, tune, Arc::new(TrafficStats::default()))
+}
+
+pub fn spawn_tuned_stats(
+    io: BoxIo,
+    parity: u32,
+    tune: MuxTune,
+    stats: Arc<TrafficStats>,
+) -> MuxSession {
     let (r, w) = tokio::io::split(io);
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(tune.out_q);
     let streams: Arc<Mutex<HashMap<u32, mpsc::Sender<Vec<u8>>>>> =
@@ -135,6 +167,7 @@ pub fn spawn_tuned(io: BoxIo, parity: u32, tune: MuxTune) -> MuxSession {
     let closed_r = closed.clone();
     let out_tx_r = out_tx.clone();
     let stream_q = tune.stream_q;
+    let stats_r = stats.clone();
     let mut r = r;
     let reader = tokio::spawn(async move {
         loop {
@@ -160,12 +193,13 @@ pub fn spawn_tuned(io: BoxIo, parity: u32, tune: MuxTune) -> MuxSession {
                     let port = u16::from_be_bytes([payload[0], payload[1]]);
                     let (dtx, drx) = mpsc::channel::<Vec<u8>>(stream_q);
                     lock(&streams_r).insert(id, dtx);
-                    let st = Stream::new(id, out_tx_r.clone(), drx, tune.max_data);
+                    let st = Stream::new(id, out_tx_r.clone(), drx, tune.max_data, stats_r.clone());
                     if inc_tx.send((port, st)).await.is_err() {
                         break;
                     }
                 }
                 T_DATA => {
+                    stats_r.rx.fetch_add(payload.len() as u64, Ordering::Relaxed);
                     let tx = lock(&streams_r).get(&id).cloned();
                     if let Some(tx) = tx {
                         if tx.send(payload).await.is_err() {
@@ -191,6 +225,7 @@ pub fn spawn_tuned(io: BoxIo, parity: u32, tune: MuxTune) -> MuxSession {
             next_id: Arc::new(AtomicU32::new(parity)),
             closed,
             tune,
+            stats,
         },
         incoming: Incoming(inc_rx),
         reader,
@@ -207,10 +242,17 @@ pub struct Stream {
     pos: usize,
     fin: bool,
     waiting: bool,
+    stats: Arc<TrafficStats>,
 }
 
 impl Stream {
-    fn new(id: u32, out: mpsc::Sender<Vec<u8>>, rx: mpsc::Receiver<Vec<u8>>, max_data: usize) -> Self {
+    fn new(
+        id: u32,
+        out: mpsc::Sender<Vec<u8>>,
+        rx: mpsc::Receiver<Vec<u8>>,
+        max_data: usize,
+        stats: Arc<TrafficStats>,
+    ) -> Self {
         Stream {
             id,
             out,
@@ -220,6 +262,7 @@ impl Stream {
             pos: 0,
             fin: false,
             waiting: false,
+            stats,
         }
     }
 
@@ -296,7 +339,10 @@ impl AsyncWrite for Stream {
         let n = buf.len().min(self.max_data);
         let id = self.id;
         match self.send_or_wait(cx, frame(T_DATA, id, &buf[..n])) {
-            Poll::Ready(Ok(())) => Poll::Ready(Ok(n)),
+            Poll::Ready(Ok(())) => {
+                self.stats.tx.fetch_add(n as u64, Ordering::Relaxed);
+                Poll::Ready(Ok(n))
+            }
             Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
             Poll::Pending => Poll::Pending,
         }
@@ -384,6 +430,41 @@ mod tests {
         assert_eq!(n, 0);
         assert!(!a.handle.is_closed());
 
+        a.reader.abort();
+        b.reader.abort();
+    }
+
+    /// Traffic counters aggregate payload bytes (tx on writer, rx on reader).
+    #[tokio::test]
+    async fn traffic_stats_count_payload_bytes() {
+        let (x, y) = tokio::io::duplex(64 * 1024);
+        let sa = Arc::new(TrafficStats::default());
+        let sb = Arc::new(TrafficStats::default());
+        let a = spawn_tuned_stats(BoxIo::new(x), 1, MuxTune::default(), sa.clone());
+        let mut b = spawn_tuned_stats(BoxIo::new(y), 0, MuxTune::default(), sb.clone());
+        let mut s = a.handle.open(8080).unwrap();
+        s.write_all(b"1234567").await.unwrap();
+        let (_, mut r) = tokio::time::timeout(Duration::from_secs(5), b.incoming.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut buf = [0u8; 7];
+        tokio::time::timeout(Duration::from_secs(5), r.read_exact(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&buf, b"1234567");
+        assert_eq!(sa.tx_bytes(), 7);
+        assert_eq!(sb.rx_bytes(), 7);
+        // reply direction counts on the other side
+        r.write_all(b"xy").await.unwrap();
+        let mut rb = [0u8; 2];
+        tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut rb))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(sb.tx_bytes(), 2);
+        assert_eq!(sa.rx_bytes(), 2);
         a.reader.abort();
         b.reader.abort();
     }

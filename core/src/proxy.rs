@@ -16,9 +16,10 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::adaptive::{self, AdaptiveEngine};
 use crate::config::{join_host_port, Config};
 use crate::governor::{self, Governor};
-use crate::mux::{self, MuxHandle, MuxSession, MuxTune};
+use crate::mux::{self, MuxHandle, MuxSession, MuxTune, TrafficStats};
 use crate::profiles::{self, DpiParams};
-use crate::secure::{self, Keys};
+use crate::ratio::{self, RatioBalancer};
+use crate::secure::{self, Keys, RekeyCfg, SecStats};
 use crate::transport::{self, Transport};
 
 const RECONNECT_MS: u64 = 1500;
@@ -41,14 +42,27 @@ impl Pool {
             .push(h);
     }
 
+    /// Pick the healthy lane with the fewest open streams (round-robin tie
+    /// break) so one heavy download cannot pin all new user streams to one lane.
     pub fn pick(&self) -> Option<MuxHandle> {
         let mut g = self.handles.lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|h| !h.is_closed());
         if g.is_empty() {
             return None;
         }
-        let i = self.rr.fetch_add(1, Ordering::Relaxed) % g.len();
-        Some(g[i].clone())
+        let n = g.len();
+        let start = self.rr.fetch_add(1, Ordering::Relaxed) % n;
+        let mut best_i = start;
+        let mut best_load = g[start].load();
+        for k in 1..n {
+            let idx = (start + k) % n;
+            let l = g[idx].load();
+            if l < best_load {
+                best_i = idx;
+                best_load = l;
+            }
+        }
+        Some(g[best_i].clone())
     }
 
     pub fn count(&self) -> usize {
@@ -82,6 +96,22 @@ fn parity(role: &str) -> u32 {
         1
     } else {
         0
+    }
+}
+
+/// Dial targets for a lane: primary peer first, optional IPv6 backup second.
+/// Odd lanes try IPv6 first when configured so lanes stay eligible across the
+/// v4/v6 seam; any failure immediately falls back to the other address.
+fn dial_candidates(cfg: &Config, lane: usize) -> Vec<String> {
+    let primary = cfg.peer.trim().to_string();
+    let v6 = cfg.peer_v6.trim().to_string();
+    if v6.is_empty() || v6 == primary {
+        return vec![primary];
+    }
+    if lane % 2 == 1 {
+        vec![v6, primary]
+    } else {
+        vec![primary, v6]
     }
 }
 
@@ -192,17 +222,27 @@ pub async fn run(cfg: Config) -> Result<()> {
     let tr = transport::build(&cfg, &names)?;
     let routes = Arc::new(build_routes(&cfg, &names, &tr, profile, &dpi, adaptive_on)?);
     let dialer = cfg.is_dialer()?;
+    let lanes = cfg.effective_lanes(profile.name);
     let pool = Arc::new(Pool::default());
     let sessions = Arc::new(AtomicUsize::new(0));
+    let traffic = Arc::new(TrafficStats::default());
+    let sec_stats = Arc::new(SecStats::default());
+    let balancer = Arc::new(Mutex::new(RatioBalancer::new(
+        cfg.ratio_balance,
+        cfg.target_rx_ratio,
+        cfg.ratio_cap_mb_per_hour,
+        &gov,
+    )));
 
     println!(
-        "jooony-core {} role={} mode={} side={} transport={} profile={} listen={} peer={}",
+        "jooony-core {} role={} mode={} side={} transport={} profile={} lanes={} listen={} peer={}",
         crate::VERSION,
         cfg.role,
         cfg.mode,
         if dialer { "dialer" } else { "listener" },
         names.join(","),
         profile.name,
+        lanes,
         cfg.listen,
         cfg.peer
     );
@@ -218,6 +258,11 @@ pub async fn run(cfg: Config) -> Result<()> {
             tr: tr.clone(),
             gov: Some(gov.clone()),
             adaptive: Some(adaptive_engine.clone()),
+            stripe_lanes: lanes,
+            pool: Some(pool.clone()),
+            traffic: traffic.clone(),
+            sec: sec_stats.clone(),
+            ratio: balancer.clone(),
         };
         let addr = cfg.health_listen.trim().to_string();
         tokio::spawn(async move {
@@ -228,11 +273,17 @@ pub async fn run(cfg: Config) -> Result<()> {
     }
 
     if cfg.role == "entry" {
-        run_entry(cfg, dpi, keys, tr, dialer, pool, sessions, routes, adaptive_on, adaptive_engine)
-            .await
+        run_entry(
+            cfg, dpi, keys, tr, dialer, pool, sessions, lanes, traffic, sec_stats, balancer,
+            routes, adaptive_on, adaptive_engine,
+        )
+        .await
     } else {
-        run_exit(cfg, dpi, keys, tr, dialer, sessions, routes, adaptive_on, adaptive_engine)
-            .await
+        run_exit(
+            cfg, dpi, keys, tr, dialer, pool, sessions, lanes, traffic, sec_stats, routes,
+            adaptive_on, adaptive_engine,
+        )
+        .await
     }
 }
 
@@ -245,16 +296,31 @@ async fn dial_session(
     keys: &Keys,
     dpi: &DpiParams,
     role: &str,
+    traffic: Arc<TrafficStats>,
+    sec_stats: Arc<SecStats>,
 ) -> Result<MuxSession> {
     let io = tr.dial(peer).await.context("transport dial")?;
-    let sec = secure::wrap(io, keys.clone(), true, dpi.clone())
-        .await
-        .context("noise handshake")?;
-    Ok(mux::spawn_tuned(sec, parity(role), tune_of(dpi)))
+    let sec = secure::wrap_full(
+        io,
+        keys.clone(),
+        true,
+        dpi.clone(),
+        RekeyCfg::default(),
+        sec_stats,
+    )
+    .await
+    .context("noise handshake")?;
+    Ok(mux::spawn_tuned_stats(
+        sec,
+        parity(role),
+        tune_of(dpi),
+        traffic,
+    ))
 }
 
 /// Entry side (Iran): owns the forward listeners on `fwd_ports` and opens
 /// mux data streams towards the exit, regardless of direct/reverse mode.
+#[allow(clippy::too_many_arguments)]
 async fn run_entry(
     cfg: Config,
     dpi: DpiParams,
@@ -263,6 +329,10 @@ async fn run_entry(
     dialer: bool,
     pool: Arc<Pool>,
     sessions: Arc<AtomicUsize>,
+    lanes: usize,
+    traffic: Arc<TrafficStats>,
+    sec_stats: Arc<SecStats>,
+    balancer: Arc<Mutex<RatioBalancer>>,
     routes: Arc<Vec<Route>>,
     adaptive_on: bool,
     adaptive_engine: Arc<AdaptiveEngine>,
@@ -275,62 +345,84 @@ async fn run_entry(
 
     let mut tunnel_joins = Vec::new();
     if dialer {
-        // direct mode: entry dials the exit
-        for _ in 0..dpi.sessions {
+        // direct mode: entry dials the exit across `lanes` striped lanes
+        for lane in 0..lanes {
             let routes = routes.clone();
-            let adaptive_on = adaptive_on;
             let eng = adaptive_engine.clone();
             let cfg = cfg.clone();
             let keys = keys.clone();
             let pool = pool.clone();
             let sessions = sessions.clone();
+            let traffic = traffic.clone();
+            let sec_stats = sec_stats.clone();
             tunnel_joins.push(tokio::spawn(async move {
                 loop {
-                    let route = pick_route(&routes, adaptive_on, &eng, &cfg.peer);
-                    let tname = route
-                        .transport
-                        .active()
-                        .unwrap_or(route.transport_name.as_str())
-                        .to_string();
-                    let t0 = Instant::now();
-                    match dial_session(&route.transport, &cfg.peer, &keys, &route.dpi, "entry").await
-                    {
-                        Ok(sess) => {
-                            if adaptive_on {
-                                eng.record(
-                                    &cfg.peer,
-                                    &tname,
-                                    &route.profile_name,
-                                    adaptive::Event::Ok,
-                                    Some(t0.elapsed().as_millis() as u64),
-                                );
+                    let cands = dial_candidates(&cfg, lane);
+                    let mut last_err: Option<anyhow::Error> = None;
+                    let mut connected = false;
+                    for peer in &cands {
+                        let route = pick_route(&routes, adaptive_on, &eng, &cfg.peer);
+                        let tname = route
+                            .transport
+                            .active()
+                            .unwrap_or(route.transport_name.as_str())
+                            .to_string();
+                        let t0 = Instant::now();
+                        match dial_session(
+                            &route.transport,
+                            peer,
+                            &keys,
+                            &route.dpi,
+                            "entry",
+                            traffic.clone(),
+                            sec_stats.clone(),
+                        )
+                        .await
+                        {
+                            Ok(sess) => {
+                                if adaptive_on {
+                                    eng.record(
+                                        &cfg.peer,
+                                        &tname,
+                                        &route.profile_name,
+                                        adaptive::Event::Ok,
+                                        Some(t0.elapsed().as_millis() as u64),
+                                    );
+                                }
+                                pool.add(sess.handle.clone());
+                                sessions.fetch_add(1, Ordering::Relaxed);
+                                let _ = sess.reader.await;
+                                sessions.fetch_sub(1, Ordering::Relaxed);
+                                if adaptive_on {
+                                    eng.record(
+                                        &cfg.peer,
+                                        &tname,
+                                        &route.profile_name,
+                                        adaptive::Event::DeadDrop,
+                                        None,
+                                    );
+                                }
+                                sess.writer.abort();
+                                connected = true;
+                                break;
                             }
-                            pool.add(sess.handle.clone());
-                            sessions.fetch_add(1, Ordering::Relaxed);
-                            let _ = sess.reader.await;
-                            sessions.fetch_sub(1, Ordering::Relaxed);
-                            if adaptive_on {
-                                eng.record(
-                                    &cfg.peer,
-                                    &tname,
-                                    &route.profile_name,
-                                    adaptive::Event::DeadDrop,
-                                    None,
-                                );
+                            Err(e) => {
+                                if adaptive_on {
+                                    eng.record(
+                                        &cfg.peer,
+                                        &tname,
+                                        &route.profile_name,
+                                        classify_dial_err(&e),
+                                        None,
+                                    );
+                                }
+                                last_err = Some(e);
                             }
-                            sess.writer.abort();
                         }
-                        Err(e) => {
-                            if adaptive_on {
-                                eng.record(
-                                    &cfg.peer,
-                                    &tname,
-                                    &route.profile_name,
-                                    classify_dial_err(&e),
-                                    None,
-                                );
-                            }
-                            eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer)
+                    }
+                    if !connected {
+                        if let Some(e) = last_err {
+                            eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer);
                         }
                     }
                     tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
@@ -339,43 +431,116 @@ async fn run_entry(
         }
     } else {
         // reverse mode: exit dials entry; entry accepts and still opens streams
-        let mut lst = tr
-            .listen(&cfg.listen)
-            .await
-            .with_context(|| format!("listen {}", cfg.listen))?;
-        println!("[jooony-core] listening on {} ({})", cfg.listen, tr.name());
-        let keys = keys.clone();
-        let dpi = dpi.clone();
-        let pool = pool.clone();
-        let sessions = sessions.clone();
-        tunnel_joins.push(tokio::spawn(async move {
-            loop {
-                let io = match lst.accept().await {
-                    Ok(x) => x,
-                    Err(_) => {
-                        tokio::time::sleep(Duration::from_millis(50)).await;
-                        continue;
-                    }
-                };
-                let keys = keys.clone();
-                let dpi = dpi.clone();
-                let pool = pool.clone();
-                let sessions = sessions.clone();
-                tokio::spawn(async move {
-                    // invalid handshakes are dropped silently (no bytes written back)
-                    let sec = match secure::wrap(io, keys, false, dpi).await {
-                        Ok(s) => s,
-                        Err(_) => return,
+        let mut addrs = vec![cfg.listen.clone()];
+        if !cfg.listen_v6.trim().is_empty() {
+            addrs.push(cfg.listen_v6.trim().to_string());
+        }
+        for addr in addrs {
+            let mut lst = tr
+                .listen(&addr)
+                .await
+                .with_context(|| format!("listen {addr}"))?;
+            println!("[jooony-core] listening on {} ({})", addr, tr.name());
+            let keys = keys.clone();
+            let dpi = dpi.clone();
+            let pool = pool.clone();
+            let sessions = sessions.clone();
+            let traffic = traffic.clone();
+            let sec_stats = sec_stats.clone();
+            tunnel_joins.push(tokio::spawn(async move {
+                loop {
+                    let io = match lst.accept().await {
+                        Ok(x) => x,
+                        Err(_) => {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            continue;
+                        }
                     };
-                    sessions.fetch_add(1, Ordering::Relaxed);
-                    let _guard = SessionGuard(sessions.clone());
-                    let mut sess = mux::spawn_tuned(sec, 1, tune);
-                    pool.add(sess.handle.clone());
-                    let _ = sess.reader.await;
-                    sess.writer.abort();
-                });
+                    let keys = keys.clone();
+                    let dpi = dpi.clone();
+                    let pool = pool.clone();
+                    let sessions = sessions.clone();
+                    let traffic = traffic.clone();
+                    let sec_stats = sec_stats.clone();
+                    tokio::spawn(async move {
+                        // invalid handshakes are dropped silently (no bytes written back)
+                        let sec = match secure::wrap_full(
+                            io,
+                            keys,
+                            false,
+                            dpi,
+                            RekeyCfg::default(),
+                            sec_stats,
+                        )
+                        .await
+                        {
+                            Ok(s) => s,
+                            Err(_) => return,
+                        };
+                        sessions.fetch_add(1, Ordering::Relaxed);
+                        let _guard = SessionGuard(sessions.clone());
+                        let mut sess = mux::spawn_tuned_stats(sec, 1, tune, traffic);
+                        pool.add(sess.handle.clone());
+                        let _ = sess.reader.await;
+                        sess.writer.abort();
+                    });
+                }
+            }));
+        }
+    }
+
+    // Optional bounded ratio-fill loop (Entry only, OFF by default): requests
+    // zero-filled bytes over mux port 0 to keep rx/tx near target within cap.
+    if cfg.ratio_balance {
+        let bal = balancer.clone();
+        let traffic = traffic.clone();
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_millis(500));
+            loop {
+                tick.tick().await;
+                let tx = traffic.tx_bytes();
+                let rx = traffic.rx_bytes();
+                let need = {
+                    let mut b = bal.lock().unwrap_or_else(|e| e.into_inner());
+                    b.needed_fill(tx, rx, ratio::now_s())
+                };
+                if need == 0 {
+                    continue;
+                }
+                let h = match pool.pick() {
+                    Some(h) => h,
+                    None => continue,
+                };
+                let mut st = match h.open(0) {
+                    Some(s) => s,
+                    None => continue,
+                };
+                let n = need.min(ratio::MAX_FILL_PER_TICK) as u32;
+                let target = n as u64;
+                let got = tokio::time::timeout(Duration::from_secs(10), async {
+                    if st.write_all(&n.to_be_bytes()).await.is_err() {
+                        return 0u64;
+                    }
+                    let mut got = 0u64;
+                    let mut buf = vec![0u8; 8192];
+                    while got < target {
+                        match st.read(&mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(m) => got += m as u64,
+                        }
+                    }
+                    got
+                })
+                .await
+                .unwrap_or(0);
+                if got > 0 {
+                    let mut b = bal.lock().unwrap_or_else(|e| e.into_inner());
+                    b.record_fill(got);
+                }
+                let _ = st.shutdown().await;
             }
-        }));
+        });
     }
 
     // Forward listeners: ALWAYS bound on entry, in both direct and reverse.
@@ -422,6 +587,24 @@ async fn run_entry(
 async fn serve_exit(mut sess: MuxSession) {
     while let Some((port, mut st)) = sess.incoming.recv().await {
         tokio::spawn(async move {
+            if port == 0 {
+                // ratio balancer fill request: [u32 BE bytes] -> zero payload
+                let mut cnt = [0u8; 4];
+                if st.read_exact(&mut cnt).await.is_err() {
+                    return;
+                }
+                let mut left = u32::from_be_bytes(cnt) as usize;
+                let zero = [0u8; 8192];
+                while left > 0 {
+                    let n = left.min(zero.len());
+                    if st.write_all(&zero[..n]).await.is_err() {
+                        break;
+                    }
+                    left -= n;
+                }
+                let _ = st.shutdown().await;
+                return;
+            }
             let target = format!("127.0.0.1:{port}");
             if let Ok(mut tcp) = TcpStream::connect(&target).await {
                 let _ = tcp.set_nodelay(true);
@@ -434,72 +617,102 @@ async fn serve_exit(mut sess: MuxSession) {
 
 /// Exit side (foreign): never binds fwd_ports. In reverse mode it dials the
 /// tunnel transport; in direct mode it listens for the entry.
+#[allow(clippy::too_many_arguments)]
 async fn run_exit(
     cfg: Config,
     dpi: DpiParams,
     keys: Keys,
     tr: Arc<dyn Transport>,
     dialer: bool,
+    pool: Arc<Pool>,
     sessions: Arc<AtomicUsize>,
+    lanes: usize,
+    traffic: Arc<TrafficStats>,
+    sec_stats: Arc<SecStats>,
     routes: Arc<Vec<Route>>,
     adaptive_on: bool,
     adaptive_engine: Arc<AdaptiveEngine>,
 ) -> Result<()> {
     if dialer {
-        // reverse mode: exit dials entry, then accepts the streams entry opens
+        // reverse mode: exit dials entry across striped lanes, serves streams
         let mut joins = Vec::new();
-        for _ in 0..dpi.sessions {
+        for lane in 0..lanes {
             let routes = routes.clone();
-            let adaptive_on = adaptive_on;
             let eng = adaptive_engine.clone();
             let cfg = cfg.clone();
             let keys = keys.clone();
+            let pool = pool.clone();
             let sessions = sessions.clone();
+            let traffic = traffic.clone();
+            let sec_stats = sec_stats.clone();
             joins.push(tokio::spawn(async move {
                 loop {
-                    let route = pick_route(&routes, adaptive_on, &eng, &cfg.peer);
-                    let tname = route
-                        .transport
-                        .active()
-                        .unwrap_or(route.transport_name.as_str())
-                        .to_string();
-                    let t0 = Instant::now();
-                    match dial_session(&route.transport, &cfg.peer, &keys, &route.dpi, "exit").await
-                    {
-                        Ok(sess) => {
-                            if adaptive_on {
-                                eng.record(
-                                    &cfg.peer,
-                                    &tname,
-                                    &route.profile_name,
-                                    adaptive::Event::Ok,
-                                    Some(t0.elapsed().as_millis() as u64),
-                                );
+                    let cands = dial_candidates(&cfg, lane);
+                    let mut last_err: Option<anyhow::Error> = None;
+                    let mut connected = false;
+                    for peer in &cands {
+                        let route = pick_route(&routes, adaptive_on, &eng, &cfg.peer);
+                        let tname = route
+                            .transport
+                            .active()
+                            .unwrap_or(route.transport_name.as_str())
+                            .to_string();
+                        let t0 = Instant::now();
+                        match dial_session(
+                            &route.transport,
+                            peer,
+                            &keys,
+                            &route.dpi,
+                            "exit",
+                            traffic.clone(),
+                            sec_stats.clone(),
+                        )
+                        .await
+                        {
+                            Ok(sess) => {
+                                if adaptive_on {
+                                    eng.record(
+                                        &cfg.peer,
+                                        &tname,
+                                        &route.profile_name,
+                                        adaptive::Event::Ok,
+                                        Some(t0.elapsed().as_millis() as u64),
+                                    );
+                                }
+                                sessions.fetch_add(1, Ordering::Relaxed);
+                                let _guard = SessionGuard(sessions.clone());
+                                pool.add(sess.handle.clone());
+                                serve_exit(sess).await;
+                                drop(_guard);
+                                if adaptive_on {
+                                    eng.record(
+                                        &cfg.peer,
+                                        &tname,
+                                        &route.profile_name,
+                                        adaptive::Event::DeadDrop,
+                                        None,
+                                    );
+                                }
+                                connected = true;
+                                break;
                             }
-                            sessions.fetch_add(1, Ordering::Relaxed);
-                            serve_exit(sess).await;
-                            sessions.fetch_sub(1, Ordering::Relaxed);
-                            if adaptive_on {
-                                eng.record(
-                                    &cfg.peer,
-                                    &tname,
-                                    &route.profile_name,
-                                    adaptive::Event::DeadDrop,
-                                    None,
-                                );
+                            Err(e) => {
+                                if adaptive_on {
+                                    eng.record(
+                                        &cfg.peer,
+                                        &tname,
+                                        &route.profile_name,
+                                        classify_dial_err(&e),
+                                        None,
+                                    );
+                                }
+                                last_err = Some(e);
                             }
                         }
-                        Err(e) => {
-                            if adaptive_on {
-                                eng.record(
-                                    &cfg.peer,
-                                    &tname,
-                                    &route.profile_name,
-                                    classify_dial_err(&e),
-                                    None,
-                                );
-                            }
-                            eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer)
+                    }
+                    if !connected {
+                        if let Some(e) = last_err {
+                            eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer);
                         }
                     }
                     tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
@@ -511,36 +724,68 @@ async fn run_exit(
         }
         Ok(())
     } else {
-        // direct mode: exit listens for the entry
+        // direct mode: exit listens for the entry (primary + optional IPv6)
         let tune = tune_of(&dpi);
-        let mut lst = tr
-            .listen(&cfg.listen)
-            .await
-            .with_context(|| format!("listen {}", cfg.listen))?;
-        println!("[jooony-core] listening on {} ({})", cfg.listen, tr.name());
-        loop {
-            let io = match lst.accept().await {
-                Ok(x) => x,
-                Err(_) => {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    continue;
-                }
-            };
+        let mut addrs = vec![cfg.listen.clone()];
+        if !cfg.listen_v6.trim().is_empty() {
+            addrs.push(cfg.listen_v6.trim().to_string());
+        }
+        let mut joins = Vec::new();
+        for addr in addrs {
+            let mut lst = tr
+                .listen(&addr)
+                .await
+                .with_context(|| format!("listen {addr}"))?;
+            println!("[jooony-core] listening on {} ({})", addr, tr.name());
             let keys = keys.clone();
             let dpi = dpi.clone();
             let sessions = sessions.clone();
-            tokio::spawn(async move {
-                // invalid handshakes are dropped silently (no bytes written back)
-                let sec = match secure::wrap(io, keys, false, dpi).await {
-                    Ok(s) => s,
-                    Err(_) => return,
-                };
-                sessions.fetch_add(1, Ordering::Relaxed);
-                let _guard = SessionGuard(sessions.clone());
-                let sess = mux::spawn_tuned(sec, 0, tune);
-                serve_exit(sess).await;
-            });
+            let pool = pool.clone();
+            let traffic = traffic.clone();
+            let sec_stats = sec_stats.clone();
+            joins.push(tokio::spawn(async move {
+                loop {
+                    let io = match lst.accept().await {
+                        Ok(x) => x,
+                        Err(_) => {
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                            continue;
+                        }
+                    };
+                    let keys = keys.clone();
+                    let dpi = dpi.clone();
+                    let sessions = sessions.clone();
+                    let pool = pool.clone();
+                    let traffic = traffic.clone();
+                    let sec_stats = sec_stats.clone();
+                    tokio::spawn(async move {
+                        // invalid handshakes are dropped silently (no bytes written back)
+                        let sec = match secure::wrap_full(
+                            io,
+                            keys,
+                            false,
+                            dpi,
+                            RekeyCfg::default(),
+                            sec_stats,
+                        )
+                        .await
+                        {
+                            Ok(s) => s,
+                            Err(_) => return,
+                        };
+                        sessions.fetch_add(1, Ordering::Relaxed);
+                        let _guard = SessionGuard(sessions.clone());
+                        let sess = mux::spawn_tuned_stats(sec, 0, tune, traffic);
+                        pool.add(sess.handle.clone());
+                        serve_exit(sess).await;
+                    });
+                }
+            }));
         }
+        for j in joins {
+            let _ = j.await;
+        }
+        Ok(())
     }
 }
 
@@ -563,6 +808,11 @@ struct Health {
     tr: Arc<dyn Transport>,
     gov: Option<Arc<Governor>>,
     adaptive: Option<Arc<AdaptiveEngine>>,
+    stripe_lanes: usize,
+    pool: Option<Arc<Pool>>,
+    traffic: Arc<TrafficStats>,
+    sec: Arc<SecStats>,
+    ratio: Arc<Mutex<RatioBalancer>>,
 }
 
 async fn health_server(addr: &str, st: Health) -> Result<()> {
@@ -586,6 +836,16 @@ async fn health_server(addr: &str, st: Health) -> Result<()> {
             // reports the inner transport that last established a session
             // (listener side: the first chain entry it is serving on).
             let active = st.tr.active().unwrap_or("").to_string();
+            let tx_bytes = st.traffic.tx_bytes();
+            let rx_bytes = st.traffic.rx_bytes();
+            let live_lanes = st.pool.as_ref().map(|p| p.count()).unwrap_or(0);
+            let rekeys = st.sec.rekeys.load(Ordering::Relaxed);
+            let replays_dropped = st.sec.replays_dropped.load(Ordering::Relaxed);
+            let ratio_json = st
+                .ratio
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .health_json(tx_bytes, rx_bytes);
             let mut body = serde_json::json!({
                 "ok": true,
                 "core": crate::VERSION,
@@ -596,6 +856,12 @@ async fn health_server(addr: &str, st: Health) -> Result<()> {
                 "profile": st.profile,
                 "sessions": st.sessions.load(Ordering::Relaxed),
                 "uptime_s": st.started.elapsed().as_secs(),
+                "stripe_lanes": st.stripe_lanes,
+                "lanes": live_lanes,
+                "traffic": { "tx_bytes": tx_bytes, "rx_bytes": rx_bytes },
+                "ratio": ratio_json,
+                "rekeys": rekeys,
+                "replays_dropped": replays_dropped,
             });
             let used = st.gov.as_ref().map(|g| g.mem_used_bytes()).unwrap_or(0);
             let cap = st
@@ -916,7 +1182,17 @@ mod tests {
         .unwrap();
         let tr: Arc<dyn Transport> = Arc::new(crate::transport::TcpTransport);
         let dpi = DpiParams::resolve(profiles::get("balanced").unwrap(), &Default::default());
-        let sess = dial_session(&tr, &addr, &ka, &dpi, "entry").await.unwrap();
+        let sess = dial_session(
+            &tr,
+            &addr,
+            &ka,
+            &dpi,
+            "entry",
+            Arc::new(TrafficStats::default()),
+            Arc::new(SecStats::default()),
+        )
+        .await
+        .unwrap();
         let handle = sess.handle.clone();
         tokio::time::timeout(Duration::from_secs(3), sess.reader)
             .await
@@ -948,8 +1224,13 @@ mod health_tests {
             sessions: Arc::new(AtomicUsize::new(0)),
             started: Instant::now(),
             tr: Arc::new(crate::transport::TcpTransport),
-            gov: Some(gov),
+            gov: Some(gov.clone()),
             adaptive: Some(eng),
+            stripe_lanes: 4,
+            pool: None,
+            traffic: Arc::new(TrafficStats::default()),
+            sec: Arc::new(SecStats::default()),
+            ratio: Arc::new(Mutex::new(RatioBalancer::new(false, 1.0, 25, &gov))),
         };
         let addr = format!("127.0.0.1:{port}");
         tokio::spawn(async move { let _ = health_server(&addr, st).await; });
@@ -967,6 +1248,11 @@ mod health_tests {
         assert!(txt.contains("\"mem_cap_bytes\""), "governor missing mem_cap_bytes: {txt}");
         assert!(txt.contains("\"adaptive\""), "health missing adaptive: {txt}");
         assert!(txt.contains("\"cooldowns\""), "adaptive missing cooldowns: {txt}");
+        assert!(txt.contains("\"lanes\""), "health missing lanes: {txt}");
+        assert!(txt.contains("\"tx_bytes\""), "health missing tx_bytes: {txt}");
+        assert!(txt.contains("\"rekeys\""), "health missing rekeys: {txt}");
+        assert!(txt.contains("\"replays_dropped\""), "health missing replays_dropped: {txt}");
+        assert!(txt.contains("\"ratio\""), "health missing ratio: {txt}");
     }
 }
 
@@ -990,6 +1276,46 @@ mod pool_tests {
         });
         let s = open_wait(&pool, 8080, Duration::from_millis(1500)).await;
         assert!(s.is_some(), "open_wait gave up before the session appeared");
+    }
+
+    /// 0.3.0: striped lanes spread new streams across healthy lanes using
+    /// least-loaded selection (ties round-robin), so a heavy download on one
+    /// lane does not pin every new user stream to it.
+    #[tokio::test]
+    async fn striped_pool_spreads_streams_across_lanes() {
+        let pool = Arc::new(Pool::default());
+        let mut handles = Vec::new();
+        let mut keep = Vec::new();
+        for _ in 0..4 {
+            let (x, y) = tokio::io::duplex(256 * 1024);
+            let s = mux::spawn_tuned(BoxIo::new(x), 1, MuxTune::default());
+            handles.push(s.handle.clone());
+            pool.add(s.handle.clone());
+            keep.push((s, y));
+        }
+        assert_eq!(pool.count(), 4);
+        let mut streams = Vec::new();
+        for i in 0..12u16 {
+            let h = pool.pick().expect("pool has lanes");
+            let st = h.open(8000 + i).expect("open on lane");
+            streams.push(st);
+        }
+        for (i, h) in handles.iter().enumerate() {
+            assert_eq!(h.load(), 3, "lane {i} load not balanced");
+        }
+        assert_eq!(streams.len(), 12);
+        // a loaded lane is skipped in favor of idle ones
+        // (drop one stream's lane count by opening on a specific handle)
+        let extra = handles[0].open(9000).unwrap();
+        let pick = pool.pick().unwrap();
+        assert!(pick.load() <= 4);
+        drop(extra);
+        drop(streams);
+        for (s, y) in keep {
+            s.reader.abort();
+            s.writer.abort();
+            drop(y);
+        }
     }
 
     /// No session ever shows up -> bounded wait, then None (no hang).

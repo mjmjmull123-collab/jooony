@@ -378,6 +378,59 @@ struct UpgradeL {
     acceptor: Option<tokio_rustls::TlsAcceptor>,
 }
 
+/// Listener-side httpupgrade stream that defers the `HTTP/1.1 101` reply
+/// until the inner layer first writes. The Noise responder writes nothing
+/// unless the initiator's handshake is authentic, so scanners/active probes
+/// that send a bad handshake see a silent close instead of a 101 banner.
+struct DeferredReply {
+    inner: BoxIo,
+    pending: Vec<u8>,
+    pos: usize,
+}
+
+impl AsyncRead for DeferredReply {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskCtx<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for DeferredReply {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskCtx<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.as_mut().get_mut();
+        while this.pos < this.pending.len() {
+            match Pin::new(&mut this.inner).poll_write(cx, &this.pending[this.pos..]) {
+                Poll::Ready(Ok(0)) => {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "deferred httpupgrade reply write zero",
+                    )))
+                }
+                Poll::Ready(Ok(n)) => this.pos += n,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+        if buf.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        Pin::new(&mut this.inner).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
 impl ListenerInner for UpgradeL {
     fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
         Box::pin(async move {
@@ -392,9 +445,11 @@ impl ListenerInner for UpgradeL {
                 "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n{}\r\n",
                 ws_accept(&head)
             );
-            io.write_all(reply.as_bytes()).await?;
-            io.flush().await?;
-            Ok(io)
+            Ok(BoxIo::new(DeferredReply {
+                inner: io,
+                pending: reply.into_bytes(),
+                pos: 0,
+            }))
         })
     }
 }
@@ -415,6 +470,126 @@ impl HttpUpgrade {
             host: cfg.sni.trim().to_string(),
             tls,
         })
+    }
+}
+
+/// Dial-side httpupgrade stream: the upgrade request is written lazily ahead
+/// of the first payload bytes, and the HTTP response head is consumed lazily
+/// on the first read. This lets the Noise initiator send its handshake before
+/// the listener releases the `101` reply, so probes that fail the Noise
+/// handshake receive zero bytes back.
+struct UpgradeDial {
+    inner: BoxIo,
+    req: Vec<u8>,
+    req_pos: usize,
+    head: Vec<u8>,
+    head_done: bool,
+    pre: Vec<u8>,
+    pre_pos: usize,
+}
+
+fn copy_pre(pre: &[u8], pos: &mut usize, buf: &mut ReadBuf<'_>) {
+    if *pos < pre.len() && buf.remaining() > 0 {
+        let n = (pre.len() - *pos).min(buf.remaining());
+        buf.put_slice(&pre[*pos..*pos + n]);
+        *pos += n;
+    }
+}
+
+impl AsyncRead for UpgradeDial {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskCtx<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.as_mut().get_mut();
+        if this.pre_pos < this.pre.len() {
+            copy_pre(&this.pre, &mut this.pre_pos, buf);
+            return Poll::Ready(Ok(()));
+        }
+        while !this.head_done {
+            let mut chunk = [0u8; 512];
+            let mut rb = ReadBuf::new(&mut chunk);
+            match Pin::new(&mut this.inner).poll_read(cx, &mut rb) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(())) => {
+                    let n = rb.filled().len();
+                    if n == 0 {
+                        return Poll::Ready(Err(io::Error::new(
+                            io::ErrorKind::UnexpectedEof,
+                            "httpupgrade: eof before response",
+                        )));
+                    }
+                    this.head.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = this.head.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let end = pos + 4;
+                        let hdr = String::from_utf8_lossy(&this.head[..end]).to_string();
+                        let status = hdr.lines().next().unwrap_or("");
+                        if !status.contains(" 101") {
+                            return Poll::Ready(Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                format!("httpupgrade: unexpected response '{status}'"),
+                            )));
+                        }
+                        this.head_done = true;
+                        this.pre = this.head[end..].to_vec();
+                        this.pre_pos = 0;
+                        this.head.clear();
+                    } else if this.head.len() > 16 * 1024 {
+                        return Poll::Ready(Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "httpupgrade: response header too large",
+                        )));
+                    }
+                }
+            }
+        }
+        if this.pre_pos < this.pre.len() {
+            copy_pre(&this.pre, &mut this.pre_pos, buf);
+            return Poll::Ready(Ok(()));
+        }
+        Pin::new(&mut this.inner).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for UpgradeDial {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut TaskCtx<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.as_mut().get_mut();
+        while this.req_pos < this.req.len() {
+            match Pin::new(&mut this.inner).poll_write(cx, &this.req[this.req_pos..]) {
+                Poll::Ready(Ok(0)) => {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "httpupgrade request write zero",
+                    )))
+                }
+                Poll::Ready(Ok(n)) => this.req_pos += n,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+        if buf.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        Pin::new(&mut this.inner).poll_write(cx, buf)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
+        match self.as_mut().poll_write(cx, &[]) {
+            Poll::Ready(Ok(_)) => {}
+            Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+            Poll::Pending => return Poll::Pending,
+        }
+        let this = self.as_mut().get_mut();
+        Pin::new(&mut this.inner).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
+        let this = self.as_mut().get_mut();
+        Pin::new(&mut this.inner).poll_shutdown(cx)
     }
 }
 
@@ -453,17 +628,15 @@ impl Transport for HttpUpgrade {
                 let _ = tcp.set_nodelay(true);
                 BoxIo::new(tcp)
             };
-            io.write_all(req.as_bytes()).await?;
-            io.flush().await?;
-            let head = read_http_head(&mut io).await?;
-            let status = head.lines().next().unwrap_or("");
-            if !status.contains(" 101") {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("httpupgrade: unexpected response '{status}'"),
-                ));
-            }
-            Ok(io)
+            Ok(BoxIo::new(UpgradeDial {
+                inner: io,
+                req: req.into_bytes(),
+                req_pos: 0,
+                head: Vec::new(),
+                head_done: false,
+                pre: Vec::new(),
+                pre_pos: 0,
+            }))
         })
     }
     fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {

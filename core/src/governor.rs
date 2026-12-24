@@ -72,6 +72,16 @@ impl Governor {
         cap.max(MEM_CAP_MIN_BYTES).min(MEM_CAP_MAX_BYTES)
     }
 
+    /// Clamp a requested hourly ratio-fill cap (MB) by RAM/disk tier.
+    pub fn ratio_cap_mb_per_hour(&self, requested: u64) -> u64 {
+        let tier_cap = match self.tier {
+            "low" => 25,
+            "mid" => 50,
+            _ => 100,
+        };
+        requested.max(1).min(tier_cap)
+    }
+
     /// Health view of the governor; refreshes free RAM/disk before reporting.
     pub fn health_json(&self) -> serde_json::Value {
         let (_, ram_free_now) = read_meminfo();
