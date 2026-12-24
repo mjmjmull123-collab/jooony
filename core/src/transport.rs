@@ -857,6 +857,8 @@ mod tests {
             sni: "localhost".to_string(),
             ws_path: "/jooony".to_string(),
             alpn: "http/1.1".to_string(),
+            tls_cert: "".to_string(),
+            tls_key: "".to_string(),
             httpupgrade_tls: true,
             health_listen: "".to_string(),
             state_dir: "".to_string(),
@@ -875,10 +877,14 @@ mod tests {
         drop(probe);
         let addr = format!("127.0.0.1:{port}");
 
-        let mut listener = t.listen(&addr).await.unwrap();
-        let accepted = tokio::spawn(async move { listener.accept().await });
+        let listener = Arc::new(tokio::sync::Mutex::new(t.listen(&addr).await.unwrap()));
 
-        // Dialer: TLS + HTTP Upgrade, zero Noise bytes sent yet.
+        // Connection 1: valid upgrade — 101 must arrive before any Noise bytes.
+        let l1 = listener.clone();
+        let accepted1 = tokio::spawn(async move {
+            let mut l = l1.lock().await;
+            l.accept().await
+        });
         let tcp = tokio::net::TcpStream::connect(&addr).await.unwrap();
         let provider = rustls::crypto::ring::default_provider();
         let cc = rustls::ClientConfig::builder()
@@ -918,8 +924,14 @@ mod tests {
             "101 must be sent before any Noise msg1, got: {head}"
         );
         assert!(head.contains("Sec-WebSocket-Accept:"));
+        assert!(accepted1.await.unwrap().is_ok());
 
-        // Wrong path: silent drop, no 101, connection closed.
+        // Connection 2: wrong path — silent drop, no 101, connection closed.
+        let l2 = listener.clone();
+        let accepted2 = tokio::spawn(async move {
+            let mut l = l2.lock().await;
+            l.accept().await
+        });
         let tcp2 = tokio::net::TcpStream::connect(&addr).await.unwrap();
         let mut io2 = connector
             .connect(
@@ -932,8 +944,6 @@ mod tests {
         io2.write_all(bad.as_bytes()).await.unwrap();
         let mut buf = [0u8; 128];
         assert_eq!(io2.read(&mut buf).await.unwrap(), 0);
-
-        // Listener completed the upgrade: 101 left before Noise msg1.
-        let _ = accepted.await.unwrap();
+        assert!(accepted2.await.unwrap().is_err());
     }
 }
