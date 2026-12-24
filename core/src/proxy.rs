@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::adaptive::{self, AdaptiveEngine};
 use crate::config::{join_host_port, Config};
+use crate::governor::{self, Governor};
 use crate::mux::{self, MuxHandle, MuxSession, MuxTune};
 use crate::profiles::{self, DpiParams};
 use crate::secure::{self, Keys};
@@ -91,15 +93,104 @@ fn tune_of(dpi: &DpiParams) -> MuxTune {
     }
 }
 
+/// One dialable (transport, profile) combination. Manual profiles build a
+/// single fixed route; adaptive builds every transport x manual profile combo.
+#[derive(Clone)]
+struct Route {
+    transport: Arc<dyn Transport>,
+    transport_name: String,
+    profile_name: String,
+    dpi: DpiParams,
+}
+
+/// Manual profiles that the adaptive engine may switch between.
+const ADAPTIVE_PROFILES: [&str; 4] = ["balanced", "gaming", "throughput", "stealth"];
+
+fn build_routes(
+    cfg: &Config,
+    names: &[String],
+    tr: &Arc<dyn Transport>,
+    profile: &'static profiles::Profile,
+    dpi: &DpiParams,
+    adaptive_on: bool,
+) -> Result<Vec<Route>> {
+    if !adaptive_on {
+        return Ok(vec![Route {
+            transport: tr.clone(),
+            transport_name: names.first().cloned().unwrap_or_default(),
+            profile_name: profile.name.to_string(),
+            dpi: dpi.clone(),
+        }]);
+    }
+    let mut routes = Vec::new();
+    for n in names {
+        let t: Arc<dyn Transport> = if names.len() == 1 {
+            tr.clone()
+        } else {
+            transport::build(cfg, std::slice::from_ref(n))?
+        };
+        for pname in ADAPTIVE_PROFILES {
+            let p = profiles::get(pname).expect("built-in profile");
+            routes.push(Route {
+                transport: t.clone(),
+                transport_name: n.clone(),
+                profile_name: pname.to_string(),
+                dpi: DpiParams::resolve(p, &cfg.overrides),
+            });
+        }
+    }
+    Ok(routes)
+}
+
+/// Pick the route for the next dial attempt (fixed for manual profiles).
+fn pick_route(routes: &[Route], adaptive_on: bool, eng: &AdaptiveEngine, peer: &str) -> Route {
+    if !adaptive_on || routes.len() <= 1 {
+        return routes[0].clone();
+    }
+    let cands: Vec<(String, String)> = routes
+        .iter()
+        .map(|r| (r.transport_name.clone(), r.profile_name.clone()))
+        .collect();
+    let (tn, pn) = eng.choose(peer, &cands);
+    routes
+        .iter()
+        .find(|r| r.transport_name == tn && r.profile_name == pn)
+        .cloned()
+        .unwrap_or_else(|| routes[0].clone())
+}
+
+/// Classify a dial/handshake failure into an adaptive event.
+fn classify_dial_err(e: &anyhow::Error) -> adaptive::Event {
+    for c in e.chain() {
+        if let Some(io) = c.downcast_ref::<std::io::Error>() {
+            match io.kind() {
+                std::io::ErrorKind::TimedOut => return adaptive::Event::Timeout,
+                std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::UnexpectedEof => return adaptive::Event::Reset,
+                _ => {}
+            }
+        }
+    }
+    adaptive::Event::HandshakeFail
+}
+
 /// Entry point: validate config, build transport, run entry or exit side.
 pub async fn run(cfg: Config) -> Result<()> {
     cfg.validate()?;
     let profile = profiles::get(&cfg.profile)
         .with_context(|| format!("unknown profile '{}'", cfg.profile))?;
-    let dpi = DpiParams::resolve(profile, &cfg.overrides);
+    let gov = Arc::new(Governor::measure(&cfg.state_dir));
+    let adaptive_engine = Arc::new(AdaptiveEngine::load(&gov));
+    let mut dpi = DpiParams::resolve(profile, &cfg.overrides);
+    // bounded runtime limit from the governor; >=4 so manual profiles stay intact
+    dpi.sessions = dpi.sessions.min(gov.max_sessions).max(1);
+    let adaptive_on = profile.name == "adaptive";
     let keys = Keys::parse(&cfg.key, &cfg.peer_key, &cfg.psk)?;
     let names = cfg.transport_names()?;
     let tr = transport::build(&cfg, &names)?;
+    let routes = Arc::new(build_routes(&cfg, &names, &tr, profile, &dpi, adaptive_on)?);
     let dialer = cfg.is_dialer()?;
     let pool = Arc::new(Pool::default());
     let sessions = Arc::new(AtomicUsize::new(0));
@@ -125,6 +216,8 @@ pub async fn run(cfg: Config) -> Result<()> {
             sessions: sessions.clone(),
             started: Instant::now(),
             tr: tr.clone(),
+            gov: Some(gov.clone()),
+            adaptive: Some(adaptive_engine.clone()),
         };
         let addr = cfg.health_listen.trim().to_string();
         tokio::spawn(async move {
@@ -135,9 +228,11 @@ pub async fn run(cfg: Config) -> Result<()> {
     }
 
     if cfg.role == "entry" {
-        run_entry(cfg, dpi, keys, tr, dialer, pool, sessions).await
+        run_entry(cfg, dpi, keys, tr, dialer, pool, sessions, routes, adaptive_on, adaptive_engine)
+            .await
     } else {
-        run_exit(cfg, dpi, keys, tr, dialer, sessions).await
+        run_exit(cfg, dpi, keys, tr, dialer, sessions, routes, adaptive_on, adaptive_engine)
+            .await
     }
 }
 
@@ -168,6 +263,9 @@ async fn run_entry(
     dialer: bool,
     pool: Arc<Pool>,
     sessions: Arc<AtomicUsize>,
+    routes: Arc<Vec<Route>>,
+    adaptive_on: bool,
+    adaptive_engine: Arc<AdaptiveEngine>,
 ) -> Result<()> {
     let ports = cfg.fwd_ports_parsed().context("fwd_ports")?;
     if ports.is_empty() {
@@ -179,23 +277,61 @@ async fn run_entry(
     if dialer {
         // direct mode: entry dials the exit
         for _ in 0..dpi.sessions {
-            let tr = tr.clone();
+            let routes = routes.clone();
+            let adaptive_on = adaptive_on;
+            let eng = adaptive_engine.clone();
             let cfg = cfg.clone();
             let keys = keys.clone();
-            let dpi = dpi.clone();
             let pool = pool.clone();
             let sessions = sessions.clone();
             tunnel_joins.push(tokio::spawn(async move {
                 loop {
-                    match dial_session(&tr, &cfg.peer, &keys, &dpi, "entry").await {
+                    let route = pick_route(&routes, adaptive_on, &eng, &cfg.peer);
+                    let tname = route
+                        .transport
+                        .active()
+                        .unwrap_or(route.transport_name.as_str())
+                        .to_string();
+                    let t0 = Instant::now();
+                    match dial_session(&route.transport, &cfg.peer, &keys, &route.dpi, "entry").await
+                    {
                         Ok(sess) => {
+                            if adaptive_on {
+                                eng.record(
+                                    &cfg.peer,
+                                    &tname,
+                                    &route.profile_name,
+                                    adaptive::Event::Ok,
+                                    Some(t0.elapsed().as_millis() as u64),
+                                );
+                            }
                             pool.add(sess.handle.clone());
                             sessions.fetch_add(1, Ordering::Relaxed);
                             let _ = sess.reader.await;
                             sessions.fetch_sub(1, Ordering::Relaxed);
+                            if adaptive_on {
+                                eng.record(
+                                    &cfg.peer,
+                                    &tname,
+                                    &route.profile_name,
+                                    adaptive::Event::DeadDrop,
+                                    None,
+                                );
+                            }
                             sess.writer.abort();
                         }
-                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer),
+                        Err(e) => {
+                            if adaptive_on {
+                                eng.record(
+                                    &cfg.peer,
+                                    &tname,
+                                    &route.profile_name,
+                                    classify_dial_err(&e),
+                                    None,
+                                );
+                            }
+                            eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer)
+                        }
                     }
                     tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
                 }
@@ -305,25 +441,66 @@ async fn run_exit(
     tr: Arc<dyn Transport>,
     dialer: bool,
     sessions: Arc<AtomicUsize>,
+    routes: Arc<Vec<Route>>,
+    adaptive_on: bool,
+    adaptive_engine: Arc<AdaptiveEngine>,
 ) -> Result<()> {
     if dialer {
         // reverse mode: exit dials entry, then accepts the streams entry opens
         let mut joins = Vec::new();
         for _ in 0..dpi.sessions {
-            let tr = tr.clone();
+            let routes = routes.clone();
+            let adaptive_on = adaptive_on;
+            let eng = adaptive_engine.clone();
             let cfg = cfg.clone();
             let keys = keys.clone();
-            let dpi = dpi.clone();
             let sessions = sessions.clone();
             joins.push(tokio::spawn(async move {
                 loop {
-                    match dial_session(&tr, &cfg.peer, &keys, &dpi, "exit").await {
+                    let route = pick_route(&routes, adaptive_on, &eng, &cfg.peer);
+                    let tname = route
+                        .transport
+                        .active()
+                        .unwrap_or(route.transport_name.as_str())
+                        .to_string();
+                    let t0 = Instant::now();
+                    match dial_session(&route.transport, &cfg.peer, &keys, &route.dpi, "exit").await
+                    {
                         Ok(sess) => {
+                            if adaptive_on {
+                                eng.record(
+                                    &cfg.peer,
+                                    &tname,
+                                    &route.profile_name,
+                                    adaptive::Event::Ok,
+                                    Some(t0.elapsed().as_millis() as u64),
+                                );
+                            }
                             sessions.fetch_add(1, Ordering::Relaxed);
                             serve_exit(sess).await;
                             sessions.fetch_sub(1, Ordering::Relaxed);
+                            if adaptive_on {
+                                eng.record(
+                                    &cfg.peer,
+                                    &tname,
+                                    &route.profile_name,
+                                    adaptive::Event::DeadDrop,
+                                    None,
+                                );
+                            }
                         }
-                        Err(e) => eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer),
+                        Err(e) => {
+                            if adaptive_on {
+                                eng.record(
+                                    &cfg.peer,
+                                    &tname,
+                                    &route.profile_name,
+                                    classify_dial_err(&e),
+                                    None,
+                                );
+                            }
+                            eprintln!("[jooony-core] dial {} failed: {e:#}", cfg.peer)
+                        }
                     }
                     tokio::time::sleep(Duration::from_millis(RECONNECT_MS)).await;
                 }
@@ -384,6 +561,8 @@ struct Health {
     sessions: Arc<AtomicUsize>,
     started: Instant,
     tr: Arc<dyn Transport>,
+    gov: Option<Arc<Governor>>,
+    adaptive: Option<Arc<AdaptiveEngine>>,
 }
 
 async fn health_server(addr: &str, st: Health) -> Result<()> {
@@ -407,7 +586,7 @@ async fn health_server(addr: &str, st: Health) -> Result<()> {
             // reports the inner transport that last established a session
             // (listener side: the first chain entry it is serving on).
             let active = st.tr.active().unwrap_or("").to_string();
-            let body = serde_json::json!({
+            let mut body = serde_json::json!({
                 "ok": true,
                 "core": crate::VERSION,
                 "role": st.role,
@@ -417,8 +596,22 @@ async fn health_server(addr: &str, st: Health) -> Result<()> {
                 "profile": st.profile,
                 "sessions": st.sessions.load(Ordering::Relaxed),
                 "uptime_s": st.started.elapsed().as_secs(),
-            })
-            .to_string();
+            });
+            let used = st.gov.as_ref().map(|g| g.mem_used_bytes()).unwrap_or(0);
+            let cap = st
+                .gov
+                .as_ref()
+                .map(|g| g.mem_cap_bytes())
+                .unwrap_or(governor::MEM_CAP_MAX_BYTES);
+            if let Some(obj) = body.as_object_mut() {
+                if let Some(g) = &st.gov {
+                    obj.insert("governor".into(), g.health_json());
+                }
+                if let Some(a) = &st.adaptive {
+                    obj.insert("adaptive".into(), a.health_json(cap, used));
+                }
+            }
+            let body = body.to_string();
             let resp = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),
@@ -694,6 +887,43 @@ mod tests {
         xh.abort();
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+
+    /// v0.2.0 regression: when the exit is killed the entry's dialed session
+    /// must hit EOF promptly (mux reader finishes, handle closes) so the dial
+    /// loop decrements the sessions counter instead of parking in CLOSE-WAIT.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn dial_session_closes_promptly_when_exit_dies() {
+        let a = crate::keygen().unwrap();
+        let b = crate::keygen().unwrap();
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let (bk, bp, bpsk) = (
+            b["key"].as_str().unwrap().to_string(),
+            a["public"].as_str().unwrap().to_string(),
+            a["psk"].as_str().unwrap().to_string(),
+        );
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            let kb = secure::Keys::parse(&bk, &bp, &bpsk).unwrap();
+            let _ = secure::handshake(&mut s, &kb, false).await.unwrap();
+            drop(s); // exit process killed
+        });
+        let ka = secure::Keys::parse(
+            a["key"].as_str().unwrap(),
+            b["public"].as_str().unwrap(),
+            a["psk"].as_str().unwrap(),
+        )
+        .unwrap();
+        let tr: Arc<dyn Transport> = Arc::new(crate::transport::TcpTransport);
+        let dpi = DpiParams::resolve(profiles::get("balanced").unwrap(), &Default::default());
+        let sess = dial_session(&tr, &addr, &ka, &dpi, "entry").await.unwrap();
+        let handle = sess.handle.clone();
+        tokio::time::timeout(Duration::from_secs(3), sess.reader)
+            .await
+            .expect("mux reader stuck after exit death")
+            .unwrap();
+        assert!(handle.is_closed(), "dead session handle not marked closed");
+    }
 }
 
 #[cfg(test)]
@@ -708,6 +938,8 @@ mod health_tests {
             .local_addr()
             .unwrap()
             .port();
+        let gov = Arc::new(Governor::measure(""));
+        let eng = Arc::new(AdaptiveEngine::load(&gov));
         let st = Health {
             role: "entry".into(),
             mode: "direct".into(),
@@ -716,6 +948,8 @@ mod health_tests {
             sessions: Arc::new(AtomicUsize::new(0)),
             started: Instant::now(),
             tr: Arc::new(crate::transport::TcpTransport),
+            gov: Some(gov),
+            adaptive: Some(eng),
         };
         let addr = format!("127.0.0.1:{port}");
         tokio::spawn(async move { let _ = health_server(&addr, st).await; });
@@ -729,6 +963,10 @@ mod health_tests {
             txt.contains("\"active_transport\":\"tcp\""),
             "health body missing active_transport: {txt}"
         );
+        assert!(txt.contains("\"governor\""), "health missing governor: {txt}");
+        assert!(txt.contains("\"mem_cap_bytes\""), "governor missing mem_cap_bytes: {txt}");
+        assert!(txt.contains("\"adaptive\""), "health missing adaptive: {txt}");
+        assert!(txt.contains("\"cooldowns\""), "adaptive missing cooldowns: {txt}");
     }
 }
 

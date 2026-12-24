@@ -99,6 +99,9 @@ pub struct Config {
     /// optional localhost HTTP health endpoint, e.g. "127.0.0.1:9100"
     #[serde(default)]
     pub health_listen: String,
+    /// state directory for governor/adaptive data; empty = current dir
+    #[serde(default)]
+    pub state_dir: String,
     #[serde(default)]
     pub overrides: Overrides,
 }
@@ -114,7 +117,7 @@ impl Config {
         self.transport_names()?;
         if crate::profiles::get(&self.profile).is_none() {
             bail!(
-                "unknown profile '{}' (balanced|gaming|throughput|stealth; aliases: fast, extreme)",
+                "unknown profile '{}' (adaptive|balanced|gaming|throughput|stealth; aliases: fast, extreme)",
                 self.profile
             );
         }

@@ -209,13 +209,22 @@ pub async fn wrap(mut io: BoxIo, keys: Keys, initiator: bool, dpi: DpiParams) ->
     let (client, pump) = tokio::io::duplex(dpi.frame_size.max(4096).saturating_mul(4));
     let (mut pr, mut pw) = tokio::io::split(pump);
 
+    // One-shot stop signals between the two pump tasks. Without them a wire
+    // EOF left the writer parked on `pr.read()` forever and the plaintext
+    // duplex alive: the peer saw CLOSE-WAIT and sessions never dropped.
+    let (to_w, mut to_w_rx) = tokio::sync::oneshot::channel::<()>();
+    let (to_r, mut to_r_rx) = tokio::sync::oneshot::channel::<()>();
+
     // reader task: wire -> decrypt -> strip padding -> plaintext pipe
     let noise_r = noise.clone();
     tokio::spawn(async move {
         loop {
-            let ct = match read_frame(&mut r).await {
-                Ok(v) => v,
-                Err(_) => break,
+            let ct = tokio::select! {
+                _ = &mut to_r_rx => break,
+                res = read_frame(&mut r) => match res {
+                    Ok(v) => v,
+                    Err(_) => break,
+                },
             };
             let mut pt = vec![0u8; ct.len()];
             let n = {
@@ -236,7 +245,13 @@ pub async fn wrap(mut io: BoxIo, keys: Keys, initiator: bool, dpi: DpiParams) ->
                 Err(_) => break,
             }
         }
-        // dropping pw gives the caller a clean EOF
+        // Close our write side of the plaintext pipe so the mux reader sees a
+        // real EOF (dropping a WriteHalf alone keeps the duplex alive via the
+        // ReadHalf held by the writer task), then wake the writer to stop.
+        let _ = pw.shutdown().await;
+        drop(pw);
+        drop(r);
+        let _ = to_w.send(());
     });
 
     // writer task: plaintext pipe -> pad -> encrypt -> optional frag/chaff
@@ -247,6 +262,7 @@ pub async fn wrap(mut io: BoxIo, keys: Keys, initiator: bool, dpi: DpiParams) ->
         let mut timer = Box::pin(tokio::time::sleep(Duration::from_millis(next_chaff_ms(&dpi))));
         loop {
             tokio::select! {
+                _ = &mut to_w_rx => break,
                 res = pr.read(&mut buf) => {
                     match res {
                         Ok(0) | Err(_) => break,
@@ -267,7 +283,12 @@ pub async fn wrap(mut io: BoxIo, keys: Keys, initiator: bool, dpi: DpiParams) ->
                 }
             }
         }
+        // Both halves of the wire stream are dropped here -> the TCP socket is
+        // closed cleanly instead of lingering in CLOSE-WAIT.
         let _ = w.shutdown().await;
+        drop(w);
+        drop(pr);
+        let _ = to_r.send(());
     });
     Ok(BoxIo::new(client))
 }
@@ -353,6 +374,30 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(&p, b"pong");
+    }
+
+    /// When the remote end disappears (exit killed), the wrapped stream must
+    /// surface EOF promptly instead of leaving the plaintext duplex open.
+    /// Regression for the Entry-side CLOSE-WAIT / dead-session bug (0.2.0).
+    #[tokio::test]
+    async fn peer_death_propagates_eof_to_wrapped_stream() {
+        let (ka, kb) = keys_pair();
+        let d = dpi("balanced");
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            let _ = handshake(&mut s, &kb, false).await.unwrap();
+            drop(s); // remote exit dies
+        });
+        let s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut a = wrap(BoxIo::new(s), ka, true, d).await.unwrap();
+        let mut buf = [0u8; 8];
+        let n = tokio::time::timeout(Duration::from_secs(2), a.read(&mut buf))
+            .await
+            .expect("wrapped stream did not see EOF after peer death")
+            .unwrap();
+        assert_eq!(n, 0, "expected clean EOF");
     }
 
     #[tokio::test]

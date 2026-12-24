@@ -1,4 +1,4 @@
-//! Anti-DPI profiles (4 built-in) + runtime parameter resolution.
+//! Anti-DPI profiles (4 manual + adaptive) + runtime parameter resolution.
 
 use crate::config::Overrides;
 use serde_json::json;
@@ -28,7 +28,7 @@ pub struct Profile {
     pub exit_ram_mb: u32,
 }
 
-pub const PROFILES: [Profile; 4] = [
+pub const PROFILES: [Profile; 5] = [
     Profile {
         name: "balanced",
         label_en: "Balanced",
@@ -109,6 +109,29 @@ pub const PROFILES: [Profile; 4] = [
         iran_ram_mb: 1024,
         exit_vcpu: 2,
         exit_ram_mb: 1024,
+    },
+    Profile {
+        name: "adaptive",
+        label_en: "Adaptive",
+        label_fa: "هوشمند (تطبیقی)",
+        // Base parameters mirror balanced; with profile=adaptive the dialer
+        // lets the bounded adaptive engine pick the healthiest (transport,
+        // profile) combo per peer from real observed events.
+        padding_min: 16,
+        padding_max: 96,
+        fragment: 0,
+        fragment_jitter_ms: 0,
+        chaff_min_ms: 0,
+        chaff_max_ms: 0,
+        sessions: 2,
+        frame_size: 32768,
+        stream_q: 128,
+        out_q: 512,
+        max_data: 32768,
+        iran_vcpu: 1,
+        iran_ram_mb: 512,
+        exit_vcpu: 1,
+        exit_ram_mb: 512,
     },
 ];
 
@@ -233,9 +256,13 @@ mod tests {
     fn profile_metadata() {
         let j: serde_json::Value = serde_json::from_str(&list_json()).unwrap();
         let arr = j["profiles"].as_array().unwrap();
-        assert_eq!(arr.len(), 4);
+        assert_eq!(arr.len(), 5);
         let names: Vec<&str> = arr.iter().map(|p| p["name"].as_str().unwrap()).collect();
-        assert_eq!(names, vec!["balanced", "gaming", "throughput", "stealth"]);
+        assert_eq!(
+            names,
+            vec!["balanced", "gaming", "throughput", "stealth", "adaptive"]
+        );
+        assert_eq!(get("adaptive").unwrap().label_fa, "هوشمند (تطبیقی)");
         for p in arr {
             assert!(p["recommended"]["iran"]["vcpu"].as_u64().unwrap() >= 1);
             assert!(p["recommended"]["exit"]["ram_mb"].as_u64().unwrap() >= 512);
