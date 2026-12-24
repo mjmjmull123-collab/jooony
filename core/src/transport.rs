@@ -70,6 +70,12 @@ pub trait Transport: Send + Sync {
     fn name(&self) -> &'static str;
     fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>>;
     fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>>;
+    /// Name of the transport actually in use for active sessions.
+    /// Default: `self.name()`. `AutoTransport` overrides with the inner
+    /// transport that successfully established the last session.
+    fn active(&self) -> Option<&'static str> {
+        Some(self.name())
+    }
 }
 
 /// Bind a TCP listener on "ip:port" or "[ipv6]:port"; IPv6 wildcard is dual-stack.
@@ -508,18 +514,29 @@ impl Transport for WsTransport {
 
 pub struct AutoTransport {
     pub chain: Vec<Arc<dyn Transport>>,
+    /// The inner transport that last established a session (real value from
+    /// `dial()`). Set on every successful dial, cleared on total failure.
+    pub active: std::sync::Mutex<Option<usize>>,
 }
 
 impl Transport for AutoTransport {
     fn name(&self) -> &'static str {
         "auto"
     }
+    fn active(&self) -> Option<&'static str> {
+        let g = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_ref().and_then(|&i| self.chain.get(i)).map(|t| t.name())
+    }
     fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
         Box::pin(async move {
             let mut last = io::Error::new(io::ErrorKind::Other, "empty transport chain");
-            for t in &self.chain {
+            for (i, t) in self.chain.iter().enumerate() {
                 match t.dial(addr).await {
-                    Ok(io) => return Ok(io),
+                    Ok(io) => {
+                        let g = self.active.lock().unwrap_or_else(|e| e.into_inner());
+                        *g = Some(i);
+                        return Ok(io);
+                    }
                     Err(e) => {
                         last = io::Error::new(e.kind(), format!("{}: {}", t.name(), e));
                     }
@@ -558,6 +575,6 @@ pub fn build(cfg: &Config, names: &[String]) -> Result<Arc<dyn Transport>> {
     if chain.len() == 1 {
         Ok(chain.remove(0))
     } else {
-        Ok(Arc::new(AutoTransport { chain }))
+        Ok(Arc::new(AutoTransport { chain, active: std::sync::Mutex::new(None) }))
     }
 }
