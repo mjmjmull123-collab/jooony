@@ -204,6 +204,16 @@ input::placeholder,textarea::placeholder{color:#9A9389}
   margin-bottom:12px;letter-spacing:.04em;
 }
 .section-gap{margin-top:14px}
+.adv-card{border:1px solid #E8D8C4;background:#FEF9F2;border-radius:12px}
+.adv-switch-row label{flex:1}
+.adv-helper2{line-height:1.5}
+@media (max-width:640px){
+  #jcRatioGrid{grid-template-columns:1fr}
+  .field label{text-align:right}
+}
+@media (min-width:768px){
+  #langBtn{display:none}
+}
 .hint{font-size:12px;color:var(--muted);line-height:1.8}
 
 /* ---------- Dashboard summary ---------- */
@@ -652,7 +662,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.7.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.7.1</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -994,11 +1004,6 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="tls" data-i18n="jcTrTls">tls</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="auto" data-i18n="jcTrAuto">auto</option></select></div>
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
           <div class="jc-full hint hidden" id="jcAdaptNote"></div>
-          <div class="field"><label data-i18n="jcStripeLanes">لاین‌های موازی (۱ تا ۸)</label><input id="jcStripeLanes" type="number" min="1" max="8" step="1" value="4" dir="ltr"></div>
-          <div class="field"><label data-i18n="jcRatioBalance">موازنه نسبت ترافیک</label><label style="display:flex;align-items:center;gap:8px;min-height:38px;font-weight:600;cursor:pointer"><input type="checkbox" id="jcRatioBalance" style="width:auto;height:auto" onchange="jcRatioUI()"><span data-i18n="jcRatioOn">فعال</span></label></div>
-          <div class="field hidden" id="jcRatioTargetField"><label data-i18n="jcRatioTarget">نسبت هدف rx/tx</label><input id="jcRatioTarget" type="number" step="0.1" min="0.1" max="5" value="1" dir="ltr"></div>
-          <div class="field hidden" id="jcRatioCapField"><label data-i18n="jcRatioCap">سقف پرکردن (مگابایت/ساعت)</label><input id="jcRatioCap" type="number" min="1" max="100" value="25" dir="ltr"></div>
-          <div class="jc-full hint hidden" id="jcRatioNote" data-i18n="jcRatioNote"></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
           <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
           <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
@@ -1015,6 +1020,19 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
           <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
           <div class="jc-full hint" id="jcProfHint" style="white-space:pre-line"></div>
+          <div class="card adv-card">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+              <span style="font-weight:800;color:var(--accent);font-size:12.5px" data-i18n="jcAdvTitle">تنظیمات پیشرفته (اختیاری)</span>
+              <span style="font-size:11px;color:var(--muted);font-weight:600">/ Advanced (Optional)</span>
+            </div>
+            <div class="field"><label data-i18n="jcStripeLanes">لاین‌های موازی (۱ تا ۸)</label><input id="jcStripeLanes" type="number" min="1" max="8" step="1" value="4" dir="ltr"><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcStripeLanesHint">پیش‌فرض ۴ — پخش اتصال‌ها روی چند مسیر موازی</div></div>
+            <div class="field adv-switch-row" style="display:flex;align-items:center;gap:8px;margin-top:8px"><label style="display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;flex:1"><input type="checkbox" id="jcRatioBalance" style="width:auto;height:auto" onchange="jcRatioUI()"><span data-i18n="jcRatioBalance">موازنه نسبت ترافیک</span></label><span class="adv-helper2" style="font-size:11.5px;color:var(--muted);white-space:normal;max-width:62%" data-i18n="jcRatioBalanceHint">اختیاری و پیش‌فرض خاموش — تعادل نسبت در سقف ساعتی</span></div>
+            <div id="jcRatioGrid" style="display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+              <div class="field"><label data-i18n="jcRatioTarget">نسبت هدف rx/tx</label><input id="jcRatioTarget" type="number" step="0.1" min="0.1" max="5" value="1" dir="ltr"></div>
+              <div class="field"><label data-i18n="jcRatioCap">سقف پرکردن (مگابایت/ساعت)</label><input id="jcRatioCap" type="number" min="1" max="100" value="25" dir="ltr"></div>
+            </div>
+            <div class="jc-full hint hidden" id="jcRatioNote" data-i18n="jcRatioNote"></div>
+          </div>
           <div class="jc-full"><button class="btn" id="jcCreateBtn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
         </div>
         <div id="jcMsg" class="hint" style="margin-top:8px"></div>
@@ -1235,7 +1253,7 @@ var I18N = {
     dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
     jcCdnScanBtn:"تست اتصال CDN", jcCdnScanning:"در حال تست CDN…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
-    jcStripeLanes:"لاین‌های موازی (۱ تا ۸)", jcRatioBalance:"موازنه نسبت ترافیک", jcRatioOn:"فعال", jcRatioTarget:"نسبت هدف rx/tx", jcRatioCap:"سقف پرکردن (مگابایت/ساعت)", jcRatioNote:"نسبت دریافت/ارسال را در محدودهٔ سقف تعیین‌شده متعادل می‌کند و بایت‌های واقعی دانلود کاربران را حذف نمی‌کند.", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
+    jcStripeLanes:"لاین‌های موازی (۱ تا ۸)", jcStripeLanesHint:"پیش‌فرض ۴ — پخش اتصال‌ها روی چند مسیر موازی", jcRatioBalance:"موازنه نسبت ترافیک", jcRatioBalanceHint:"اختیاری و پیش‌فرض خاموش — تعادل نسبت در سقف ساعتی", jcRatioOn:"فعال", jcRatioTarget:"نسبت هدف rx/tx", jcRatioCap:"سقف پرکردن (مگابایت/ساعت)", jcRatioNote:"نسبت دریافت/ارسال را در محدودهٔ سقف تعیین‌شده متعادل می‌کند و بایت‌های واقعی دانلود کاربران را حذف نمی‌کند.", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
     jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) حالت SSL/TLS کلودفلر باید Full باشد — Flexible یا Full (strict) با گواهی self-signed مبدأ کار نمی‌کند؛ ۳) کلودفلر به‌صورت پیش‌فرض به پورت مبدأ ۴۴۳ وصل می‌شود؛ اگر پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) غیر از 443 است، در کلودفلر یک Origin Rule با Destination port به همان پورت بسازید؛ ۴) جهت تانل direct، ترنسپورت httpupgrade و SNI همان دامنهٔ ابر نارنجی باشد.",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
@@ -1421,7 +1439,7 @@ var I18N = {
     dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
     jcCdnScanBtn:"Test CDN", jcCdnScanning:"Testing CDN…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
-    jcStripeLanes:"Parallel mux lanes (1–8)", jcRatioBalance:"Traffic ratio balancing", jcRatioOn:"Enabled", jcRatioTarget:"Target rx/tx ratio", jcRatioCap:"Fill cap (MB/hour)", jcRatioNote:"Balances the rx/tx ratio within the configured cap; it does not remove real user download bytes.", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
+    jcStripeLanes:"Parallel mux lanes (1–8)", jcStripeLanesHint:"Default 4 — spread connections across parallel lanes", jcRatioBalance:"Traffic ratio balancing", jcRatioBalanceHint:"Optional, off by default — balances ratio within the hourly cap", jcRatioOn:"Enabled", jcRatioTarget:"Target rx/tx ratio", jcRatioCap:"Fill cap (MB/hour)", jcRatioNote:"Balances the rx/tx ratio within the configured cap; it does not remove real user download bytes.", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
     jcCdnWarn:"⚠️ Before using: 1) the domain's A record in Cloudflare must point to the Exit server IP with the orange cloud ON; 2) Cloudflare SSL/TLS mode MUST be Full — Flexible or Full (strict) cannot work with the self-signed origin cert; 3) Cloudflare dials the ORIGIN on port 443 by default; if the tunnel port is another Cloudflare HTTPS port (443, 2053, 2083, 2087, 2096, 8443) add a Cloudflare Origin Rule with Destination port = tunnel port; 4) tunnel mode must be direct, transport httpupgrade, and SNI must be the orange-cloud domain.",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
@@ -1817,9 +1835,9 @@ function jcOnTransportChange(){ jcApplyTransportUI(true); }
 function jcRatioUI(){
   var rb = document.getElementById("jcRatioBalance");
   var on = !!(rb && rb.checked);
-  ["jcRatioTargetField", "jcRatioCapField", "jcRatioNote"].forEach(function(id){
-    var el = document.getElementById(id); if(el){ if(on) el.classList.remove("hidden"); else el.classList.add("hidden"); }
-  });
+  var grid = document.getElementById("jcRatioGrid");
+  if(grid) grid.style.display = on ? "grid" : "none";
+  var note = document.getElementById("jcRatioNote"); if(note){ if(on) note.classList.remove("hidden"); else note.classList.add("hidden"); }
 }
 function jcResetForm(){
   _jcEdit = null;
@@ -1966,6 +1984,7 @@ function jcFmtBytes(n){
 }
 function jcHealth(id, btn){
   var h = document.getElementById("jcH_" + id);
+  var d = I18N[lang] || {};
   if(btn) btn.disabled = true;
   fetch("/api/core/health?id=" + encodeURIComponent(id), {credentials:"same-origin", cache:"no-store"})
   .then(function(r){ return r.json(); })
@@ -2345,7 +2364,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.7.0";
+var panelVersion = "1.7.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
