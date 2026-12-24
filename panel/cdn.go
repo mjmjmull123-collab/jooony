@@ -139,7 +139,7 @@ func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
 	var key [16]byte
 	_, _ = rand.Read(key[:])
 	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Extensions: permessage-deflate\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nAccept-Language: en-US,en;q=0.9\r\nCache-Control: no-cache\r\nPragma: no-cache\r\nOrigin: https://%s\r\nReferer: https://%s/\r\n\r\n",
-		path, strings.TrimSpace(sni), base64.StdEncoding.EncodeToString(key[:]), bare, bare)
+		path, bare, base64.StdEncoding.EncodeToString(key[:]), bare, bare)
 	if _, err := tc.Write([]byte(req)); err != nil {
 		res.RttMs = msSince(start)
 		res.Error = cdnErrText("write", err)
@@ -171,8 +171,32 @@ func probeCDNEndToEnd(ip, sni string, port int, path string) cdnScanResult {
 	return res
 }
 
+// cdnResultRank groups probe outcomes for the auto-pick ranking:
+// 0 = working (101), 1 = non-timeout HTTP response (code > 0), 2 = timeout/error.
+func cdnResultRank(r cdnScanResult) int {
+	if r.Ok {
+		return 0
+	}
+	if r.Code > 0 {
+		return 1
+	}
+	return 2
+}
+
+// cdnSortResults ranks results cleanly: 101 first, then other HTTP responses,
+// then timeouts/errors; lowest RTT within each group.
+func cdnSortResults(out []cdnScanResult) {
+	sort.Slice(out, func(i, j int) bool {
+		ri, rj := cdnResultRank(out[i]), cdnResultRank(out[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].RttMs < out[j].RttMs
+	})
+}
+
 // runCDNScan probes every candidate IP end to end with a bounded worker set
-// and returns the working ones (101) first, fastest first, capped at 5.
+// and returns the ranked results capped at 5.
 func runCDNScan(candidates []string, sni string, port int, path string) []cdnScanResult {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -191,28 +215,26 @@ func runCDNScan(candidates []string, sni string, port int, path string) []cdnSca
 		}(ip)
 	}
 	wg.Wait()
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Ok != out[j].Ok {
-			return out[i].Ok
-		}
-		return out[i].RttMs < out[j].RttMs
-	})
+	cdnSortResults(out)
 	if len(out) > 5 {
 		out = out[:5]
 	}
 	return out
 }
 
-// cdnProbeTargets validates the probe inputs and picks the IPs to try: the
-// entered CDN IP when given, else the small built-in Cloudflare edge list.
-func cdnProbeTargets(cdnIP, sni string, port int) ([]string, string) {
-	sni = strings.TrimSpace(sni)
-	if !jcValidCDNSNI(sni) {
-		return nil, "برای تست CDN فیلد SNI (دامنهٔ ابر نارنجی) را وارد کنید"
-	}
-	if !cfHTTPSPorts[port] {
-		return nil, "پورت تانل با CDN باید یکی از پورت‌های HTTPS کلودفلر باشد: 443، 2053، 2083، 2087، 2096، 8443"
-	}
+// cdnIsIPv4 reports whether ip is a valid IPv4 address.
+func cdnIsIPv4(ip string) bool {
+	p := net.ParseIP(strings.TrimSpace(ip))
+	return p != nil && p.To4() != nil
+}
+
+// cdnBuildTargets merges the explicit CDN IP, the domain's DNS-resolved IPv4
+// addresses, and the curated fast Cloudflare edge pool into a deduped list.
+// DNS IPv6 records are dropped (IPv4-only nodes would only fail to dial them)
+// and the edge pool is ALWAYS appended in the DNS path so failing DNS IPs can
+// never crowd it out of the 5-result window. An explicit CDN IP pins the probe
+// to just that IP.
+func cdnBuildTargets(cdnIP string, dnsIPs []string) []string {
 	var targets []string
 	seen := map[string]bool{}
 	add := func(ip string) {
@@ -224,25 +246,43 @@ func cdnProbeTargets(cdnIP, sni string, port int) ([]string, string) {
 		targets = append(targets, ip)
 	}
 	if cdnIP = strings.TrimSpace(cdnIP); cdnIP != "" {
+		add(cdnIP)
+		return targets
+	}
+	for _, ip := range dnsIPs {
+		if cdnIsIPv4(ip) {
+			add(ip)
+		}
+	}
+	for _, ip := range cfEdgeIPs {
+		add(ip)
+	}
+	return targets
+}
+
+// cdnProbeTargets validates the probe inputs and picks the IPs to try: the
+// entered CDN IP (if any), the SNI domain's IPv4 A records, and the built-in
+// fast Cloudflare edge pool.
+func cdnProbeTargets(cdnIP, sni string, port int) ([]string, string) {
+	sni = strings.TrimSpace(sni)
+	if !jcValidCDNSNI(sni) {
+		return nil, "برای تست CDN فیلد SNI (دامنهٔ ابر نارنجی) را وارد کنید"
+	}
+	if !cfHTTPSPorts[port] {
+		return nil, "پورت تانل با CDN باید یکی از پورت‌های HTTPS کلودفلر باشد: 443، 2053، 2083، 2087، 2096، 8443"
+	}
+	if cdnIP = strings.TrimSpace(cdnIP); cdnIP != "" {
 		if net.ParseIP(cdnIP) == nil {
 			return nil, "آی‌پی تمیز کلودفلر نامعتبر است"
 		}
-		add(cdnIP)
 	}
-	// Resolve the SNI domain's real Cloudflare edge/A IPs as well, so the user
-	// sees whether the domain itself reaches the origin cleanly (not just the
-	// curated clean-edge candidates). Fall back to cfEdgeIPs when nothing resolves.
+	var dnsIPs []string
 	if sni != "" {
 		if ips, err := net.LookupHost(sni); err == nil {
-			for _, ip := range ips {
-				add(ip)
-			}
+			dnsIPs = ips
 		}
 	}
-	if len(targets) == 0 {
-		targets = cfEdgeIPs
-	}
-	return targets, ""
+	return cdnBuildTargets(cdnIP, dnsIPs), ""
 }
 
 // POST /api/core/cdn-scan {entry_id, cdn_ip, sni, tunnel_port, ws_path}
