@@ -1,4 +1,4 @@
-# jooony-panel — v1.5.3
+# jooony-panel — v1.5.4
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (Rust, anti-DPI).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -40,7 +40,7 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 
 ## Details
 
-- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.5.3)
+- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.5.4)
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries + release notes
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · config/secrets are git-ignored.

@@ -2,6 +2,13 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## v1.5.4 (panel) + core-v0.1.4
+
+- **Fixed httpupgrade through Cloudflare CDN (sessions: 0)** — root cause: `httpupgrade` spoke plaintext HTTP (no TLS) to the Cloudflare HTTPS edge on ports like 2053, so the edge dropped it. `jooony-core` 0.1.4 adds `httpupgrade_tls`: when a **CDN IP** is set with `httpupgrade`/`auto`, the dialer does TLS (SNI = domain) → HTTP upgrade (Host = domain) → 101, and the exit origin accepts TLS too. Added a clear warning in «هسته جونی» when CDN IP is set: A record → Exit IP with orange cloud ON, mode `direct`, and a Cloudflare-supported port (HTTPS: 443/2053/2083/2087/2096/8443 · HTTP: 80/8080/8880/2052/2082/2086/2095).
+- **Fixed topology card peer resolution** — Iran/Foreign node cards now resolve names, IPs, CPU %, RAM % and online state from the live links' far-end IP + `servers.json`, working on both the Iran and Foreign panel (no more «سرور مقابل ثبت نشده» while a tunnel is live).
+- **Fixed live throughput showing —** — `ss -tInp` used an invalid `-I` flag (iproute2: `invalid option -- 'I'`), so sampling always failed. Now runs `ss -tinp` (with `-tnpi` fallback) and also accepts `bytes_acked` when `bytes_sent` is absent. Unknown stays `—`.
+- **Compact mobile topology card** — on phones (~390px) Iran | Exit micro-cards sit side by side with a slim animated SVG bridge and inline metric pills (rate / conns / RTT) underneath, roughly half the previous height with no horizontal overflow.
+
 ## v1.5.3 (panel) + core-v0.1.3
 
 - **Live network topology card** at the top of the dashboard (Warm Daylight): Iran (entry) node card on the right, Foreign (exit) node card on the left with live CPU/RAM %, online dots, and an SVG dual-lane curved bridge with CSS/SMIL animated flow dots (green outbound, amber inbound). Floating real metric badges show total live throughput, active connection count and measured RTT — `—` when unavailable, never invented numbers.

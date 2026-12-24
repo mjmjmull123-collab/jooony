@@ -600,11 +600,29 @@ details.acc[open] > summary{margin-bottom:10px}
 .topo-badge small{font-size:10px;font-weight:700;color:var(--muted)}
 .live-subhead{font-size:11.5px;font-weight:800;color:var(--muted);margin:2px 0 8px}
 @media (max-width:640px){
-  .topo-stage{grid-template-columns:1fr;gap:8px}
-  .topo-bridge{height:84px;order:2}
-  .topo-node{order:1}
-  .topo-node.exit-node{order:3}
+  /* compact mobile topology: Iran | Exit micro-cards side by side, slim
+     bridge + metric pills in one row underneath (~half the old height) */
+  .topo-card{padding:11px 11px 10px}
+  .topo-head{margin-bottom:8px;gap:6px}
+  .topo-head .card-title{font-size:13px}
+  .topo-status{font-size:10.5px;padding:2px 8px}
+  .topo-stage{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+  .topo-node{order:1;padding:8px 9px;border-radius:11px}
+  .topo-node.exit-node{order:2}
+  .topo-bridge{order:3;grid-column:1/-1;height:auto;display:flex;flex-direction:column;gap:4px;margin-top:2px}
+  .topo-svg{height:30px}
+  .topo-badges{position:static;flex-direction:row;justify-content:center;flex-wrap:wrap;gap:5px}
+  .topo-badge{font-size:10px;padding:1px 8px;gap:4px}
+  .topo-badge small{font-size:9.5px}
+  .topo-node-role{font-size:9.5px;margin-bottom:3px}
+  .topo-node-name{font-size:12.5px}
+  .topo-node-ip{font-size:10px;margin:0 0 5px}
+  .topo-meters{gap:4px}
+  .topo-meter{font-size:9.5px;padding:2px 5px;border-radius:7px;gap:2px}
+  .topo-meter b{font-size:10px}
   .live-spark{width:70px}
+  .live-strip{padding:11px 12px}
+  .live-row{gap:6px;padding:6px 8px}
 }
 </style>
 </head>
@@ -634,7 +652,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.5.3</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.5.4</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -956,7 +974,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.3"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.1.4"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -986,6 +1004,7 @@ details.acc[open] > summary{margin-bottom:10px}
             </div>
           </div>
           <div class="jc-full hidden" id="jcCdnResBox"><div id="jcCdnRes" class="hint"></div></div>
+          <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) جهت تانل direct باشد؛ ۳) پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) یا HTTP (80، 8080، 8880، 2052، 2082، 2086، 2095) باشد.</div>
           <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
           <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
           <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
@@ -1207,6 +1226,7 @@ var I18N = {
     dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
     jcCdnScanBtn:"اسکن آی‌پی تمیز", jcCdnScanning:"در حال اسکن…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
+    jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) رکورد A دامنه در کلودفلر به آی‌پی سرور خارج اشاره کند و ابر نارنجی روشن باشد؛ ۲) جهت تانل direct باشد؛ ۳) پورت تانل یکی از پورت‌های HTTPS کلودفلر (443، 2053، 2083، 2087، 2096، 8443) یا HTTP (80، 8080، 8880، 2052، 2082، 2086، 2095) باشد.",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
@@ -1388,6 +1408,7 @@ var I18N = {
     dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
     jcCdnScanBtn:"Scan clean IPs", jcCdnScanning:"Scanning…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
+    jcCdnWarn:"⚠️ Before using: 1) the domain's A record in Cloudflare must point to the Exit server IP with the orange cloud ON; 2) tunnel mode must be direct; 3) tunnel port must be a Cloudflare-supported port — HTTPS (443, 2053, 2083, 2087, 2096, 8443) or HTTP (80, 8080, 8880, 2052, 2082, 2086, 2095).",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
@@ -1728,6 +1749,8 @@ function jcApplyTransportUI(fill){
   if(sniF) sniF.classList.toggle("hidden", !showSni);
   if(wsF) wsF.classList.toggle("hidden", !showWs);
   if(cdnF) cdnF.classList.toggle("hidden", !showCdn);
+  var cdnWarn = document.getElementById("jcCdnWarn");
+  if(cdnWarn) cdnWarn.classList.toggle("hidden", !showCdn);
   if(cdnBox && !showCdn) cdnBox.classList.add("hidden");
   var sl = document.getElementById("jcSniLabel");
   if(sl) sl.textContent = showCdn ? (d.jcCdnHostL || "Host / SNI") : (d.jcSniL || "SNI");
@@ -1820,7 +1843,7 @@ function loadJCInfo(){
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.1.3", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.1.4", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -2246,7 +2269,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.5.3";
+var panelVersion = "1.5.4";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -3985,10 +4008,10 @@ function renderTopology(summary, links){
   var pcpu = (pOnline && peer.cpu_load != null) ? Math.min(100, Number(peer.cpu_load) * 10) : null;
   var pram = (pOnline && peer.ram_used_pct != null) ? Number(peer.ram_used_pct) : null;
   var localInfo = {
-    name: local.host || (d.dashLocal || "—"), ip: local.ip || "—",
+    name: local.name || local.host || (d.dashLocal || "—"), ip: local.ip || "—",
     cpu: lcpu != null ? (Math.round(lcpu) + "%") : "—",
     ram: lram != null ? (lram.toFixed(0) + "%") : "—",
-    online: anyOnline
+    online: (local.online === true) || anyOnline
   };
   var peerInfo = {
     name: peer.name || peer.ip || (d.dashNoPeer || "—"), ip: peer.ip || "—",

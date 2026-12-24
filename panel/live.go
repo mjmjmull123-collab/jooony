@@ -47,6 +47,7 @@ type liveLink struct {
 var (
 	livePIDRe   = regexp.MustCompile(`pid=(\d+)`)
 	liveSentRe  = regexp.MustCompile(`bytes_sent:(\d+)`)
+	liveAckRe   = regexp.MustCompile(`bytes_acked:(\d+)`)
 	liveRecvRe  = regexp.MustCompile(`bytes_received:(\d+)`)
 	liveMu      sync.Mutex
 	livePrev    = map[string]liveSample{}
@@ -82,6 +83,10 @@ func parseSSBytes(out string) map[int][2]uint64 {
 		var rx, tx uint64
 		if m := liveSentRe.FindStringSubmatch(rec); m != nil {
 			tx, _ = strconv.ParseUint(m[1], 10, 64)
+		} else if m := liveAckRe.FindStringSubmatch(rec); m != nil {
+			// older iproute2/kernels omit bytes_sent; bytes_acked is the
+			// closest real send-side counter (never invented)
+			tx, _ = strconv.ParseUint(m[1], 10, 64)
 		}
 		if m := liveRecvRe.FindStringSubmatch(rec); m != nil {
 			rx, _ = strconv.ParseUint(m[1], 10, 64)
@@ -108,15 +113,21 @@ func parseSSBytes(out string) map[int][2]uint64 {
 	return res
 }
 
-// sampleSSBytes runs `ss -tInp` once (bounded) and returns pid → (rx, tx).
+// sampleSSBytes runs `ss -tinp` once (bounded) and returns pid → (rx, tx).
+// NOTE: `-I` is NOT a valid ss flag (iproute2 exits "invalid option -- 'I'"),
+// which is why v1.5.3 always reported rate `—`. Valid forms: -t -i -n -p.
 func sampleSSBytes() map[int][2]uint64 {
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ss", "-tInp").Output()
-	if err != nil {
-		return nil
+	for _, args := range [][]string{{"-tinp"}, {"-tnpi"}} {
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		out, err := exec.CommandContext(ctx, "ss", args...).Output()
+		cancel()
+		if err == nil && len(out) > 0 {
+			if m := parseSSBytes(string(out)); len(m) > 0 {
+				return m
+			}
+		}
 	}
-	return parseSSBytes(string(out))
+	return nil
 }
 
 // mainPIDForUnit returns the unit's MainPID (0 when unknown/dry-run).
@@ -469,17 +480,50 @@ func liveSummary(links []liveLink) map[string]interface{} {
 			state = "degraded"
 		}
 	}
+	nodes, _ := readServers()["nodes"].([]map[string]interface{})
+	localIPStr := localIP()
 	local := map[string]interface{}{
-		"host": getHostname(), "ip": localIP(),
+		"host": getHostname(), "ip": localIPStr,
 		"cpu_load": parseFloatSafe(getLoadAvg()), "cores": runtime.NumCPU(),
 	}
+	// registered name for this box (falls back to hostname in the UI)
+	for _, n := range nodes {
+		if nodeStr(n, "ip") == localIPStr || isSelfNode(n) {
+			if nm := nodeStr(n, "name"); nm != "" {
+				local["name"] = nm
+			}
+			break
+		}
+	}
+	// this node is online when any local tunnel link is up (real state)
+	local["online"] = onlineN+degradedN > 0
 	if usedKB, totalKB := getRAM(); totalKB > 0 {
 		local["ram_used_mb"] = int(usedKB / 1024)
 		local["ram_total_mb"] = int(totalKB / 1024)
 		local["ram_used_pct"] = int(usedKB * 100 / totalKB)
 	}
-	peer := map[string]interface{}{"online": false}
-	peerIP := strings.TrimSpace(getStateConf()["EXIT_IP"])
+
+	// The far end of the live links is the most reliable source for which
+	// server is the peer (works on both Iran and Foreign panels, independent of
+	// stale state.conf keys). Fall back to PEER/EXIT_IP, then first remote node.
+	peerIP := ""
+	for _, l := range links {
+		far := l.Exit
+		if l.Role == "exit" {
+			far = l.Entry
+		}
+		if far != "" && far != localIPStr && far != "::" {
+			peerIP = far
+			break
+		}
+	}
+	if peerIP == "" {
+		sc := getStateConf()
+		peerIP = strings.TrimSpace(sc["EXIT_IP"])
+		if peerIP == "" {
+			peerIP = strings.TrimSpace(sc["PEER"])
+		}
+	}
 	if peerIP == "" {
 		for _, m := range listJCMetas() {
 			if m.PeerIP != "" {
@@ -488,24 +532,48 @@ func liveSummary(links []liveLink) map[string]interface{} {
 			}
 		}
 	}
-	if nodes, ok := readServers()["nodes"].([]map[string]interface{}); ok {
+	var peerNode map[string]interface{}
+	for _, n := range nodes {
+		ip := nodeStr(n, "ip")
+		if ip == "" || ip == localIPStr {
+			continue
+		}
+		if peerIP != "" && ip == peerIP {
+			peerNode = n
+			break
+		}
+	}
+	if peerNode == nil {
 		for _, n := range nodes {
 			ip := nodeStr(n, "ip")
-			if ip == "" || ip == localIP() {
+			if ip == "" || ip == localIPStr {
 				continue
 			}
-			if peerIP == "" || ip == peerIP {
-				peer = map[string]interface{}{
-					"name": nodeStr(n, "name"), "ip": ip,
-					"online":       n["online"] == true,
-					"cpu_load":     nodeMetric(n, "cpu_load"),
-					"ram_used_pct": nodeMetric(n, "ram_used_pct"),
-					"rtt_ms":       nodeMetric(n, "rtt_ms"),
-				}
-				break
+			peerNode = n
+			if peerIP == "" {
+				peerIP = ip
+			}
+			break
+		}
+	}
+	peer := map[string]interface{}{"online": false, "ip": peerIP}
+	if peerNode != nil {
+		peer["name"] = nodeStr(peerNode, "name")
+		if ip := nodeStr(peerNode, "ip"); ip != "" {
+			peer["ip"] = ip
+		}
+		for _, k := range []string{"cpu_load", "ram_used_pct", "ram_used_mb", "ram_total_mb", "rtt_ms"} {
+			if v, ok := peerNode[k]; ok && v != nil {
+				peer[k] = nodeMetric(peerNode, k)
 			}
 		}
 	}
+	// online = node registry says so, OR a live link to it is carrying sessions
+	peerOnline := peerNode != nil && nodeBool(peerNode, "online")
+	if onlineN+degradedN > 0 {
+		peerOnline = true
+	}
+	peer["online"] = peerOnline
 	return map[string]interface{}{
 		"state": state, "total_rate_bps": totalRate, "rate_known": rateKnown,
 		"conns": conns, "rtt_ms": minRtt, "rtt_known": minRtt >= 0,

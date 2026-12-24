@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.1.3"
+	coreTagDefault  = "core-v0.1.4"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -77,22 +77,25 @@ type jcMeta struct {
 
 // jcConfig mirrors core/src/config.rs Config exactly (field names + defaults).
 type jcConfig struct {
-	Role         string   `json:"role"`
-	Mode         string   `json:"mode"`
-	Transport    string   `json:"transport"`
-	Chain        []string `json:"chain,omitempty"`
-	Profile      string   `json:"profile"`
-	Listen       string   `json:"listen"`
-	Peer         string   `json:"peer"`
-	Key          string   `json:"key"`
-	PeerKey      string   `json:"peer_key"`
-	Psk          string   `json:"psk"`
-	FwdPorts     string   `json:"fwd_ports"`
-	FwdListen    string   `json:"fwd_listen"`
-	Sni          string   `json:"sni"`
-	WsPath       string   `json:"ws_path"`
-	Alpn         string   `json:"alpn"`
-	HealthListen string   `json:"health_listen"`
+	Role      string   `json:"role"`
+	Mode      string   `json:"mode"`
+	Transport string   `json:"transport"`
+	Chain     []string `json:"chain,omitempty"`
+	Profile   string   `json:"profile"`
+	Listen    string   `json:"listen"`
+	Peer      string   `json:"peer"`
+	Key       string   `json:"key"`
+	PeerKey   string   `json:"peer_key"`
+	Psk       string   `json:"psk"`
+	FwdPorts  string   `json:"fwd_ports"`
+	FwdListen string   `json:"fwd_listen"`
+	Sni       string   `json:"sni"`
+	WsPath    string   `json:"ws_path"`
+	Alpn      string   `json:"alpn"`
+	// HttpupgradeTLS wraps the httpupgrade HTTP in TLS (SNI/Host = sni) so
+	// Cloudflare orange-cloud/CDN HTTPS ports can terminate and forward it.
+	HttpupgradeTLS bool   `json:"httpupgrade_tls,omitempty"`
+	HealthListen   string `json:"health_listen"`
 }
 
 func readJCMeta(id string) (jcMeta, error) {
@@ -226,6 +229,12 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		Sni:       m.Sni,
 		WsPath:    m.WsPath,
 		Alpn:      coreALPNDefault,
+	}
+	// CDN (orange cloud) serves TLS on its HTTPS ports; httpupgrade alone is
+	// plaintext HTTP, so when a clean CDN IP is set we wrap it in TLS with the
+	// domain as SNI + Host (core >= 0.1.4).
+	if strings.TrimSpace(m.CdnIP) != "" && (cfg.Transport == "httpupgrade" || cfg.Transport == "auto") {
+		cfg.HttpupgradeTLS = true
 	}
 	if cfg.Transport == "" {
 		cfg.Transport = "tcp"
@@ -439,7 +448,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.1.3",
+  "core": "0.1.4",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
