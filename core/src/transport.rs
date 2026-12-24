@@ -946,7 +946,14 @@ mod tests {
         let bad = "GET /nope HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dropped\r\nSec-WebSocket-Version: 13\r\n\r\n";
         io2.write_all(bad.as_bytes()).await.unwrap();
         let mut buf = [0u8; 128];
-        assert_eq!(io2.read(&mut buf).await.unwrap(), 0);
+        // Dropping the TLS stream without close_notify surfaces as
+        // UnexpectedEof on the dialer — still a silent drop: zero bytes, no 101.
+        let n = match io2.read(&mut buf).await {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => 0,
+            Err(e) => panic!("wrong-path probe must be dropped silently, got: {e}"),
+        };
+        assert_eq!(n, 0, "wrong-path probe must not receive a 101");
         assert!(accepted2.await.unwrap().is_err());
     }
 }
