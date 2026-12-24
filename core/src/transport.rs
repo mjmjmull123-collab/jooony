@@ -333,6 +333,36 @@ async fn read_http_head<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
+const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+/// RFC 6455 `Sec-WebSocket-Accept` = base64(sha1(key + GUID)). Returns the
+/// complete header line (with CRLF) or "" when the request carried no
+/// `Sec-WebSocket-Key`, so plain httpupgrade clients get the old reply.
+/// Command strips sometimes reject a 101 without this header.
+fn ws_accept(head: &str) -> String {
+    let key = head.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        if k.trim().eq_ignore_ascii_case("sec-websocket-key") {
+            Some(v.trim())
+        } else {
+            None
+        }
+    });
+    match key {
+        Some(k) if !k.is_empty() => {
+            let mut data = Vec::with_capacity(k.len() + WS_GUID.len());
+            data.extend_from_slice(k.as_bytes());
+            data.extend_from_slice(WS_GUID.as_bytes());
+            let d = ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, &data);
+            format!(
+                "Sec-WebSocket-Accept: {}\r\n",
+                crate::secure::b64(d.as_ref())
+            )
+        }
+        _ => String::new(),
+    }
+}
+
 pub struct HttpUpgrade {
     path: String,
     host: String,
@@ -357,11 +387,12 @@ impl ListenerInner for UpgradeL {
                 Some(a) => BoxIo::new(a.accept(s).await?),
                 None => BoxIo::new(s),
             };
-            let _head = read_http_head(&mut io).await?;
-            io.write_all(
-                b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
-            )
-            .await?;
+            let head = read_http_head(&mut io).await?;
+            let reply = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n{}\r\n",
+                ws_accept(&head)
+            );
+            io.write_all(reply.as_bytes()).await?;
             io.flush().await?;
             Ok(io)
         })
@@ -615,5 +646,24 @@ pub fn build(cfg: &Config, names: &[String]) -> Result<Arc<dyn Transport>> {
         Ok(chain.remove(0))
     } else {
         Ok(Arc::new(AutoTransport { chain, active: std::sync::Mutex::new(None) }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // RFC 6455 §1.3 example.
+    #[test]
+    fn ws_accept_matches_rfc6455_vector() {
+        let head = "GET /jooony HTTP/1.1\r\nHost: cdn.example.com\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+        assert_eq!(
+            ws_accept(head),
+            "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"
+        );
+        // case-insensitive header name, and absent key -> empty suffix
+        let lower = "GET / HTTP/1.1\r\nsec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+        assert!(ws_accept(lower).starts_with("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+        assert_eq!(ws_accept("GET / HTTP/1.1\r\nHost: x\r\n\r\n"), "");
     }
 }

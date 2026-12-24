@@ -20,6 +20,9 @@ use crate::secure::{self, Keys};
 use crate::transport::{self, Transport};
 
 const RECONNECT_MS: u64 = 1500;
+/// How long a freshly accepted client socket waits for the first tunnel
+/// session (warm-up / reconnect) before it is dropped.
+const POOL_WAIT_MS: u64 = 800;
 
 /// Round-robin pool of live sessions; closed sessions are pruned lazily.
 #[derive(Default)]
@@ -50,6 +53,24 @@ impl Pool {
         let mut g = self.handles.lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|h| !h.is_closed());
         g.len()
+    }
+}
+
+/// Wait (bounded) for a pooled session and open stream `port` on it. During
+/// warm-up or a reconnect `pick()` returns `None` for a few hundred ms; the
+/// client socket is held instead of being closed immediately.
+async fn open_wait(pool: &Pool, port: u16, wait: Duration) -> Option<mux::Stream> {
+    let deadline = Instant::now() + wait;
+    loop {
+        if let Some(h) = pool.pick() {
+            if let Some(s) = h.open(port) {
+                return Some(s);
+            }
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -242,11 +263,8 @@ async fn run_entry(
                 let _ = client.set_nodelay(true);
                 let pool = pool.clone();
                 tokio::spawn(async move {
-                    let h = match pool.pick() {
-                        Some(h) => h,
-                        None => return,
-                    };
-                    let st = match h.open(port) {
+                    let st = match open_wait(&pool, port, Duration::from_millis(POOL_WAIT_MS)).await
+                    {
                         Some(s) => s,
                         None => return,
                     };
@@ -711,5 +729,38 @@ mod health_tests {
             txt.contains("\"active_transport\":\"tcp\""),
             "health body missing active_transport: {txt}"
         );
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+    use crate::transport::BoxIo;
+
+    /// A client that arrives before the first session must be served instead
+    /// of dropped: open_wait() keeps polling the pool.
+    #[tokio::test]
+    async fn open_wait_waits_for_first_session() {
+        let pool = Arc::new(Pool::default());
+        let (x, y) = tokio::io::duplex(64 * 1024);
+        let p2 = pool.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            p2.add(mux::spawn(BoxIo::new(x), 1).handle);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            drop(y);
+        });
+        let s = open_wait(&pool, 8080, Duration::from_millis(1500)).await;
+        assert!(s.is_some(), "open_wait gave up before the session appeared");
+    }
+
+    /// No session ever shows up -> bounded wait, then None (no hang).
+    #[tokio::test]
+    async fn open_wait_gives_up_bounded() {
+        let pool = Arc::new(Pool::default());
+        let t0 = Instant::now();
+        assert!(open_wait(&pool, 8080, Duration::from_millis(150)).await.is_none());
+        assert!(t0.elapsed() >= Duration::from_millis(140));
+        assert!(t0.elapsed() < Duration::from_secs(2));
     }
 }

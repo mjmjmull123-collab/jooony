@@ -1,6 +1,6 @@
 [package]
 name = "jooony-core"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 license = "GPL-3.0"
 description = "jooony-core (هسته جونی): compact chameleon tunnel core - Noise IK + multiplexed streams + layered outer transports"
@@ -28,6 +28,8 @@ rustls-pemfile = "2"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-tungstenite = "0.24"
 rcgen = "0.13"
+# already built via rustls; used for the RFC 6455 Sec-WebSocket-Accept sha1
+ring = "0.17"
 
 [profile.release]
 opt-level = "z"
