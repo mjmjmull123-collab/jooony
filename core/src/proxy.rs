@@ -648,7 +648,7 @@ mod health_tests {
             tr: Arc::new(crate::transport::TcpTransport),
         };
         let addr = format!("127.0.0.1:{port}");
-        tokio::spawn(health_server(&addr, st));
+        tokio::spawn(async move { let _ = health_server(&addr, st).await; });
         tokio::time::sleep(Duration::from_millis(150)).await;
         let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         s.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
