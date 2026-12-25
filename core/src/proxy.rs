@@ -698,8 +698,9 @@ async fn serve_exit(mut sess: MuxSession, proto: String) {
                 return;
             }
             let target = format!("127.0.0.1:{port}");
+            let target_addr: std::net::SocketAddr = target.parse().unwrap();
             if udp_on {
-                if let Ok(usock) = UdpSocket::bind(&target).await {
+                if let Ok(usock) = UdpSocket::bind("0.0.0.0:0").await {
                     let mut buf = [0u8; mux::MAX_DATA];
                     loop {
                         match tokio::time::timeout(
@@ -709,7 +710,7 @@ async fn serve_exit(mut sess: MuxSession, proto: String) {
                         .await
                         {
                             Ok(Some(dgram)) => {
-                                let _ = usock.send(&dgram).await;
+                                let _ = usock.send_to(&dgram, target_addr).await;
                                 match tokio::time::timeout(
                                     Duration::from_secs(5),
                                     usock.recv_from(&mut buf),
