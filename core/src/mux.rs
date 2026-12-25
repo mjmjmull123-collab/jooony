@@ -24,7 +24,7 @@ pub const T_RST: u8 = 4;
 const HDR: usize = 9;
 const MAX_FRAME: usize = 1 << 24;
 const STREAM_Q: usize = 128;
-const MAX_DATA: usize = 64 * 1024;
+pub const MAX_DATA: usize = 64 * 1024;
 
 /// Aggregate payload byte counters shared by every lane of one tunnel.
 #[derive(Default)]
@@ -327,6 +327,36 @@ impl AsyncRead for Stream {
     }
 }
 
+
+impl Stream {
+    /// Send one complete datagram as a single Mux DATA frame, preserving
+    /// message boundaries (UDP forwarding). Errors when the session is closed.
+    pub async fn send_msg(&mut self, data: Vec<u8>) -> Result<(), std::io::Error> {
+        self.stats
+            .tx
+            .fetch_add(data.len() as u64, Ordering::Relaxed);
+        match self.out.send(data).await {
+            Ok(()) => Ok(()),
+            Err(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "mux session closed",
+            )),
+        }
+    }
+
+    /// Receive one complete datagram (one DATA frame payload), preserving
+    /// message boundaries (UDP forwarding). Returns `None` when the session
+    /// is closed.
+    pub async fn recv_msg(&mut self) -> Option<Vec<u8>> {
+        self.rx.recv().await
+    }
+
+    /// Largest single DATA payload this stream accepts in one frame.
+    pub fn max_msg_size(&self) -> usize {
+        self.max_data
+    }
+}
+
 impl AsyncWrite for Stream {
     fn poll_write(
         mut self: Pin<&mut Self>,
@@ -367,32 +397,6 @@ impl AsyncWrite for Stream {
         }
     }
 
-    /// Send one complete datagram as a single Mux DATA frame, preserving
-    /// message boundaries (UDP forwarding). Errors when the session is closed.
-    pub async fn send_msg(&mut self, data: Vec<u8>) -> Result<(), std::io::Error> {
-        self.stats
-            .tx
-            .fetch_add(data.len() as u64, Ordering::Relaxed);
-        match self.out.send(data).await {
-            Ok(()) => Ok(()),
-            Err(_) => Err(std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "mux session closed",
-            )),
-        }
-    }
-
-    /// Receive one complete datagram (one DATA frame payload), preserving
-    /// message boundaries (UDP forwarding). Returns `None` when the session
-    /// is closed.
-    pub async fn recv_msg(&mut self) -> Option<Vec<u8>> {
-        self.rx.recv().await
-    }
-
-    /// Largest single DATA payload this stream accepts in one frame.
-    pub fn max_data(&self) -> usize {
-        self.max_data
-    }
 }
 
 impl Drop for Stream {

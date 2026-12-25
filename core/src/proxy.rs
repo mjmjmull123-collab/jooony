@@ -7,7 +7,6 @@
 //!   - who dials `127.0.0.1:<port>` (local services) is ALWAYS `role=exit`.
 
 use anyhow::{bail, Context, Result};
-use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -359,7 +358,7 @@ async fn run_udp_entry(socket: UdpSocket, pool: Arc<Pool>, port: u16) {
         };
         match tokio::time::timeout(UDP_IDLE, socket.recv_from(&mut buf)).await {
             Ok(Ok((n, src))) => {
-                if n == 0 || n as usize > st.max_data() {
+                if n == 0 || n as usize > st.max_msg_size() {
                     continue;
                 }
                 if st.write_all(&buf[..n]).await.is_err() {
@@ -410,6 +409,7 @@ async fn run_entry(
     if ports.is_empty() {
         bail!("entry side needs fwd_ports");
     }
+    let protocol = cfg.protocol.clone();
     let tune = tune_of(&dpi);
 
     let mut tunnel_joins = Vec::new();
@@ -615,7 +615,7 @@ async fn run_entry(
     // Forward listeners: ALWAYS bound on entry, in both direct and reverse.
     let mut joins = Vec::new();
     let udp_on = matches!(
-        cfg.protocol.trim().to_ascii_lowercase().as_str(),
+        protocol.trim().to_ascii_lowercase().as_str(),
         "udp" | "both"
     );
     for port in ports {
@@ -656,7 +656,7 @@ async fn run_entry(
                         "[jooony-core] forwarding udp {uaddr} -> tunnel port {port}"
                     );
                     let pool = pool.clone();
-                    joins.push(tokio::spawn(run_udp_entry(usock, pool, port)));
+                    joins.push(tokio::spawn(run_udp_entry(usock, pool.clone(), port)));
                 }
                 Err(e) => eprintln!("[jooony-core] udp bind {uaddr} failed: {e}"),
             }
@@ -718,7 +718,7 @@ async fn serve_exit(mut sess: MuxSession, proto: String) {
                                 {
                                     Ok(Ok((n, _))) => {
                                         if n > 0
-                                            && n as usize <= st.max_data()
+                                            && n as usize <= st.max_msg_size()
                                         {
                                             let _ =
                                                 st.send_msg(buf[..n].to_vec())
@@ -808,7 +808,7 @@ async fn run_exit(
                                 sessions.fetch_add(1, Ordering::Relaxed);
                                 let _guard = SessionGuard(sessions.clone());
                                 pool.add(sess.handle.clone());
-                                serve_exit(sess, cfg.protocol.clone()).await;
+                                serve_exit(sess, protocol.clone()).await;
                                 drop(_guard);
                                 if adaptive_on {
                                     eng.record(
@@ -903,7 +903,7 @@ async fn run_exit(
                         let _guard = SessionGuard(sessions.clone());
                         let sess = mux::spawn_tuned_stats(sec, 0, tune, traffic);
                         pool.add(sess.handle.clone());
-                        serve_exit(sess, cfg.protocol.clone()).await;
+                        serve_exit(sess, protocol.clone()).await;
                     });
                 }
             }));

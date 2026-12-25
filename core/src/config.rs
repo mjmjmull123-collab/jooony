@@ -182,9 +182,7 @@ impl Config {
             bail!("stripe_lanes must be between 1 and 8");
         }
         let proto = self.protocol.trim().to_ascii_lowercase();
-        if proto.is_empty() {
-            self.protocol = "tcp".into();
-        } else if !matches!(proto.as_str(), "tcp" | "udp" | "both") {
+        if !proto.is_empty() && !matches!(proto.as_str(), "tcp" | "udp" | "both") {
             bail!("protocol must be 'tcp' | 'udp' | 'both' (got '{}')", self.protocol);
         }
         if self.ratio_balance {
