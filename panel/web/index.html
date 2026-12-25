@@ -112,6 +112,31 @@ input::placeholder,textarea::placeholder{color:#9A9389}
   border-bottom:1px solid var(--stroke);
 }
 .topbar .right{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.topbar .hdr-left{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.cal-row{padding:6px 14px 4px;display:flex;justify-content:center;gap:4px}
+.cal-row .cal-strip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* KPI dashboard cards */
+.kpi-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:10px 14px}
+.kpi-card{border:1px solid var(--stroke);background:#fff;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.kpi-label{font-size:11.5px;color:var(--muted)}
+.kpi-value{font-size:18px;font-weight:800;color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+/* tunnel filter bar */
+.tun-filter-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 14px 4px}
+.tun-filter-bar input#tunSearch{flex:1 1 220px;min-width:140px;height:36px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);font-size:12.5px;padding:0 12px;outline:none}
+.filter-pills{display:flex;gap:6px;flex-wrap:wrap}
+.pill{height:32px;border-radius:999px;border:1px solid var(--stroke);background:#fff;color:var(--muted);font-size:11.5px;padding:0 10px;cursor:pointer;outline:none}
+.pill:hover{border-color:var(--accent);color:var(--accent)}
+.pill.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+@media (max-width: 520px){
+  .kpi-grid{grid-template-columns:1fr}
+  .tun-filter-bar{flex-direction:column;align-items:stretch}
+  .tun-filter-bar input#tunSearch{width:100%;flex:none}
+  .topbar{padding:8px 10px;gap:6px}
+  .topbar .btn-ghost{font-size:11.5px;padding:0 7px;height:32px}
+  .brand{font-size:15px;gap:6px}
+  .brand .mark{width:30px;height:30px;font-size:14px}
+  .ver-pill{font-size:10px;padding:1px 6px}
+}
 .ver-pill{
   font-size:11px;font-weight:700;color:var(--accent);
   background:var(--accent-tint);border:1px solid #F1D6BF;
@@ -130,9 +155,21 @@ input::placeholder,textarea::placeholder{color:#9A9389}
   .cal-strip{min-width:110px;font-size:9.5px}
   .cal-strip .cal-day{font-size:10.5px}
 }
+#updBadge{
   font-size:11px;font-weight:700;padding:5px 9px;
   background:var(--warn-tint);color:var(--warn);border:1px solid #F1D6A8;
   border-radius:999px;cursor:pointer;
+}
+/* Seasonal ambient particles (CSS-only, respects prefers-reduced-motion) */
+.seasonal-particles{
+  position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden;
+}
+.seasonal-particle{
+  position:absolute;border-radius:50%;opacity:0.55;pointer-events:none;
+  will-change:transform,opacity;
+}
+@media (prefers-reduced-motion: reduce){
+  .seasonal-particle{animation:none !important;transition:none !important}
 }
 #langBtn{touch-action:manipulation}
 .app-shell{display:block;padding:12px 12px 88px}
@@ -673,19 +710,22 @@ details.acc[open] > summary{margin-bottom:10px}
 
 <!-- ===== APP ===== -->
 <div id="appView" class="hidden">
+  <div id="seasonalParticles" class="seasonal-particles" aria-hidden="true"></div>
   <header class="topbar">
-    <div class="brand">
-      <div class="mark">J</div>
-      <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.3</span>
-      <div class="cal-strip" id="calStrip" title="تقویم سه‌سالانه / 삼 calendar"></div>
-    </div>
-    <div class="right">
+    <div class="hdr-left">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
       <button type="button" class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
       <button type="button" class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
     </div>
+    <div class="brand">
+      <div class="mark">J</div>
+      <span class="t">jooony</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.4</span>
+    </div>
   </header>
+  <div class="cal-row" id="calRow">
+    <div class="cal-strip" id="calStrip" title="تقویم سه‌سالانه (شمسی・قمری・میلادی)"></div>
+  </div>
 
   <nav class="top-nav" role="tablist">
     <button class="tab active" data-tab="overview"><span class="icon">◉</span><span data-i18n="tabOverview">داشبورد</span></button>
@@ -700,6 +740,24 @@ details.acc[open] > summary{margin-bottom:10px}
 
     <!-- Dashboard -->
     <section class="panel active" id="panel-overview">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiActiveTunnels">تانل‌های فعال</div>
+          <div class="kpi-value ltr-num" id="kpiActiveTunnels">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiConnectedServers">سرورهای متصل</div>
+          <div class="kpi-value ltr-num" id="kpiConnectedServers">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiLiveRate">سرعت لحظه‌ای</div>
+          <div class="kpi-value ltr-num" id="kpiLiveRate">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiAvgPing">پینگ میانگین</div>
+          <div class="kpi-value ltr-num" id="kpiAvgPing">—</div>
+        </div>
+      </div>
       <div class="card topo-card" id="topoCard">
         <div class="topo-head">
           <div class="card-title" data-i18n="topoTitle">توپولوژی زنده شبکه</div>
@@ -820,6 +878,15 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="tun-head">
           <div class="card-title" data-i18n="tunActiveTitle" style="margin-bottom:0">تانل‌های فعال</div>
           <button type="button" class="btn" onclick="openSetup5()" data-i18n="tunAdd">+ ساخت تانل</button>
+        </div>
+        <div class="tun-filter-bar">
+          <input type="text" id="tunSearch" placeholder="جستجو بر اساس نام، IP یا پورت…" dir="ltr" oninput="_tunFilter.q=this.value;filterTunnels()">
+          <div class="filter-pills">
+            <button class="pill active" onclick="setTunFilter('all',this)" data-i18n="tunFilterAll">همه</button>
+            <button class="pill" onclick="setTunFilter('core',this)" data-i18n="tunFilterCore">جووونی‌کور</button>
+            <button class="pill" onclick="setTunFilter('sb',this)" data-i18n="tunFilterSB">sing-box</button>
+            <button class="pill" onclick="setTunFilter('warn',this)" data-i18n="tunFilterWarn">هشدار</button>
+          </div>
         </div>
         <div id="tunCards" class="grid"></div>
         <div id="tunEmpty" class="empty" style="display:none" data-i18n="tunNoActive">تانل فعال نیست</div>
@@ -1128,100 +1195,130 @@ details.acc[open] > summary{margin-bottom:10px}
 
     <!-- Settings -->
     <section class="panel" id="panel-settings">
-      <div class="card" id="tuningCard">
-        <div class="card-title" data-i18n="tuningTitle">بهینه‌سازی سرور (ظرفیت بالا)</div>
-        <div class="proto-field">
-          <label data-i18n="tuningTarget">هدف</label>
-          <select id="tuningTarget" onchange="loadTuningStatus()">
-            <option value="" data-i18n="tuningMain">سرور اصلی (همین نود)</option>
-          </select>
-        </div>
-        <div class="tuning-probe">
-          <div class="card-title" style="font-size:12.5px;margin:0 0 8px" data-i18n="tuningProbeTitle">سنجش مسیر دو سرور</div>
-          <div class="grid g2" style="gap:8px">
-            <div class="proto-field"><label data-i18n="tuningProbeSrc">سرور مبدأ</label><select id="tuningProbeSrc"></select></div>
-            <div class="proto-field"><label data-i18n="tuningProbeDst">سرور مقصد</label><select id="tuningProbeDst"></select></div>
+      <!-- ۱. بروزرسانی پنل -->
+      <details class="acc" open>
+        <summary data-i18n="stUpdateTitle">به‌روزرسانی پنل</summary>
+        <div class="card section-gap">
+          <div class="card-title" data-i18n="stUpdateTitle">به‌روزرسانی پنل</div>
+          <div class="grid g2" style="margin-bottom:10px">
+            <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateCurrent">نسخه فعلی</div><div class="big mono ltr-num" id="updCurrent">—</div></div>
+            <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateLatest">نسخه موجود</div><div class="big mono ltr-num" id="updLatest">—</div></div>
           </div>
-          <div class="btn-row" style="margin-top:6px;gap:8px;flex-wrap:wrap">
-            <button class="btn" style="width:auto;height:38px;margin-top:0" id="tuningProbeBtn" onclick="tuningProbe()" data-i18n="tuningProbeBtn">سنجش مسیر</button>
+          <div id="updChangelog" style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.8">—</div>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn" id="updCheckBtn" style="width:auto;height:40px;margin-top:0" onclick="checkUpdate()" data-i18n="stUpdateCheck">بررسی به‌روزرسانی</button>
+            <button class="btn" id="updInstallBtn" style="width:auto;height:40px;margin-top:0;opacity:.55;pointer-events:none" onclick="applyUpdate()" data-i18n="stUpdateInstall">نصب به‌روزرسانی</button>
           </div>
-          <div id="tuningProbeMsg" style="font-size:12px;margin-top:6px"></div>
-          <div id="tuningProbeResult" class="tuning-box" style="margin-top:8px;display:none"></div>
+          <span id="updMsg" style="font-size:12px;margin-top:6px;display:block"></span>
         </div>
-        <div id="tuningStatusBox" class="tuning-box"><div class="empty">—</div></div>
-        <div class="btn-row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
-          <button class="btn" style="width:auto;height:40px;margin-top:0" id="tuningApplyBtn" onclick="tuningAction('apply')" data-i18n="tuningApply">اعمال بهینه‌سازی</button>
-          <button class="btn btn-ghost" style="width:auto;height:40px" id="tuningRollbackBtn" onclick="tuningAction('rollback')" data-i18n="tuningRollback">برگشت به حالت قبل</button>
-        </div>
-        <div id="tuningMsg" style="font-size:12px;margin-top:8px"></div>
-      </div>
+      </details>
 
-      <div class="card section-gap">
-        <div class="card-title" data-i18n="stUpdateTitle">به‌روزرسانی پنل</div>
-        <div class="grid g2" style="margin-bottom:10px">
-          <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateCurrent">نسخه فعلی</div><div class="big mono ltr-num" id="updCurrent">—</div></div>
-          <div><div style="font-size:11.5px;color:var(--muted);margin-bottom:3px" data-i18n="stUpdateLatest">نسخه موجود</div><div class="big mono ltr-num" id="updLatest">—</div></div>
-        </div>
-        <div id="updChangelog" style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.8">—</div>
-        <div class="btn-row" style="margin-top:8px">
-          <button class="btn" id="updCheckBtn" style="width:auto;height:40px;margin-top:0" onclick="checkUpdate()" data-i18n="stUpdateCheck">بررسی به‌روزرسانی</button>
-          <button class="btn" id="updInstallBtn" style="width:auto;height:40px;margin-top:0;opacity:.55;pointer-events:none" onclick="applyUpdate()" data-i18n="stUpdateInstall">نصب به‌روزرسانی</button>
-        </div>
-        <span id="updMsg" style="font-size:12px;margin-top:6px;display:block"></span>
-      </div>
-
-      <div class="card section-gap">
-        <div class="card-title" data-i18n="stTitle">تنظیمات پنل</div>
-        <div class="kv">
-          <div class="row"><span class="k" data-i18n="stPort">پورت پنل</span><span class="v ltr-num" id="stPanelPort">—</span></div>
-          <div class="row"><span class="k" data-i18n="stPassword">رمز عبور پنل</span><span class="v ltr-num" id="stPassword">—</span></div>
-          <div class="row"><span class="k" data-i18n="stSsl">SSL/HTTPS</span><span id="stSsl" class="v">—</span></div>
-          <div class="row"><span class="k" data-i18n="bbl">BBR</span><span class="v ltr-num" id="stBbr">—</span></div>
-        </div>
-        <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
-          <span style="font-size:12.5px;color:var(--muted)" data-i18n="stLang">زبان</span>:
-          <button class="btn-ghost" onclick="toggleLang()" id="settingsLangBtn">EN</button>
-        </div>
-      </div>
-
-      <div class="card section-gap">
-        <div class="card-title" data-i18n="stSetPassword">تغییر رمز عبور</div>
-        <form id="settingsPasswordForm" novalidate>
-          <div class="proto-field"><label data-i18n="stCurPassword">رمز عبور فعلی</label><input id="stCurPw" type="password" dir="ltr" required></div>
-          <div class="proto-field"><label data-i18n="stNewPassword">رمز عبور جدید</label><input id="stNewPw" type="password" dir="ltr" required></div>
-          <div class="proto-field"><label data-i18n="stConfirmPassword">تأیید رمز عبور جدید</label><input id="stConfirmPw" type="password" dir="ltr" required></div>
-          <div class="btn-row" style="margin-top:10px">
-            <button class="btn" style="width:auto;height:40px;margin-top:0" type="submit" data-i18n="stChangePassword">تغییر رمز عبور</button>
+      <!-- ۲. امنیت، پورت و رمز عبور -->
+      <details class="acc">
+        <summary>امنیت، پورت و رمز عبور</summary>
+        <div class="card section-gap">
+          <div class="card-title" data-i18n="stTitle">تنظیمات پنل</div>
+          <div class="kv">
+            <div class="row"><span class="k" data-i18n="stPort">پورت پنل</span><span class="v ltr-num" id="stPanelPort">—</span></div>
+            <div class="row"><span class="k" data-i18n="stPassword">رمز عبور پنل</span><span class="v ltr-num" id="stPassword">—</span></div>
+            <div class="row"><span class="k" data-i18n="stSsl">SSL/HTTPS</span><span id="stSsl" class="v">—</span></div>
+            <div class="row"><span class="k" data-i18n="bbl">BBR</span><span class="v ltr-num" id="stBbr">—</span></div>
           </div>
-          <span id="stPwMsg" style="font-size:12px;margin-top:6px;display:block"></span>
-        </form>
-      </div>
+        </div>
+        <div class="card section-gap">
+          <div class="card-title" data-i18n="stSetPassword">تغییر رمز عبور</div>
+          <form id="settingsPasswordForm" novalidate>
+            <div class="proto-field"><label data-i18n="stCurPassword">رمز عبور فعلی</label><input id="stCurPw" type="password" dir="ltr" required></div>
+            <div class="proto-field"><label data-i18n="stNewPassword">رمز عبور جدید</label><input id="stNewPw" type="password" dir="ltr" required></div>
+            <div class="proto-field"><label data-i18n="stConfirmPassword">تأیید رمز عبور جدید</label><input id="stConfirmPw" type="password" dir="ltr" required></div>
+            <div class="btn-row" style="margin-top:10px">
+              <button class="btn" style="width:auto;height:40px;margin-top:0" type="submit" data-i18n="stChangePassword">تغییر رمز عبور</button>
+            </div>
+            <span id="stPwMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+          </form>
+        </div>
+        <div class="card section-gap">
+          <div class="card-title" data-i18n="stSetPort">تغییر پورت پنل</div>
+          <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px;line-height:1.8" data-i18n="stPortNote">پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.</p>
+          <form id="settingsPortForm" novalidate>
+            <div class="proto-field" style="max-width:240px"><label data-i18n="stNewPort">پورت جدید</label><input id="stNewPort" type="number" min="1024" max="65535" dir="ltr" required></div>
+            <div class="btn-row" style="margin-top:10px">
+              <button class="btn" style="width:auto;height:40px;margin-top:0" type="submit" data-i18n="stUpdatePort">ذخیره پورت</button>
+            </div>
+            <span id="stPortMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+          </form>
+        </div>
+      </details>
 
-      <div class="card section-gap">
-        <div class="card-title" data-i18n="stSetPort">تغییر پورت پنل</div>
-        <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px;line-height:1.8" data-i18n="stPortNote">پورت جدید باید ۱۰۲۴ تا ۶۵۵۳۵ باشد. بعد از ذخیره، پنل را ری‌استارت کنید.</p>
-        <form id="settingsPortForm" novalidate>
-          <div class="proto-field" style="max-width:240px"><label data-i18n="stNewPort">پورت جدید</label><input id="stNewPort" type="number" min="1024" max="65535" dir="ltr" required></div>
-          <div class="btn-row" style="margin-top:10px">
-            <button class="btn" style="width:auto;height:40px;margin-top:0" type="submit" data-i18n="stUpdatePort">ذخیره پورت</button>
+      <!-- ۳. بهینه‌سازی سرور (BBR / sysctl) -->
+      <details class="acc">
+        <summary data-i18n="tuningTitle">بهینه‌سازی سرور (BBR / sysctl)</summary>
+        <div class="card" id="tuningCard">
+          <div class="card-title" data-i18n="tuningTitle">بهینه‌سازی سرور (ظرفیت بالا)</div>
+          <div class="proto-field">
+            <label data-i18n="tuningTarget">هدف</label>
+            <select id="tuningTarget" onchange="loadTuningStatus()">
+              <option value="" data-i18n="tuningMain">سرور اصلی (همین نود)</option>
+            </select>
           </div>
-          <span id="stPortMsg" style="font-size:12px;margin-top:6px;display:block"></span>
-        </form>
-      </div>
+          <div class="tuning-probe">
+            <div class="card-title" style="font-size:12.5px;margin:0 0 8px" data-i18n="tuningProbeTitle">سنجش مسیر دو سرور</div>
+            <div class="grid g2" style="gap:8px">
+              <div class="proto-field"><label data-i18n="tuningProbeSrc">سرور مبدأ</label><select id="tuningProbeSrc"></select></div>
+              <div class="proto-field"><label data-i18n="tuningProbeDst">سرور مقصد</label><select id="tuningProbeDst"></select></div>
+            </div>
+            <div class="btn-row" style="margin-top:6px;gap:8px;flex-wrap:wrap">
+              <button class="btn" style="width:auto;height:38px;margin-top:0" id="tuningProbeBtn" onclick="tuningProbe()" data-i18n="tuningProbeBtn">سنجش مسیر</button>
+            </div>
+            <div id="tuningProbeMsg" style="font-size:12px;margin-top:6px"></div>
+            <div id="tuningProbeResult" class="tuning-box" style="margin-top:8px;display:none"></div>
+          </div>
+          <div id="tuningStatusBox" class="tuning-box"><div class="empty">—</div></div>
+          <div class="btn-row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+            <button class="btn" style="width:auto;height:40px;margin-top:0" id="tuningApplyBtn" onclick="tuningAction('apply')" data-i18n="tuningApply">اعمال بهینه‌سازی</button>
+            <button class="btn btn-ghost" style="width:auto;height:40px" id="tuningRollbackBtn" onclick="tuningAction('rollback')" data-i18n="tuningRollback">برگشت به حالت قبل</button>
+          </div>
+          <div id="tuningMsg" style="font-size:12px;margin-top:8px"></div>
+        </div>
+      </details>
 
-      <div class="card section-gap">
-        <div class="card-title" data-i18n="backupTitle">بکاپ / بازیابی</div>
-        <p style="color:var(--muted);font-size:12.5px;margin-bottom:12px;line-height:1.8" data-i18n="backupDesc">دانلود نسخه tar.gz از state.conf و config.json</p>
-        <div class="btn-row" style="margin-top:0">
-          <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="downloadBackup()" data-i18n="downloadBackup">دانلود بکاپ</button>
+      <!-- ۴. بکاپ و بازیابی -->
+      <details class="acc">
+        <summary data-i18n="backupTitle">بکاپ و بازیابی</summary>
+        <div class="card section-gap">
+          <div class="card-title" data-i18n="backupTitle">بکاپ / بازیابی</div>
+          <p style="color:var(--muted);font-size:12.5px;margin-bottom:12px;line-height:1.8" data-i18n="backupDesc">دانلود نسخه tar.gz از state.conf و config.json</p>
+          <div class="btn-row" style="margin-top:0">
+            <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="downloadBackup()" data-i18n="downloadBackup">دانلود بکاپ</button>
+          </div>
+          <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--stroke)">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="rstrTitle">بازگردانی از بکاپ</div>
+            <input id="rstrFile" type="file" style="display:block;margin-bottom:8px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:8px 10px;font-size:12.5px;width:100%;max-width:340px">
+            <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="restoreBackup()" data-i18n="rstrBtn">بازگردانی</button>
+            <span id="rstrMsg" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
+          </div>
         </div>
-        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--stroke)">
-          <div style="font-size:12px;color:var(--muted);margin-bottom:6px" data-i18n="rstrTitle">بازگردانی از بکاپ</div>
-          <input id="rstrFile" type="file" style="display:block;margin-bottom:8px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:8px 10px;font-size:12.5px;width:100%;max-width:340px">
-          <button class="btn" style="width:auto;margin-top:0;height:40px" onclick="restoreBackup()" data-i18n="rstrBtn">بازگردانی</button>
-          <span id="rstrMsg" style="font-size:12px;color:var(--muted);margin-left:8px"></span>
+      </details>
+
+      <!-- ۵. زبان و نمایش -->
+      <details class="acc">
+        <summary>زبان و نمایش</summary>
+        <div class="card section-gap">
+          <div class="card-title">زبان و نمایش</div>
+          <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+            <span style="font-size:12.5px;color:var(--muted)" data-i18n="stLang">زبان</span>:
+            <button class="btn-ghost" onclick="toggleLang()" id="settingsLangBtn">EN</button>
+          </div>
+          <div style="margin-top:10px;display:flex;align-items:center;gap:8px">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;margin:0">
+              <input type="checkbox" id="seasonalFxToggle" style="width:auto" onchange="toggleSeasonalFx()">
+              <span>Effect-e fasly (برف/برگ/نوروز)</span>
+            </label>
+            <span id="seasonalFxMsg" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px" data-i18n="stSsl">SSL/HTTPS: <span id="stSslView" class="v">—</span></div>
         </div>
-      </div>
+      </details>
     </section>
 
     <!-- Reports -->
@@ -1697,6 +1794,7 @@ function showApp(){
   startLiveTraffic();
   setTimeout(function(){ if(typeof checkUpdate === "function") checkUpdate(); }, 600);
   if(typeof renderCal === "function"){ renderCal(); setInterval(renderCal, 60000); }
+  if(typeof initSeasonalFx === "function"){ initSeasonalFx(); }
 }
 async function logout(){
   try{ await fetch("/logout", {method:"POST", credentials:"same-origin"}); }catch(e){}
@@ -2408,7 +2506,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.3";
+var panelVersion = "1.8.4";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2456,6 +2554,42 @@ function renderCal(){
     root.style.setProperty("--cal-tint", tint);
     root.style.setProperty("--cal-accent", tint);
   }
+}
+
+// Seasonal ambient particles (CSS-only, max 5-6, localStorage toggle)
+var _seasonalFx = localStorage.getItem("jooony.seasonalFx") !== "0";
+function initSeasonalFx(){
+  var container = document.getElementById("seasonalParticles");
+  var toggle = document.getElementById("seasonalFxToggle");
+  var msg = document.getElementById("seasonalFxMsg");
+  if(!container) return;
+  if(toggle) toggle.checked = _seasonalFx;
+  container.innerHTML = "";
+  if(!_seasonalFx){ if(msg) msg.textContent = "Effect-e fasly gheir-faal shod"; return; }
+  var tint = getComputedStyle(document.documentElement).getPropertyValue("--cal-tint") || "#C26A27";
+  var count = 5;
+  for(var i=0;i<count;i++){
+    var p = document.createElement("div");
+    p.className = "seasonal-particle";
+    var size = 4 + Math.random()*6;
+    p.style.width = size + "px"; p.style.height = size + "px";
+    p.style.background = tint;
+    p.style.left = Math.random()*100 + "%";
+    p.style.top = Math.random()*100 + "%";
+    p.style.opacity = 0.3 + Math.random()*0.3;
+    p.style.animation = "float" + i + " " + (6 + Math.random()*6) + "s ease-in-out infinite alternate";
+    container.appendChild(p);
+    var keyframes = "@keyframes float" + i + "{from{transform:translate(" + (-10 + Math.random()*20) + "px," + (-10 + Math.random()*20) + "px)}to{transform:translate(" + (10 + Math.random()*20) + "px," + (10 + Math.random()*20) + "px)}}";
+    var s = document.createElement("style"); s.textContent = keyframes; document.head.appendChild(s);
+  }
+  if(msg) msg.textContent = "Effect-e fasly faal";
+}
+function toggleSeasonalFx(){
+  var toggle = document.getElementById("seasonalFxToggle");
+  if(!toggle) return;
+  _seasonalFx = toggle.checked;
+  localStorage.setItem("jooony.seasonalFx", _seasonalFx ? "1" : "0");
+  initSeasonalFx();
 }
 
 async function checkUpdate(){
@@ -4248,6 +4382,49 @@ function startLiveTraffic(){
   }, 3000);
 }
 
+// Tunnel list filter state + client-side filtering (search + pills)
+var _tunFilter = { mode: "all", q: "" };
+function setTunFilter(mode, btn){
+  _tunFilter.mode = mode;
+  document.querySelectorAll(".filter-pills .pill").forEach(function(p){ p.classList.toggle("active", p === btn); });
+  filterTunnels();
+}
+function filterTunnels(){
+  var q = String(_tunFilter.q || "").toLowerCase();
+  var mode = _tunFilter.mode;
+  var list = (_tunnelsCache || []).filter(function(t){
+    if(!t) return false;
+    var name = String(t.name || t.id || "").toLowerCase();
+    var ip = String(t.ip || t.connect_ip || "").toLowerCase();
+    var port = String(t.port || "");
+    var match = name.indexOf(q) >= 0 || ip.indexOf(q) >= 0 || port.indexOf(q) >= 0;
+    if(!match) return false;
+    if(mode === "core"){ return String(t.engine || t.transport || "") === "core" || String(t.id || "").indexOf("core") >= 0; }
+    if(mode === "sb"){ return String(t.engine || "") === "sb" || String(t.transport || "") === "sing-box"; }
+    if(mode === "warn"){ return t.active !== true || (t.rtt_ms != null && t.rtt_ms > 500); }
+    return true;
+  });
+  renderTunnelList(list);
+  var empty = document.getElementById("tunEmpty");
+  if(empty) empty.style.display = list.length ? "none" : "block";
+  if(!list.length && empty) empty.style.display = "block";
+}
+function renderKPI(){
+  var tunnels = _tunnelsCache || [];
+  var servers = _serversCache || [];
+  var activeTun = tunnels.filter(function(t){ return t && t.active === true; }).length;
+  var connSrv = servers.filter(function(s){ return s && s.online === true; }).length;
+  var rateEl = document.getElementById("topoRate");
+  var rate = rateEl ? rateEl.textContent : "—";
+  var rttVals = tunnels.filter(function(t){ return t && t.rtt_ms != null && t.rtt_ms > 0; }).map(function(t){ return Number(t.rtt_ms); });
+  var avgPing = rttVals.length ? Math.round(rttVals.reduce(function(a,b){ return a+b; },0)/rttVals.length) + " ms" : "—";
+  var el;
+  el = document.getElementById("kpiActiveTunnels"); if(el) el.textContent = activeTun;
+  el = document.getElementById("kpiConnectedServers"); if(el) el.textContent = connSrv;
+  el = document.getElementById("kpiLiveRate"); if(el) el.textContent = rate;
+  el = document.getElementById("kpiAvgPing"); if(el) el.textContent = avgPing;
+}
+
 function loadTunnels(){
   fetch("/api/tunnels", {credentials:"same-origin", cache:"no-store"})
   .then(function(r){ return r.json(); })
@@ -4255,6 +4432,7 @@ function loadTunnels(){
     if(!j || !j.ok) return;
     _tunnelsCache = j.tunnels || [];
     renderTunnelList(_tunnelsCache);
+    renderKPI();
   }).catch(function(){});
 }
 
@@ -4755,6 +4933,7 @@ function loadServers(){
     renderServers(_serversCache);
     renderDashNodes();
     renderReports();
+    renderKPI();
   }).catch(function(e){
     _srvLoading = false;
     if(el) el.innerHTML = '<div class="empty">' + esc((e && e.name === "AbortError") ? I18N[lang].s5Timeout : ("error: " + e)) + '</div>';
