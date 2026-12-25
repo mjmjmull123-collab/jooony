@@ -858,6 +858,7 @@ async fn run_exit(
         }
         let mut joins = Vec::new();
         for addr in addrs {
+            let cfg = cfg.clone();
             let mut lst = tr
                 .listen(&addr)
                 .await
