@@ -52,31 +52,29 @@ pick_port(){
   done
   echo 7799
 }
-# Re-running install-node must reuse the configured port: stop/disable any
-# existing jooony-panel.service BEFORE checking whether $PANEL_PORT is free.
-if have systemctl; then
-  systemctl stop jooony-panel.service 2>/dev/null || true
-  systemctl disable jooony-panel.service 2>/dev/null || true
-fi
-for _ in 1 2 3 4 5; do
-  port_busy "$PANEL_PORT" || break
-  sleep 1
-done
+# Re-running install-node must reuse the configured port: pick a free local
+# port without touching an already-working jooony-panel.service (restarted at
+# the end of this script anyway). Do NOT stop/disable jooony-panel here — a
+# pre-check failure must not take down a working panel.
 ACTUAL_PORT="$(pick_port)"
 PANEL_PORT="$ACTUAL_PORT"
 # Fast peer-panel handshake: if the mother panel port is firewalled/blocked,
 # fail FAST with a crystal-clear Persian+English error instead of hanging.
+# Accept any real HTTP response (200/301/302/401/403/404) as reachable — only
+# fail on connection refused/timeout/000. /api/health may return 401 (auth
+# required) while TCP/HTTP itself works fine.
 MOTHER_HOST="${MOTHER_URL#*://}"
 MOTHER_HOST="${MOTHER_HOST%%/*}"
 MOTHER_HOST="${MOTHER_HOST%%:*}"
 if [ -n "$MOTHER_HOST" ]; then
   LOG "بررسی دسترسی به پنل-mère: ${MOTHER_HOST}:${MOTHER_PORT} ..."
-  if ! curl -fsS --connect-timeout 8 --max-time 25 "http://${MOTHER_HOST}:${MOTHER_PORT}/api/health" >/dev/null 2>&1; then
+  http_code="$(curl -sS -o /dev/null --connect-timeout 8 --max-time 25 -w "%{http_code}" "http://${MOTHER_HOST}:${MOTHER_PORT}/api/health" 2>/dev/null || echo 000)"
+  if [ "$http_code" = "000" ] || [ -z "$http_code" ]; then
     LOG "خطا: پنلーマ با آدرس ${MOTHER_HOST}:${MOTHER_PORT} قابل دسترسی نیست."
     LOG "Error: mother panel port ${MOTHER_PORT} is firewalled/blocked — open ${MOTHER_PORT}/tcp on the mother panel (ufw allow ${MOTHER_PORT}/tcp or datacenter security group), then retry."
     exit 1
   fi
-  LOG "دسترسی به پنل-mère تایید شد / mother panel reachable on ${MOTHER_HOST}:${MOTHER_PORT}"
+  LOG "دسترسی به پنل-mère تایید شد / mother panel reachable on ${MOTHER_HOST}:${MOTHER_PORT} (HTTP $http_code)"
 fi
 # install jooony-panel binary: GitHub Releases first (mother panel kept only for registration/token handshake)
 tmp="$(mktemp)"; ok=0

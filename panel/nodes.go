@@ -1504,11 +1504,10 @@ func apiServersConnectHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		w.WriteHeader(http.StatusBadGateway)
-		writeJSON(w, map[string]interface{}{"ok": false, "error": fmt.Sprintf("server returned %d", resp.StatusCode)})
-		return
-	}
+	// Any real HTTP response (200/301/401/403/404) means the server is
+	// reachable. /api/health may return 401 when the token is wrong — that's
+	// an auth problem, not a connectivity problem. Don't fail here; the node
+	// report step will confirm the token works.
 	node := map[string]interface{}{
 		"id":      fmt.Sprintf("n%d", time.Now().UnixNano()),
 		"name":    name,

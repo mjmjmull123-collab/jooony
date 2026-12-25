@@ -665,7 +665,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.1</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.2</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -2394,7 +2394,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.1";
+var panelVersion = "1.8.2";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -5220,7 +5220,9 @@ function copySrvInstallCmd(btn){
   var d = I18N[lang] || {};
   var done = d.srvCopyDone || "کپی شد ✓";
   function fb(){ if(btn){ btn.textContent = done; setTimeout(function(){ btn.textContent = d.srvCopyCmd || "کپی دستور"; }, 1600); } }
-  if(navigator.clipboard && navigator.clipboard.writeText){
+  // navigator.clipboard.writeText is blocked on plain http:// in many mobile
+  // browsers unless in a secure context — fall back to <textarea>+execCommand.
+  if(navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext){
     navigator.clipboard.writeText(text).then(fb).catch(function(){ copyText(text, btn); });
   } else { copyText(text, btn); }
 }

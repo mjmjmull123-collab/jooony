@@ -883,6 +883,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"transport": m.Transport, "active_transport": activeTransport, "sessions": sessions,
 			"profile": m.Profile, "tunnel_port": m.TunnelPort,
 			"ports": m.Ports, "sni": m.Sni, "cdn_ip": m.CdnIP, "ws_path": m.WsPath, "peer_ip": m.PeerIP,
+			"protocol":     m.Protocol,
 			"peer_node_id": m.PeerNodeID, "peer_node_ip": m.PeerNodeIP, "peer_paired": m.PeerPaired,
 			"health_port": m.HealthPort, "unit": jcUnitName(m.ID), "active": active, "state": st,
 			"updated": m.Updated, "created": m.Created,
@@ -1014,14 +1015,16 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	opt := jcMeta{
 		StripeLanes: req.StripeLanes, RatioBalance: req.RatioBalance,
 		TargetRxRatio: req.TargetRxRatio, RatioCapMBPerHour: req.RatioCapMBPerHour,
+		Protocol: req.Protocol,
 	}
 	// Editing through an older client that omits the new fields keeps the
 	// existing values instead of resetting them.
 	if editID != "" && opt.StripeLanes == 0 && !opt.RatioBalance &&
-		opt.TargetRxRatio == 0 && opt.RatioCapMBPerHour == 0 {
+		opt.TargetRxRatio == 0 && opt.RatioCapMBPerHour == 0 && opt.Protocol == "" {
 		opt = jcMeta{
 			StripeLanes: oldLocal.StripeLanes, RatioBalance: oldLocal.RatioBalance,
 			TargetRxRatio: oldLocal.TargetRxRatio, RatioCapMBPerHour: oldLocal.RatioCapMBPerHour,
+			Protocol: oldLocal.Protocol,
 		}
 	}
 	if err := jcNormOptions(&opt); err != nil {
@@ -1207,6 +1210,9 @@ func apiCoreApplyHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if m.Transport == "" {
 			m.Transport = old.Transport
+		}
+		if m.Protocol == "" {
+			m.Protocol = old.Protocol
 		}
 		if m.Profile == "" {
 			m.Profile = old.Profile
