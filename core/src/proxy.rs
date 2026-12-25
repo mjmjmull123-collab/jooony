@@ -656,7 +656,6 @@ async fn run_entry(
                     println!(
                         "[jooony-core] forwarding udp {uaddr} -> tunnel port {port}"
                     );
-                    let udp_pool = pool.clone();
                     joins.push(tokio::spawn(run_udp_entry(usock, udp_pool, port)));
                 }
                 Err(e) => eprintln!("[jooony-core] udp bind {uaddr} failed: {e}"),
