@@ -1193,7 +1193,7 @@ mod tests {
             "peer": String::new(),
             "key": b["key"],
             "peer_key": a["public"],
-            "psk": b["psk"],
+            "psk": a["psk"],
             "fwd_ports": fwd_port.to_string(),
             "fwd_listen": "0.0.0.0",
         }))
