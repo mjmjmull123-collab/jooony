@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.3.1"
+	coreTagDefault  = "core-v0.4.0"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -62,6 +62,7 @@ type jcMeta struct {
 	Profile           string  `json:"profile"`                // adaptive | balanced | gaming | throughput | stealth (+ legacy fast/extreme)
 	TunnelPort        string  `json:"tunnel_port"`            // tunnel listen port on the listener side
 	Ports             string  `json:"ports"`                  // forwarded ports spec on the dialer side
+	Protocol          string  `json:"protocol,omitempty"`     // tcp | udp | both (default tcp)
 	StripeLanes       int     `json:"stripe_lanes,omitempty"` // concurrent mux lanes 1..=8 (0 on old meta = default 4)
 	RatioBalance      bool    `json:"ratio_balance,omitempty"`
 	TargetRxRatio     float64 `json:"target_rx_ratio,omitempty"`
@@ -98,6 +99,7 @@ type jcConfig struct {
 	Psk       string   `json:"psk"`
 	FwdPorts  string   `json:"fwd_ports"`
 	FwdListen string   `json:"fwd_listen"`
+	Protocol  string   `json:"protocol,omitempty"`
 	Sni       string   `json:"sni"`
 	WsPath    string   `json:"ws_path"`
 	Alpn      string   `json:"alpn"`
@@ -309,6 +311,7 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		PeerKey:   m.PeerKey,
 		Psk:       m.Psk,
 		FwdListen: coreFwdListen,
+		Protocol:  m.Protocol,
 		Sni:       m.Sni,
 		WsPath:    m.WsPath,
 		Alpn:      coreALPNDefault,
@@ -554,7 +557,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.3.1",
+  "core": "0.4.0",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -928,6 +931,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		RatioBalance      bool    `json:"ratio_balance"`
 		TargetRxRatio     float64 `json:"target_rx_ratio"`
 		RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour"`
+		Protocol          string  `json:"protocol"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -952,6 +956,14 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validCoreProfile(profile) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "profile must be adaptive|balanced|gaming|throughput|stealth (legacy: fast|extreme)"})
+		return
+	}
+	protocol := strings.ToLower(strings.TrimSpace(req.Protocol))
+	if protocol == "" {
+		protocol = "tcp"
+	}
+	if protocol != "tcp" && protocol != "udp" && protocol != "both" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "protocol must be tcp|udp|both"})
 		return
 	}
 	portNum, err := strconv.Atoi(strings.TrimSpace(req.TunnelPort))
@@ -1075,7 +1087,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		name = id
 	}
 	common := jcMeta{
-		Name: name, Mode: mode, Transport: transport, Profile: profile,
+		Name: name, Mode: mode, Transport: transport, Profile: profile, Protocol: protocol,
 		TunnelPort: strings.TrimSpace(req.TunnelPort), Ports: ports,
 		Sni: strings.TrimSpace(req.Sni), CdnIP: cdnIP, WsPath: wsPath, Psk: psk,
 		PeerPaired:  true,

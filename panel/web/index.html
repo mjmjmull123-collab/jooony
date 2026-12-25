@@ -662,7 +662,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.7.6</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.0</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -984,7 +984,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.3.1"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.4.0"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -1006,7 +1006,7 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="jc-full hint hidden" id="jcAdaptNote"></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443" oninput="jcPortTouched=true"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
 <div class="jc-full hint hidden" id="jcPortNote" style="font-size:11.5px">پورت ۴۴۳ پیش‌فرض کلودفلر است تا نیازی به Origin Rule نباشد</div>
-          <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
+          <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>          <div class="field"><label data-i18n="jcProtocol">پروتکل فوروارد</label><select id="jcProtocol"><option value="tcp" data-i18n="jcProtoTcp">TCP</option><option value="udp" data-i18n="jcProtoUdp">فقط UDP</option><option value="both" data-i18n="jcProtoBoth">هر دو TCP+UDP</option></select><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:3px" data-i18n="jcProtoHint">پیش‌فرض TCP — تونل‌های قبلی بدون این فیلد تغییری نمی‌کنند</div></div>
           <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
           <div class="field hidden" id="jcWsField"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
           <div class="field hidden" id="jcCdnIpField"><label data-i18n="jcCdnIpL">آی‌پی تمیز کلودفلر (CDN IP — اختیاری)</label>
@@ -1016,7 +1016,7 @@ details.acc[open] > summary{margin-bottom:10px}
             </div>
           </div>
           <div class="jc-full hidden" id="jcCdnResBox"><div id="jcCdnRes" class="hint"></div></div>
-          <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict)</div>
+          <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443</div>
           <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
           <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
           <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
@@ -1225,7 +1225,7 @@ var I18N = {
     tabCore:"هسته جووونی", jcTitle:"هسته جووونی (jooony-core)", jcTarget:"هدف نصب", jcTag:"تگ انتشار (GitHub Releases)",
     jcInstall:"نصب / به‌روزرسانی", jcInstalled:"نصب‌شده", jcNotInstalled:"نصب نشده", jcInstallOk:"نصب شد ✓", jcInstalling:"در حال دانلود و نصب…",
     jcNewTitle:"+ تانل هسته جووونی جدید", jcName:"نام", jcMode:"جهت", jcDirect:"مستقیم (ایران → خارج)", jcReverse:"معکوس (خارج → ایران)",
-    jcTransport:"ترنسپورت", jcProfile:"پروفایل", jcTunPort:"پورت تانل", jcPorts:"پورت‌های فوروارد", jcSniL:"SNI (اختیاری)", jcWsL:"ws_path (اختیاری)",
+    jcTransport:"ترنسپورت", jcProfile:"پروفایل", jcTunPort:"پورت تانل", jcPorts:"پورت‌های فوروارد", jcSniL:"SNI (اختیاری)", jcWsL:"ws_path (اختیاری)", jcProtocol:"پروتکل فوروارد", jcProtoTcp:"TCP", jcProtoUdp:"فقط UDP", jcProtoBoth:"هر دو TCP+UDP", jcProtoHint:"پروتکل پیش‌فرض TCP؛ تونل‌های قدیمی (بدون این فیلد) تغییری نمی‌کنند",
     jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده",
     jcHealthBtn:"سلامت", jcDelConfirm:"تانل هسته جووونی حذف شود؟", jcSelfTarget:"همین سرور",
     jcRec:"ایران: %s هسته/%s مگ · خارج: %s هسته/%s مگ", jcNoServers:"ابتدا سرورها را در تب سرورها اضافه/ثبت کنید",
@@ -1249,7 +1249,7 @@ var I18N = {
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
     jcCdnScanBtn:"تست اتصال CDN", jcCdnScanning:"در حال تست CDN…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
     jcStripeLanes:"لاین‌های موازی (۱ تا ۸)", jcStripeLanesHint:"پیش‌فرض ۴ — پخش اتصال‌ها روی چند مسیر موازی", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
-    jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict)",
+    jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
@@ -1411,7 +1411,7 @@ var I18N = {
     tabCore:"Core", jcTitle:"Jooony Core (هسته جووونی)", jcTarget:"Install target", jcTag:"Release tag (GitHub Releases)",
     jcInstall:"Install / Update", jcInstalled:"Installed", jcNotInstalled:"Not installed", jcInstallOk:"Installed ✓", jcInstalling:"Downloading & installing…",
     jcNewTitle:"+ New jooony-core tunnel", jcName:"Name", jcMode:"Direction", jcDirect:"direct (Iran → Foreign)", jcReverse:"reverse (Foreign → Iran)",
-    jcTransport:"Transport", jcProfile:"Profile", jcTunPort:"Tunnel port", jcPorts:"Forward ports", jcSniL:"SNI (optional)", jcWsL:"ws_path (optional)",
+    jcTransport:"Transport", jcProfile:"Profile", jcTunPort:"Tunnel port", jcPorts:"Forward ports", jcSniL:"SNI (optional)", jcWsL:"ws_path (optional)", jcProtocol:"Forward protocol", jcProtoTcp:"TCP", jcProtoUdp:"UDP only", jcProtoBoth:"TCP+UDP", jcProtoHint:"Default TCP; existing tunnels without this field stay unchanged",
     jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet",
     jcHealthBtn:"Health", jcDelConfirm:"Delete jooony-core tunnel?", jcSelfTarget:"This server",
     jcRec:"Iran: %s vCPU/%s MB · Exit: %s vCPU/%s MB", jcNoServers:"Register servers in the Servers tab first",
@@ -1435,7 +1435,7 @@ var I18N = {
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
     jcCdnScanBtn:"Test CDN", jcCdnScanning:"Testing CDN…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
     jcStripeLanes:"Parallel mux lanes (1–8)", jcStripeLanesHint:"Default 4 — spread connections across parallel lanes", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
-    jcCdnWarn:"⚠️ Before using: 1) orange-cloud A record → Exit IP  2) Cloudflare SSL/TLS = Full (no Origin Rule needed)",
+    jcCdnWarn:"⚠️ Before using: 1) orange-cloud A record → Exit IP  2) Cloudflare SSL/TLS = Full (no Origin Rule needed) 3) Allowed Cloudflare ports: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
@@ -1851,7 +1851,7 @@ function cdnHint(code){
 function jcOnTransportChange(){ jcApplyTransportUI(true); }
 function jcResetForm(){
   _jcEdit = null;
-  ["jcName", "jcPort", "jcPorts", "jcSni", "jcWsPath", "jcCdnIp"].forEach(function(id){
+  ["jcName", "jcPort", "jcPorts", "jcProtocol", "jcSni", "jcWsPath", "jcCdnIp"].forEach(function(id){
     var el = document.getElementById(id); if(el) el.value = "";
   });
   var sl = document.getElementById("jcStripeLanes"); if(sl) sl.value = "4";
@@ -2068,6 +2068,7 @@ function jcEdit(id){
   setVal("jcName", t.name || id);
   setVal("jcPort", t.tunnel_port);
   setVal("jcPorts", t.ports);
+  setVal("jcProtocol", t.protocol || "tcp");
   setVal("jcSni", t.sni);
   setVal("jcCdnIp", t.cdn_ip || "");
   setVal("jcWsPath", t.ws_path);
@@ -2111,7 +2112,7 @@ function jcCreate(btn){
   var body = {
     id: _jcEdit || "",
     name: jcVal("jcName"), mode: jcVal("jcMode"), transport: tr,
-    profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"),
+    profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"), protocol: jcVal("jcProtocol"),
     sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
     cdn_ip: (tr === "httpupgrade" && jcVal("jcMode") === "direct") ? jcVal("jcCdnIp") : "",
     entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
@@ -2363,7 +2364,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.7.6";
+var panelVersion = "1.8.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
