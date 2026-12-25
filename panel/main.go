@@ -67,7 +67,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "1.8.0"
+const panelVersion = "1.8.1"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -1162,7 +1162,7 @@ func apiServiceActionHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !requireAuth(w, r) {
+	if !requireAuthOrNodeToken(w, r) {
 		return
 	}
 	var body struct {
@@ -2790,8 +2790,10 @@ func main() {
 	mux.HandleFunc("/api/nodes/install-cmd", apiNodesInstallCmdHandler)
 	mux.HandleFunc("/api/nodes/update-all", apiNodesUpdateAllHandler)
 	mux.HandleFunc("/api/nodes/report", apiNodesReportHandler)
+	mux.HandleFunc("/api/nodes/restart", apiNodesRestartHandler)
 	mux.HandleFunc("/api/servers/provision", apiServersProvisionHandler)
 	mux.HandleFunc("/api/servers/update", apiServersUpdateHandler)
+	mux.HandleFunc("/api/servers/connect", apiServersConnectHandler)
 	mux.HandleFunc("/api/servers/ping", apiServersPingHandler)
 	mux.HandleFunc("/api/tunnels", apiTunnelsHandler)
 	mux.HandleFunc("/api/tunnels/get", apiTunnelsGetHandler)
@@ -2897,10 +2899,14 @@ func main() {
 					apiNodesUpdateAllHandler(w, r)
 				case "api/nodes/report":
 					apiNodesReportHandler(w, r)
+				case "api/nodes/restart":
+					apiNodesRestartHandler(w, r)
 				case "api/servers/provision":
 					apiServersProvisionHandler(w, r)
 				case "api/servers/update":
 					apiServersUpdateHandler(w, r)
+				case "api/servers/connect":
+					apiServersConnectHandler(w, r)
 				case "api/servers/ping":
 					apiServersPingHandler(w, r)
 				case "api/tunnels":

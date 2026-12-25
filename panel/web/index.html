@@ -446,6 +446,9 @@ input::placeholder,textarea::placeholder{color:#9A9389}
 .srv-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .srv-join-box{margin-top:10px;padding:10px;border-radius:10px;background:var(--bg);border:1px solid var(--stroke)}
 .srv-join-box code{display:block;direction:ltr;text-align:left;font-size:11px;word-break:break-all;white-space:pre-wrap;line-height:1.7;color:var(--fg)}
+.srv-tab{flex:1;height:38px;border:none;background:var(--bg);color:var(--muted);font-size:12.5px;font-weight:700;border-bottom:2px solid transparent;cursor:pointer}
+.srv-tab.active{color:var(--accent);border-bottom:2px solid var(--accent);background:var(--accent-tint)}
+.srv-tab:hover{color:var(--fg)}
 
 /* ---------- Settings / logs ---------- */
 .log-view{
@@ -662,7 +665,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.1</span>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -1066,19 +1069,46 @@ details.acc[open] > summary{margin-bottom:10px}
             <button type="button" class="btn-ghost" onclick="closeServerModal()" style="height:32px;padding:0 10px">✕</button>
           </div>
           <input type="hidden" id="srvEditId">
-          <div class="proto-field"><label data-i18n="srvServerName">نام سرور</label><input id="srvName" dir="rtl"></div>
-          <div class="proto-field"><label data-i18n="srvServerIp">آی‌پی سرور</label><input id="srvIp" dir="ltr" placeholder="1.2.3.4"></div>
-          <div class="proto-field"><label data-i18n="srvRole">نقش</label><select id="srvRole" dir="ltr"><option value="iran">ایران</option><option value="foreign">خارج</option></select></div>
-          <div class="proto-field"><label data-i18n="srvPanelPort">پورت پنل (اختیاری)</label><input id="srvPort" dir="ltr" placeholder="7788"></div>
-          <button type="button" class="btn" id="srvModalSubmit" onclick="submitServerModal()" data-i18n="srvMakeCode">ساخت کد عضویت</button>
-          <div id="srvMsg" style="font-size:12px;margin-top:8px"></div>
-          <div id="srvInstallBox" class="srv-install-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-              <div style="font-size:12.5px;font-weight:800;color:var(--ok)" data-i18n="srvInstallTitle">دستور نصب یک‌خطی این نود</div>
-              <button type="button" class="btn" id="srvCopyBtn" style="width:auto;margin-top:0;height:34px;font-size:12px" onclick="copySrvInstallCmd(this)" data-i18n="srvCopyCmd">کپی دستور</button>
-            </div>
-            <div id="srvInstallCmdText" class="cmd" dir="ltr"></div>
+          <input type="hidden" id="srvEditMode" value="0">
+          <div id="srvViewTabs" style="display:flex;gap:0;border-bottom:1px solid var(--stroke);margin:14px 0 12px">
+            <button type="button" class="srv-tab active" id="srvTabQuick" onclick="srvSwitchTab('quick')" data-i18n="srvTabQuick">نصب سریع (تک خطی)</button>
+            <button type="button" class="srv-tab" id="srvTabManual" onclick="srvSwitchTab('manual')" data-i18n="srvTabManual">اتصال دستی</button>
           </div>
+
+          <!-- Method 1: quick join command (primary, default) -->
+          <div id="srvPanelQuick">
+            <div class="proto-field"><label data-i18n="srvServerName">نام سرور (اختیاری)</label><input id="srvName" dir="rtl" placeholder="نام سرور جدید"></div>
+            <p class="hint" style="margin:6px 0 10px" data-i18n="srvQuickHint">فقط نام را وارد کنید؛ دستور عضویت یک‌خطی ساخته می‌شود. آی‌پی، معماری و پورت آزاد روی سرور جدید به‌صورت خودکار تشخیص داده می‌شود.</p>
+            <button type="button" class="btn" id="srvBtnGenCmd" onclick="srvGenerateJoinCmd()" data-i18n="srvGenCmd">ساخت دستور عضویت</button>
+            <div id="srvCmdBox" style="display:none;margin-top:10px;padding:10px;border-radius:10px;border:1px solid #BFEBD9;background:var(--ok-tint)">
+              <div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:6px" data-i18n="srvCmdTitle">دستور عضویت یک‌خطی</div>
+              <div id="srvCmdText" class="cmd" dir="ltr"></div>
+              <button type="button" class="btn" style="width:auto;margin-top:8px" onclick="copySrvInstallCmd(this)" data-i18n="srvCopyCmd">کپی دستور</button>
+            </div>
+            <div id="srvMsgQuick" style="font-size:12px;margin-top:8px"></div>
+          </div>
+
+          <!-- Method 2: manual connect (fallback) -->
+          <div id="srvPanelManual" style="display:none">
+            <div class="proto-field"><label data-i18n="srvServerName">نام سرور</label><input id="srvNameManual" dir="rtl"></div>
+            <div class="proto-field"><label data-i18n="srvServerIp">آی‌پی / دامنه سرور</label><input id="srvIpManual" dir="ltr" placeholder="1.2.3.4"></div>
+            <div class="proto-field"><label data-i18n="srvPanelPort">پورت پنل</label><input id="srvPortManual" dir="ltr" placeholder="7788"></div>
+            <div class="proto-field"><label data-i18n="srvNodeToken">توکن نود (NODE_TOKEN)</label><input id="srvTokenManual" dir="ltr"></div>
+            <div class="proto-field"><label data-i18n="srvRole">نقش</label><select id="srvRoleManual" dir="ltr"><option value="foreign">خارج</option><option value="iran">ایران</option></select></div>
+            <button type="button" class="btn" id="srvBtnConnect" onclick="srvConnectManual()" data-i18n="srvConnectBtn">اتصال سرور</button>
+            <div id="srvMsgManual" style="font-size:12px;margin-top:8px"></div>
+          </div>
+
+          <!-- Edit existing node -->
+          <div id="srvPanelEdit" style="display:none">
+            <div class="proto-field"><label data-i18n="srvServerName">نام سرور</label><input id="srvNameEdit" dir="rtl"></div>
+            <div class="proto-field"><label data-i18n="srvServerIp">آی‌پی سرور</label><input id="srvIpEdit" dir="ltr"></div>
+            <div class="proto-field"><label data-i18n="srvRole">نقش</label><select id="srvRoleEdit" dir="ltr"><option value="iran">ایران</option><option value="foreign">خارج</option></select></div>
+            <div class="proto-field"><label data-i18n="srvPanelPort">پورت پنل</label><input id="srvPortEdit" dir="ltr" placeholder="7788"></div>
+            <button type="button" class="btn" id="srvBtnSaveEdit" onclick="submitServerModal()" data-i18n="srvSaveEdit">ذخیره تغییرات</button>
+          </div>
+
+          <div id="srvMsg" style="font-size:12px;margin-top:8px"></div>
         </div>
       </div>
     </section>
@@ -1395,8 +1425,8 @@ var I18N = {
     s5SniOnePort:"موتور sni-spoof فقط از یک پورت فوروارد پشتیبانی می‌کند؛ لطفاً یک پورت وارد کنید.",
     s5FwdAdded:"پورت آزاد اضافه شد: %s",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
-    srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی سرور", srvPanelPort:"پورت پنل (اختیاری)",
-    srvMakeCode:"ساخت کد عضویت", srvCopyCmd:"کپی دستور", srvCopyDone:"کپی شد ✓", srvSave:"ذخیره تغییرات", srvEdit:"ویرایش", srvPing:"پینگ",
+    srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی / دامنه سرور", srvPanelPort:"پورت پنل",
+    srvTabQuick:"نصب سریع (تک خطی)", srvTabManual:"اتصال دستی", srvQuickHint:"فقط نام را وارد کنید؛ دستور عضویت یک‌خطی ساخته می‌شود. آی‌پی، معماری و پورت آزاد روی سرور جدید به‌صورت خودکار تشخیص داده می‌شود.", srvGenCmd:"ساخت دستور عضویت", srvCmdTitle:"دستور عضویت یک‌خطی", srvConnectBtn:"اتصال سرور", srvSaveEdit:"ذخیره تغییرات", srvNodeToken:"توکن نود (NODE_TOKEN)", srvRole:"نقش", srvRestart:"راه‌اندازی مجدد", srvRestarting:"در حال راه‌اندازی مجدد…", srvRestartOk:"راه‌اندازی مجدد انجام شد", srvRestartErr:"خطا در راه‌اندازی مجدد", srvMakeCode:"ساخت کد عضویت", srvCopyCmd:"کپی دستور", srvCopyDone:"کپی شد ✓", srvSave:"ذخیره تغییرات", srvEdit:"ویرایش", srvPing:"پینگ",
     srvCpu:"بار CPU", srvRam:"رم", srvUptime:"آپ‌تایم",
     tunName:"نام", tunEngine:"موتور", tunStart:"راه‌اندازی", tunStop:"توقف", tunRestart:"ری‌استارت", tunEditCard:"ویرایش", tunDeleteCard:"حذف",
     tunIdle:"متوقف", tunPingNow:"پینگ", tunPortsLabel:"پورت‌ها", tunTunPort:"پورت تانل", tunFwdPort:"پورت فوروارد",
@@ -1579,8 +1609,8 @@ var I18N = {
     s5SniOnePort:"sni-spoof supports only a single forwarded port; please enter one port.",
     s5FwdAdded:"Free port added: %s",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
-    srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP (IPv4/IPv6)", srvPanelPort:"Panel Port (optional)",
-    srvMakeCode:"Generate Join Code", srvCopyCmd:"Copy Command", srvCopyDone:"Copied ✓", srvSave:"Save Changes", srvEdit:"Edit", srvPing:"Ping",
+    srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP / Address", srvPanelPort:"Panel Port",
+    srvTabQuick:"Quick Join (One-Line)", srvTabManual:"Manual Connect", srvQuickHint:"Enter a name only; the one-line join command is generated. The new server's public IP, arch, and free port are detected automatically.", srvGenCmd:"Generate Join Command", srvCmdTitle:"One-Line Join Command", srvConnectBtn:"Connect Server", srvSaveEdit:"Save Changes", srvNodeToken:"Node Token (NODE_TOKEN)", srvRole:"Role", srvRestart:"Restart", srvRestarting:"Restarting…", srvRestartOk:"Restarted", srvRestartErr:"Restart failed", srvMakeCode:"Generate Join Code", srvCopyCmd:"Copy Command", srvCopyDone:"Copied ✓", srvSave:"Save Changes", srvEdit:"Edit", srvPing:"Ping",
     srvCpu:"CPU Load", srvRam:"RAM", srvUptime:"Uptime",
     tunName:"Name", tunEngine:"Engine", tunStart:"Start", tunStop:"Stop", tunRestart:"Restart", tunEditCard:"Edit", tunDeleteCard:"Delete",
     tunIdle:"Stopped", tunPingNow:"Ping", tunPortsLabel:"Ports", tunTunPort:"Tunnel port", tunFwdPort:"Forward port",
@@ -2364,7 +2394,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.0";
+var panelVersion = "1.8.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -4698,6 +4728,7 @@ function renderServers(nodes){
     act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="serverPing(\'' + safeId + '\', this)">' + esc(d.srvPing || "Ping") + '</button>';
     if(!n.is_self){
       act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="openServerModal(\'' + safeId + '\')">' + esc(d.srvEdit || "Edit") + '</button>';
+      act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--accent);color:var(--accent)" onclick="restartNode(\'' + safeId + '\')">' + esc(d.srvRestart || "Restart") + '<span id="srvRestartMsg_' + safeId + '" style="font-size:10px;color:var(--muted);margin-left:4px"></span></button>';
       act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="updateNode(\'' + safeId + '\',\'' + safeName + '\')">' + esc(d.srvUpdateNode || "Update") + '</button>';
       act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="cleanNodeTunnels(\'' + safeId + '\',\'' + safeName + '\')">' + esc(lang === "fa" ? "پاک‌سازی سرگردان" : "Clean orphans") + '</button>';
       act += '<button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--bad);color:var(--bad)" onclick="deleteServer(\'' + safeId + '\')">' + esc(d.srvDel || "Delete") + '</button>';
@@ -5015,28 +5046,34 @@ function openServerModal(id){
   var ov = document.getElementById("srvModalOverlay");
   if(!ov) return;
   document.getElementById("srvEditId").value = id || "";
+  document.getElementById("srvEditMode").value = id ? "1" : "0";
   document.getElementById("srvMsg").textContent = "";
-  document.getElementById("srvInstallBox").style.display = "none";
-  document.getElementById("srvInstallCmdText").textContent = "";
+  document.getElementById("srvMsgQuick").textContent = "";
+  document.getElementById("srvMsgManual").textContent = "";
+  document.getElementById("srvCmdBox").style.display = "none";
+  document.getElementById("srvPanelQuick").style.display = "block";
+  document.getElementById("srvPanelManual").style.display = "none";
+  document.getElementById("srvPanelEdit").style.display = "none";
+  document.getElementById("srvTabQuick").className = "srv-tab active";
+  document.getElementById("srvTabManual").className = "srv-tab";
   var title = document.getElementById("srvModalTitle");
-  var btn = document.getElementById("srvModalSubmit");
-  var copyBtn = document.getElementById("srvCopyBtn");
-  if(copyBtn) copyBtn.textContent = d.srvCopyCmd || "کپی دستور";
+  if(title) title.textContent = d.srvModalTitle || "افزودن سرور";
+  document.getElementById("srvName").value = "";
+  document.getElementById("srvNameManual").value = "";
+  document.getElementById("srvIpManual").value = "";
+  document.getElementById("srvPortManual").value = "7788";
+  document.getElementById("srvTokenManual").value = "";
+  document.getElementById("srvRoleManual").value = "foreign";
   if(id){
     var n = _serversCache.find(function(x){ return String(x.id) === String(id); }) || {};
-    document.getElementById("srvName").value = n.name || "";
-    document.getElementById("srvIp").value = n.ip || "";
-    document.getElementById("srvRole").value = (n.role === "iran") ? "iran" : "foreign";
-    document.getElementById("srvPort").value = n.port || "7788";
+    document.getElementById("srvPanelQuick").style.display = "none";
+    document.getElementById("srvPanelManual").style.display = "none";
+    document.getElementById("srvPanelEdit").style.display = "block";
+    document.getElementById("srvNameEdit").value = n.name || "";
+    document.getElementById("srvIpEdit").value = n.ip || "";
+    document.getElementById("srvRoleEdit").value = (n.role === "iran") ? "iran" : "foreign";
+    document.getElementById("srvPortEdit").value = n.port || "7788";
     if(title) title.textContent = d.srvEditTitle || "ویرایش سرور";
-    if(btn) btn.textContent = d.srvSave || "ذخیره";
-  } else {
-    document.getElementById("srvName").value = "";
-    document.getElementById("srvIp").value = "";
-    document.getElementById("srvRole").value = "foreign";
-    document.getElementById("srvPort").value = "";
-    if(title) title.textContent = d.srvModalTitle || "افزودن سرور";
-    if(btn) btn.textContent = d.srvMakeCode || "ساخت کد عضویت";
   }
   ov.style.display = "flex";
   setTimeout(function(){ var f = document.getElementById("srvName"); if(f) f.focus(); }, 30);
@@ -5047,54 +5084,114 @@ function closeServerModal(){
   if(ov) ov.style.display = "none";
 }
 
-function submitServerModal(){
-  var msg = document.getElementById("srvMsg");
+function srvSwitchTab(tab){
+  document.getElementById("srvPanelQuick").style.display = (tab === "quick") ? "block" : "none";
+  document.getElementById("srvPanelManual").style.display = (tab === "manual") ? "block" : "none";
+  document.getElementById("srvPanelEdit").style.display = "none";
+  document.getElementById("srvTabQuick").className = (tab === "quick") ? "srv-tab active" : "srv-tab";
+  document.getElementById("srvTabManual").className = (tab === "manual") ? "srv-tab active" : "srv-tab";
+  document.getElementById("srvMsgQuick").textContent = "";
+  document.getElementById("srvMsgManual").textContent = "";
+}
+
+function srvGenerateJoinCmd(){
+  var msg = document.getElementById("srvMsgQuick");
   var d = I18N[lang];
-  var editId = gval("srvEditId");
-  var body = {
-    name: gval("srvName"),
-    ip: gval("srvIp"),
-    role: gval("srvRole"),
-    port: gval("srvPort") || "7788"
-  };
-  if(!body.name){ msg.textContent = d.srvServerName + "!"; msg.style.color = "var(--bad)"; return; }
-  if(!body.ip){ msg.textContent = d.srvServerIp + "!"; msg.style.color = "var(--bad)"; return; }
-  var btn = document.getElementById("srvModalSubmit");
+  var btn = document.getElementById("srvBtnGenCmd");
+  var box = document.getElementById("srvCmdBox");
+  var txt = document.getElementById("srvCmdText");
+  if(!box || !txt) return;
+  msg.textContent = "";
   if(btn) btn.disabled = true;
-  msg.textContent = (lang === "fa" ? "در حال ذخیره…" : "Saving…");
-  msg.style.color = "var(--muted)";
-  var url = editId ? "/api/servers/update" : "/api/servers/provision";
-  if(editId) body.id = editId;
-  fetch(url, {
-    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
-    body: JSON.stringify(body)
+  msg.textContent = (lang === "fa" ? "در حال ساخت دستور…" : "Generating…"); msg.style.color = "var(--muted)";
+  fetch("/api/servers/provision", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({name: gval("srvName")})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(btn) btn.disabled = false;
+    if(j && j.ok && j.install_command){
+      txt.textContent = j.install_command;
+      box.style.display = "block";
+      msg.textContent = (lang === "fa" ? "دستور ساخته شد — را روی سرور جدید اجرا کنید" : "Join command ready — run it on the new server"); msg.style.color = "var(--ok)";
+    } else {
+      msg.textContent = (j && j.error) || d.srvJoinErr || "error"; msg.style.color = "var(--bad)";
+    }
   })
+  .catch(function(e){ if(btn) btn.disabled = false; msg.textContent = "error: " + e; msg.style.color = "var(--bad)"; });
+}
+
+function srvConnectManual(){
+  var msg = document.getElementById("srvMsgManual");
+  var d = I18N[lang];
+  var btn = document.getElementById("srvBtnConnect");
+  var body = {
+    name: gval("srvNameManual"),
+    ip: gval("srvIpManual"),
+    port: gval("srvPortManual"),
+    token: gval("srvTokenManual"),
+    role: gval("srvRoleManual")
+  };
+  if(!body.ip){ msg.textContent = d.srvServerIp + "!"; msg.style.color = "var(--bad)"; return; }
+  if(!body.port){ msg.textContent = d.srvPanelPort + "!"; msg.style.color = "var(--bad)"; return; }
+  if(!body.token){ msg.textContent = d.srvNodeToken + "!"; msg.style.color = "var(--bad)"; return; }
+  if(btn) btn.disabled = true;
+  msg.textContent = (lang === "fa" ? "در حال بررسی اتصال…" : "Verifying…"); msg.style.color = "var(--muted)";
+  fetch("/api/servers/connect", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify(body)})
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(btn) btn.disabled = false;
     if(j && j.ok){
-      if(editId){
-        msg.textContent = d.srvAdded || "ذخیره شد";
-        msg.style.color = "var(--ok)";
-        loadServers();
-        setTimeout(closeServerModal, 500);
-      } else {
-        msg.textContent = (lang === "fa" ? "کد عضویت ساخته شد — دستور را روی سرور جدید اجرا کنید" : "Join code generated — run the command on the new server");
-        msg.style.color = "var(--ok)";
-        var box = document.getElementById("srvInstallBox");
-        var txt = document.getElementById("srvInstallCmdText");
-        if(box && txt && j.install_command){
-          txt.textContent = j.install_command;
-          box.style.display = "block";
-        }
-        loadServers();
-      }
+      msg.textContent = (lang === "fa" ? "سرور اضافه شد" : "Server added"); msg.style.color = "var(--ok)";
+      loadServers(); setTimeout(closeServerModal, 600);
     } else {
-      msg.textContent = (j && j.error) || d.srvJoinErr || "error";
-      msg.style.color = "var(--bad)";
+      msg.textContent = (j && j.error) || d.srvJoinErr || "error"; msg.style.color = "var(--bad)";
     }
   })
   .catch(function(e){ if(btn) btn.disabled = false; msg.textContent = "error: " + e; msg.style.color = "var(--bad)"; });
+}
+
+function submitServerModal(){
+  var msg = document.getElementById("srvMsg");
+  var d = I18N[lang];
+  var editId = gval("srvEditId");
+  var editMode = gval("srvEditMode");
+  if(editMode === "1"){
+    var body = {
+      name: gval("srvNameEdit"),
+      ip: gval("srvIpEdit"),
+      role: gval("srvRoleEdit"),
+      port: gval("srvPortEdit") || "7788"
+    };
+    if(!body.name){ msg.textContent = d.srvServerName + "!"; msg.style.color = "var(--bad)"; return; }
+    if(!body.ip){ msg.textContent = d.srvServerIp + "!"; msg.style.color = "var(--bad)"; return; }
+    body.id = editId;
+    fetch("/api/servers/update", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify(body)})
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(j && j.ok){
+        msg.textContent = d.srvSave || "ذخیره شد"; msg.style.color = "var(--ok)";
+        loadServers(); setTimeout(closeServerModal, 500);
+      } else {
+        msg.textContent = (j && j.error) || d.srvJoinErr || "error"; msg.style.color = "var(--bad)";
+      }
+    })
+    .catch(function(e){ msg.textContent = "error: " + e; msg.style.color = "var(--bad)"; });
+    return;
+  }
+}
+
+function restartNode(id){
+  var box = document.getElementById("srvRestartMsg_" + id);
+  var d = I18N[lang];
+  if(box){ box.textContent = d.srvRestarting || "در حال راه‌اندازی مجدد…"; box.style.color = "var(--muted)"; }
+  fetch("/api/nodes/restart", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({node_id: id})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(box){
+      if(j && j.ok){ box.textContent = d.srvRestartOk || "راه‌اندازی مجدد انجام شد"; box.style.color = "var(--ok)"; }
+      else { box.textContent = (j && j.error) || d.srvRestartErr || "error"; box.style.color = "var(--bad)"; }
+    }
+  })
+  .catch(function(e){ if(box){ box.textContent = "error: " + e; box.style.color = "var(--bad)"; } });
 }
 
 function serverPing(id, btn){

@@ -32,6 +32,15 @@ GITHUB_URL="${GITHUB_URL:-https://github.com/mjmjmull123-collab/jooony/releases/
 SINGBOX_VER="${SINGBOX_VER:-1.14.9}"
 SINGBOX_URL="${SINGBOX_URL:-https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VER}/sing-box-${SINGBOX_VER}-linux-${ARCH}.tar.gz}"
 
+# --- arg parsing -------------------------------------------------------------
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) PANEL_PORT="$2"; shift 2 ;;
+    --port=*) PANEL_PORT="${1#--port=}"; shift ;;
+    *) shift ;;
+  esac
+done
+
 mkdir -p "$SB_DIR/bin"
 
 # --- helpers -----------------------------------------------------------------
@@ -46,21 +55,32 @@ download_file() { # url out
   fi
 }
 
-# pick a free port: default 7788, skip busy ports (7777, 8443, etc.)
+# pick a free port: explicit PANEL_PORT/--port first; else 7788 if free;
+# else an unused random port in 20000-49999; last resort ephemeral/7799.
 port_busy() {
   ss -Hltn "sport = :$1" 2>/dev/null | grep -q .
 }
 pick_port() {
-  local p
-  for p in "$PANEL_PORT" 7789 7790 7791 7792 7793 8080 8081; do
-    [ -n "$p" ] || continue
-    if ! port_busy "$p"; then
-      echo "$p"; return 0
+  local p n
+  # explicit port (PANEL_PORT env or --port) first
+  if [ -n "${PANEL_PORT:-}" ]; then
+    if ! port_busy "$PANEL_PORT"; then
+      echo "$PANEL_PORT"; return 0
     fi
+    LOG "پورت مشخص شده شلوغ است، انتخاب پورت آزاد تصادفی (۲۰۰۰۰–۴۹۹۹۹): $PANEL_PORT"
+  fi
+  # default 7788 if free
+  if ! port_busy 7788; then echo 7788; return 0; fi
+  # random ports 20000-49999
+  n=0
+  while [ $n -lt 60 ]; do
+    p=$((20000 + RANDOM % 30000))
+    if ! port_busy "$p"; then echo "$p"; return 0; fi
+    n=$((n+1))
   done
+  # last resort: ephemeral via python3
   if have python3; then
-    python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1]);s.close()' 2>/dev/null
-    return 0
+    python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1]);s.close()' 2>/dev/null && return 0
   fi
   echo 7799
 }

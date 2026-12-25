@@ -19,6 +19,13 @@ case "$ARCH" in
 esac
 GITHUB_URL="${GITHUB_URL:-https://github.com/mjmjmull123-collab/jooony/releases/latest/download/jooony-panel-linux-${ARCH}}"
 MOTHER_URL="${MOTHER_URL%/}"
+# Mother host + port parsed straight from MOTHER_URL (never from PANEL_PORT,
+# which may have been overwritten by pick_port() to a local free port).
+MOTHER_HOST="${MOTHER_URL#*://}"
+MOTHER_HOST="${MOTHER_HOST%%/*}"
+MOTHER_PORT="${MOTHER_URL##*:}"
+[ "$MOTHER_PORT" = "$MOTHER_HOST" ] && MOTHER_PORT=7788
+MOTHER_HOST="${MOTHER_HOST%%:*}"
 MOTHER_BIN_URL="${MOTHER_BIN_URL:-${MOTHER_URL}/download/jooony-panel-linux-${ARCH}}"
 SINGBOX_VER="${SINGBOX_VER:-1.14.9}"
 SINGBOX_URL="https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VER}/sing-box-${SINGBOX_VER}-linux-${ARCH}.tar.gz"
@@ -63,14 +70,13 @@ MOTHER_HOST="${MOTHER_URL#*://}"
 MOTHER_HOST="${MOTHER_HOST%%/*}"
 MOTHER_HOST="${MOTHER_HOST%%:*}"
 if [ -n "$MOTHER_HOST" ]; then
-  LOG "بررسی دسترسی به پنل-mère: ${MOTHER_HOST}:${PANEL_PORT} ..."
-  if ! curl -fsS --connect-timeout 8 --max-time 25 "http://${MOTHER_HOST}:${PANEL_PORT}/api/health" >/dev/null 2>&1; then
-    LOG "خطا: پنلーマ با آدرس ${MOTHER_HOST}:${PANEL_PORT} قابل دسترسی نیست."
-    LOG "Error: mother panel port ${PANEL_PORT} is firewalled/blocked — TCP port 7788 must be open between the two servers."
-    LOG "Fix: run 'ufw allow 7788/tcp' on the mother panel (or open the port in your datacenter security group), then retry."
+  LOG "بررسی دسترسی به پنل-mère: ${MOTHER_HOST}:${MOTHER_PORT} ..."
+  if ! curl -fsS --connect-timeout 8 --max-time 25 "http://${MOTHER_HOST}:${MOTHER_PORT}/api/health" >/dev/null 2>&1; then
+    LOG "خطا: پنلーマ با آدرس ${MOTHER_HOST}:${MOTHER_PORT} قابل دسترسی نیست."
+    LOG "Error: mother panel port ${MOTHER_PORT} is firewalled/blocked — open ${MOTHER_PORT}/tcp on the mother panel (ufw allow ${MOTHER_PORT}/tcp or datacenter security group), then retry."
     exit 1
   fi
-  LOG "دسترسی به پنل-mère تایید شد / mother panel reachable on ${MOTHER_HOST}:${PANEL_PORT}"
+  LOG "دسترسی به پنل-mère تایید شد / mother panel reachable on ${MOTHER_HOST}:${MOTHER_PORT}"
 fi
 # install jooony-panel binary: GitHub Releases first (mother panel kept only for registration/token handshake)
 tmp="$(mktemp)"; ok=0

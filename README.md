@@ -1,4 +1,4 @@
-# jooony-panel — v1.7.2
+# jooony-panel — v1.8.1
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -28,19 +28,19 @@ Removes **only** `jooony-panel`, `sb-tunnel`, `/opt/sb-tunnel`, and `/usr/local/
 | **Panel** | 5-step paired tunnel wizard with live pair probe · VLESS+Reality, Hysteria2, AnyTLS, SNI-Spoof engines · multi-port & range forwarding · SNI scanner · smart 3-mode watchdog · honest Reports tab · mobile-first fa/en UI · update check + apply |
 | **«هسته جووونی»** | jooony-core (Rust) paired Iran ⇄ Foreign tunnels in `jc-tun-*` · `direct` / `reverse` · pluggable transports · live traffic strip · binary install from GitHub Releases |
 
-## Multi-node in 1 line
+## Adding Nodes (2 methods)
 
-Servers tab → copy the join command → run it on the second server:
+Servers tab → “Add Server” → pick one:
 
-```bash
-curl -fsSL http://<mother>:7788/install-node.sh | MOTHER_URL=http://<mother>:7788 NODE_TOKEN=<token> ROLE=iran bash -
-```
+**Method 1 — Quick Join (default):** Enter a name only. The panel generates a one-line join command; run it on the new server. Public IP, arch, and free port are detected automatically.
+
+**Method 2 — Manual Connect:** For servers where `install.sh` was already run. Enter Address/IP, Port, NODE_TOKEN, and optional Name. Click “Connect Server” to verify connectivity and add the node directly.
 
 The node downloads its binary **from the mother panel first**, then GitHub — so joining works even when GitHub is blocked.
 
 ## Details
 
-- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.7.2)
+- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.8.1)
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries + release notes
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · config/secrets are git-ignored.

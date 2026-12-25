@@ -1203,7 +1203,7 @@ func apiServersProvisionHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "نام سرور الزامی است"})
 		return
 	}
-	if ip == "" || (net.ParseIP(ip) == nil && !regexpHost(ip)) || strings.ContainsAny(ip, " \t\n'\"") {
+	if ip != "" && net.ParseIP(ip) == nil && !regexpHost(ip) {
 		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "آی‌پی سرور معتبر نیست"})
 		return
@@ -1441,4 +1441,149 @@ func apiNodesReportHandler(w http.ResponseWriter, r *http.Request) {
 	hit["ram_total_mb"] = body.RAMTotalMB
 	_ = saveServers(nodes)
 	writeJSON(w, map[string]interface{}{"ok": true, "id": nodeID(hit), "online": true})
+}
+
+// POST /api/servers/connect {name, ip, port, token, role}
+// Manual connect: verify reachability against the target panel's /api/health,
+// then add/update the node (dedupe by ip:port) using the supplied token.
+func apiServersConnectHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Name  string `json:"name"`
+		IP    string `json:"ip"`
+		Port  string `json:"port"`
+		Token string `json:"token"`
+		Role  string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	ip := strings.TrimSpace(body.IP)
+	port := strings.TrimSpace(body.Port)
+	token := strings.TrimSpace(body.Token)
+	role := strings.ToLower(strings.TrimSpace(body.Role))
+	if name == "" {
+		name = ip
+	}
+	if ip == "" || port == "" || token == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "name, ip, port and token are required"})
+		return
+	}
+	if role != "iran" && role != "foreign" {
+		role = "foreign"
+	}
+	if !validPortNum(port) {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid port"})
+		return
+	}
+	// Verify reachability before registering.
+	target := "http://" + net.JoinHostPort(ip, port) + "/api/health"
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	req.Header.Set("X-Node-Token", token)
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "server unreachable: " + err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": fmt.Sprintf("server returned %d", resp.StatusCode)})
+		return
+	}
+	node := map[string]interface{}{
+		"id":      fmt.Sprintf("n%d", time.Now().UnixNano()),
+		"name":    name,
+		"ip":      ip,
+		"port":    port,
+		"role":    role,
+		"token":   token,
+		"is_self": false,
+	}
+	id, err := addServerNodeWithHealth(node)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{
+		"ok":     true,
+		"id":     id,
+		"node":   node,
+		"online": true,
+	})
+}
+
+// POST /api/nodes/restart {node_id}
+// Restart jooony-panel.service on a remote node via its node token.
+func apiNodesRestartHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		NID string `json:"node_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	nid := strings.TrimSpace(body.NID)
+	if nid == "" || nid == selfNodeID {
+		w.WriteHeader(http.StatusBadRequest)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid node id"})
+		return
+	}
+	nodeMu.Lock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	nodeMu.Unlock()
+	var node map[string]interface{}
+	for _, n := range nodes {
+		if nodeID(n) == nid {
+			node = n
+			break
+		}
+	}
+	if node == nil {
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
+		return
+	}
+	j, errStr := nodePostJSON(node, "/api/service/action", map[string]interface{}{
+		"unit":   "jooony-panel.service",
+		"action": "restart",
+	})
+	if errStr != "" {
+		w.WriteHeader(http.StatusBadGateway)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": errStr, "node": nodeSummary(node)})
+		return
+	}
+	if j != nil && j["ok"] != true {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "remote restart failed", "node": nodeSummary(node)})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(node), "remote": j})
 }
