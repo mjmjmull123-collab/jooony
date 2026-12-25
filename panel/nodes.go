@@ -287,6 +287,31 @@ func nodeMetric(node map[string]interface{}, k string) float64 {
 	return 0
 }
 
+// realClientIP returns the requester's real IP: X-Forwarded-For first (only if
+// it parses as a valid IP), else r.RemoteAddr with port stripped. Returns "" on
+// failure.
+func realClientIP(r *http.Request) string {
+	xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+	if xff != "" {
+		// X-Forwarded-For may be a comma list; take the leftmost (client).
+		for _, part := range strings.Split(xff, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			ip := strings.TrimSpace(strings.Split(part, ":")[0]) // strip port if present
+			if net.ParseIP(ip) != nil {
+				return ip
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && net.ParseIP(host) != nil {
+		return host
+	}
+	return ""
+}
+
 // storeNodeHealth copies /api/health metrics onto a node record.
 func storeNodeHealth(node map[string]interface{}, body []byte) {
 	var j map[string]interface{}
@@ -1421,6 +1446,16 @@ func apiNodesReportHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not registered on mother panel"})
 		return
+	}
+	// Auto-detect node public IP when stored IP is empty or "-" (fixes "IP: -"
+	// on newly joined nodes). Prefer X-Forwarded-For (if valid IP), else strip
+	// port from r.RemoteAddr. Never overwrite an already-set IP.
+	clientIP := realClientIP(r)
+	if clientIP != "" {
+		stored := strings.TrimSpace(nodeStr(hit, "ip"))
+		if stored == "" || stored == "-" {
+			hit["ip"] = clientIP
+		}
 	}
 	hit["online"] = true
 	hit["pending"] = false

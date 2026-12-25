@@ -12,6 +12,19 @@ SERVER_NAME="${SERVER_NAME:-}"
 SERVER_IP="${SERVER_IP:-}"
 SB_DIR="${SB_DIR:-/opt/sb-tunnel}"
 ARCH="$(uname -m)"
+# Auto-detect public IPv4 when SERVER_IP is not provided (fixes "IP: -" on join).
+if [ -z "$SERVER_IP" ]; then
+  if have curl; then
+    SERVER_IP="$(curl -4s --max-time 4 https://api.ipify.org 2>/dev/null || true)"
+  fi
+  if [ -z "$SERVER_IP" ] && have wget; then
+    SERVER_IP="$(wget -q -T 4 -O - https://api.ipify.org 2>/dev/null || true)"
+  fi
+  if [ -z "$SERVER_IP" ]; then
+    SERVER_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  fi
+  [ -n "$SERVER_IP" ] && LOG "اشکار خودکار آی‌پی: $SERVER_IP / auto-detected IP: $SERVER_IP"
+fi
 case "$ARCH" in
   x86_64) ARCH=amd64 ;;
   aarch64|arm64) ARCH=arm64 ;;

@@ -117,7 +117,19 @@ input::placeholder,textarea::placeholder{color:#9A9389}
   background:var(--accent-tint);border:1px solid #F1D6BF;
   border-radius:999px;padding:2px 8px;
 }
-#updBadge{
+.cal-strip{
+  font-size:10.5px;line-height:1.15;color:var(--muted);
+  min-width:140px;text-align:right;direction:ltr;
+  white-space:nowrap;
+}
+.cal-strip .cal-day{font-weight:700;color:var(--fg);font-size:11.5px}
+.cal-strip .cal-badge{font-size:9px;font-weight:700;padding:1px 6px;border-radius:999px;
+  background:var(--accent-tint);color:var(--accent);border:1px solid #F1D6BF;
+  margin-top:2px;display:inline-block;white-space:nowrap}
+@media (max-width: 520px){
+  .cal-strip{min-width:110px;font-size:9.5px}
+  .cal-strip .cal-day{font-size:10.5px}
+}
   font-size:11px;font-weight:700;padding:5px 9px;
   background:var(--warn-tint);color:var(--warn);border:1px solid #F1D6A8;
   border-radius:999px;cursor:pointer;
@@ -665,7 +677,8 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.2</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.3</span>
+      <div class="cal-strip" id="calStrip" title="تقویم سه‌سالانه / 삼 calendar"></div>
     </div>
     <div class="right">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -1683,6 +1696,7 @@ function showApp(){
   populateLogUnits(lastData);
   startLiveTraffic();
   setTimeout(function(){ if(typeof checkUpdate === "function") checkUpdate(); }, 600);
+  if(typeof renderCal === "function"){ renderCal(); setInterval(renderCal, 60000); }
 }
 async function logout(){
   try{ await fetch("/logout", {method:"POST", credentials:"same-origin"}); }catch(e){}
@@ -2394,12 +2408,54 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.2";
+var panelVersion = "1.8.3";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
   var el = document.getElementById("updMsg");
   if(el){ el.textContent = txt; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
+}
+
+// ---------- 3-calendar strip + seasonal mood ----------
+// Solar Hijri via Intl.DateTimeFormat fa-IR-u-ca-persian,
+// Lunar Hijri via fa-IR-u-ca-islamic, Gregorian via fa-IR.
+function renderCal(){
+  var el = document.getElementById("calStrip");
+  if(!el) return;
+  var now = new Date();
+  var opts = {weekday:"short", year:"numeric", month:"short", day:"numeric"};
+  var greg = new Intl.DateTimeFormat("fa-IR", opts).format(now);
+  var solar = new Intl.DateTimeFormat("fa-IR-u-ca-persian", opts).format(now);
+  var lunar = new Intl.DateTimeFormat("fa-IR-u-ca-islamic", opts).format(now);
+  // Season by Gregorian month (Northern Hemisphere): winter 12-2, spring 3-5,
+  // summer 6-8, autumn 9-11. Occasion badges are approximate solar dates.
+  var m = now.getMonth()+1, d = now.getDate();
+  var season = "", badge = "";
+  if(m==12||m==1||m==2){ season="زمستان"; if(m==12&&d>=21||m==1||m==2&&d<20) badge="یلدا"; }
+  else if(m>=3&&m<=5){ season="بهار"; if(m==3&&d>=20) badge="نوروز"; }
+  else if(m>=6&&m<=8){ season="تابستان"; }
+  else { season="پاییز"; }
+  var occasion = "";
+  if(m==3&&d>=20&&d<=22) occasion="نوروز";
+  else if(m==12&&d==25) occasion="سال نو / کریسمس";
+  else if(m==12&&d>=21||m==1&&d<=20) occasion="یلدا";
+  var tint = "";
+  if(occasion==="نوروز") tint="var(--accent)";
+  else if(occasion==="یلدا") tint="#7B2CBF";
+  else if(season=="تابستان") tint="#E8912D";
+  else if(season=="بهار") tint="#2E8B57";
+  else if(season=="پاییز") tint="#B45309";
+  else tint="#6B7280";
+  el.innerHTML = '<div class="cal-day">'+greg+'</div>'+
+    '<div style="font-size:9px">شمسی: '+solar+'</div>'+
+    '<div style="font-size:9px">قمری: '+lunar+'</div>'+
+    '<div class="cal-badge">'+season+(occasion?' — '+occasion:'')+'</div>';
+  // Gently tint topbar accent for active season/occasion (respects reduced motion via CSS).
+  var root = document.documentElement;
+  if(root && tint){
+    root.style.setProperty("--cal-tint", tint);
+    root.style.setProperty("--cal-accent", tint);
+  }
 }
 
 async function checkUpdate(){
