@@ -885,6 +885,7 @@ async fn run_exit(
                     let pool = pool.clone();
                     let traffic = traffic.clone();
                     let sec_stats = sec_stats.clone();
+                    let cfg = cfg.clone();
                     tokio::spawn(async move {
                         // invalid handshakes are dropped silently (no bytes written back)
                         let sec = match secure::wrap_full(
