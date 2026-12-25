@@ -625,6 +625,7 @@ async fn run_entry(
             .with_context(|| format!("bind forward listener {addr}"))?;
         println!("[jooony-core] forwarding {addr} -> tunnel port {port}");
         let pool = pool.clone();
+        let udp_pool = pool.clone();
         joins.push(tokio::spawn(async move {
             loop {
                 let (client, _) = match lst.accept().await {
@@ -858,6 +859,7 @@ async fn run_exit(
         }
         let mut joins = Vec::new();
         for addr in addrs {
+            let cfg = cfg.clone();
             let mut lst = tr
                 .listen(&addr)
                 .await
