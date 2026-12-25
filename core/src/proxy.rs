@@ -655,8 +655,8 @@ async fn run_entry(
                     println!(
                         "[jooony-core] forwarding udp {uaddr} -> tunnel port {port}"
                     );
-                    let pool = pool.clone();
-                    joins.push(tokio::spawn(run_udp_entry(usock, pool.clone(), port)));
+                    let udp_pool = pool.clone();
+                    joins.push(tokio::spawn(run_udp_entry(usock, udp_pool, port)));
                 }
                 Err(e) => eprintln!("[jooony-core] udp bind {uaddr} failed: {e}"),
             }
@@ -808,7 +808,7 @@ async fn run_exit(
                                 sessions.fetch_add(1, Ordering::Relaxed);
                                 let _guard = SessionGuard(sessions.clone());
                                 pool.add(sess.handle.clone());
-                                serve_exit(sess, protocol.clone()).await;
+                                serve_exit(sess, cfg.protocol.clone()).await;
                                 drop(_guard);
                                 if adaptive_on {
                                     eng.record(
@@ -903,7 +903,7 @@ async fn run_exit(
                         let _guard = SessionGuard(sessions.clone());
                         let sess = mux::spawn_tuned_stats(sec, 0, tune, traffic);
                         pool.add(sess.handle.clone());
-                        serve_exit(sess, protocol.clone()).await;
+                        serve_exit(sess, cfg.protocol.clone()).await;
                     });
                 }
             }));
@@ -1098,6 +1098,7 @@ mod tests {
             "key": my["key"],
             "peer_key": other["public"],
             "psk": psk["psk"],
+            "protocol": "tcp",
             "fwd_ports": fwd_port.to_string(),
             "fwd_listen": fwd_listen,
         }))

@@ -862,6 +862,7 @@ mod tests {
             tls_cert: "".to_string(),
             tls_key: "".to_string(),
             httpupgrade_tls: true,
+            protocol: "tcp".to_string(),
             health_listen: "".to_string(),
             state_dir: "".to_string(),
             stripe_lanes: 0,
