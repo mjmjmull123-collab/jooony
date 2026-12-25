@@ -34,6 +34,9 @@ fn d_ratio_cap() -> u64 {
 fn d_fwd_listen() -> String {
     DEFAULT_FWD_LISTEN.into()
 }
+fn d_protocol() -> String {
+    "tcp".into()
+}
 
 /// Optional per-field overrides on top of the selected profile.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -89,6 +92,10 @@ pub struct Config {
     /// bind host for forwarded listeners on the entry side
     #[serde(default = "d_fwd_listen")]
     pub fwd_listen: String,
+    /// forwarded protocol: "tcp" | "udp" | "both"; default "tcp" so existing
+    /// configs without the field keep TCP-only behavior unchanged.
+    #[serde(default = "d_protocol")]
+    pub protocol: String,
     #[serde(default = "d_sni")]
     pub sni: String,
     #[serde(default = "d_ws_path")]
@@ -173,6 +180,12 @@ impl Config {
         }
         if self.stripe_lanes > 8 {
             bail!("stripe_lanes must be between 1 and 8");
+        }
+        let proto = self.protocol.trim().to_ascii_lowercase();
+        if proto.is_empty() {
+            self.protocol = "tcp".into();
+        } else if !matches!(proto.as_str(), "tcp" | "udp" | "both") {
+            bail!("protocol must be 'tcp' | 'udp' | 'both' (got '{}')", self.protocol);
         }
         if self.ratio_balance {
             if !self.target_rx_ratio.is_finite()

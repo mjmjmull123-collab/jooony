@@ -7,11 +7,12 @@
 //!   - who dials `127.0.0.1:<port>` (local services) is ALWAYS `role=exit`.
 
 use anyhow::{bail, Context, Result};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use crate::adaptive::{self, AdaptiveEngine};
 use crate::config::{join_host_port, Config};
@@ -26,6 +27,11 @@ const RECONNECT_MS: u64 = 1500;
 /// How long a freshly accepted client socket waits for the first tunnel
 /// session (warm-up / reconnect) before it is dropped.
 const POOL_WAIT_MS: u64 = 800;
+/// Idle timeout for a per-port UDP stream: after 60 s with no datagram the
+/// stream is closed (reopened on next traffic) so memory stays bounded.
+const UDP_IDLE: Duration = Duration::from_secs(60);
+/// How long to wait for a UDP reply on the tunnel stream before giving up.
+const UDP_REPLY_SEC: u64 = 5;
 
 /// Round-robin pool of live sessions; closed sessions are pruned lazily.
 #[derive(Default)]
@@ -318,6 +324,69 @@ async fn dial_session(
     ))
 }
 
+/// One persistent mux stream per forwarded UDP port on the entry side.
+/// Each client datagram becomes one DATA frame; the reply rides the same
+/// stream back to the original client address. An idle stream (no datagram
+/// for `UDP_IDLE`) is closed and reopened on the next datagram, so memory
+/// stays bounded — at most one stream per port, ports capped by MAX_FWD_PORTS.
+async fn run_udp_entry(socket: UdpSocket, pool: Arc<Pool>, port: u16) {
+    let mut buf = [0u8; mux::MAX_DATA];
+    let mut stream: Option<mux::Stream> = None;
+    loop {
+        let st = match stream.as_mut() {
+            Some(s) => s,
+            None => {
+                let mut got: Option<mux::Stream> = None;
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while Instant::now() < deadline {
+                    if let Some(h) = pool.pick() {
+                        got = h.open(port);
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                match got {
+                    Some(s) => {
+                        stream = Some(s);
+                        stream.as_mut().unwrap()
+                    }
+                    None => {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        continue;
+                    }
+                }
+            }
+        };
+        match tokio::time::timeout(UDP_IDLE, socket.recv_from(&mut buf)).await {
+            Ok(Ok((n, src))) => {
+                if n == 0 || n as usize > st.max_data() {
+                    continue;
+                }
+                if st.write_all(&buf[..n]).await.is_err() {
+                    stream = None;
+                    continue;
+                }
+                match tokio::time::timeout(
+                    Duration::from_secs(UDP_REPLY_SEC),
+                    st.recv_msg(),
+                )
+                .await
+                {
+                    Ok(Some(reply)) => {
+                        let _ = socket.send_to(&reply, &src).await;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Err(_)) => continue,
+            Err(_) => {
+                // idle: drop the stream; it reopens on the next datagram
+                stream = None;
+            }
+        }
+    }
+}
+
 /// Entry side (Iran): owns the forward listeners on `fwd_ports` and opens
 /// mux data streams towards the exit, regardless of direct/reverse mode.
 #[allow(clippy::too_many_arguments)]
@@ -545,6 +614,10 @@ async fn run_entry(
 
     // Forward listeners: ALWAYS bound on entry, in both direct and reverse.
     let mut joins = Vec::new();
+    let udp_on = matches!(
+        cfg.protocol.trim().to_ascii_lowercase().as_str(),
+        "udp" | "both"
+    );
     for port in ports {
         let addr = join_host_port(&cfg.fwd_listen, port);
         let mut lst = TcpListener::bind(&addr)
@@ -575,6 +648,19 @@ async fn run_entry(
                 });
             }
         }));
+        if udp_on {
+            let uaddr = join_host_port(&cfg.fwd_listen, port);
+            match UdpSocket::bind(&uaddr).await {
+                Ok(usock) => {
+                    println!(
+                        "[jooony-core] forwarding udp {uaddr} -> tunnel port {port}"
+                    );
+                    let pool = pool.clone();
+                    joins.push(tokio::spawn(run_udp_entry(usock, pool, port)));
+                }
+                Err(e) => eprintln!("[jooony-core] udp bind {uaddr} failed: {e}"),
+            }
+        }
     }
     for j in joins {
         let _ = j.await;
@@ -583,8 +669,14 @@ async fn run_entry(
 }
 
 /// Serve incoming mux streams on the exit side: each stream dials
-/// 127.0.0.1:<port> on the foreign node and pipes bytes.
-async fn serve_exit(mut sess: MuxSession) {
+/// 127.0.0.1:<port> on the foreign node and pipes bytes. When protocol is
+/// udp/both, a UDP socket is bound instead and each mux message is one
+/// datagram (reply tunneled back on the same stream).
+async fn serve_exit(mut sess: MuxSession, proto: String) {
+    let udp_on = matches!(
+        proto.trim().to_ascii_lowercase().as_str(),
+        "udp" | "both"
+    );
     while let Some((port, mut st)) = sess.incoming.recv().await {
         tokio::spawn(async move {
             if port == 0 {
@@ -606,7 +698,41 @@ async fn serve_exit(mut sess: MuxSession) {
                 return;
             }
             let target = format!("127.0.0.1:{port}");
-            if let Ok(mut tcp) = TcpStream::connect(&target).await {
+            if udp_on {
+                if let Ok(usock) = UdpSocket::bind(&target).await {
+                    let mut buf = [0u8; mux::MAX_DATA];
+                    loop {
+                        match tokio::time::timeout(
+                            Duration::from_secs(5),
+                            st.recv_msg(),
+                        )
+                        .await
+                        {
+                            Ok(Some(dgram)) => {
+                                let _ = usock.send(&dgram).await;
+                                match tokio::time::timeout(
+                                    Duration::from_secs(5),
+                                    usock.recv_from(&mut buf),
+                                )
+                                .await
+                                {
+                                    Ok(Ok((n, _))) => {
+                                        if n > 0
+                                            && n as usize <= st.max_data()
+                                        {
+                                            let _ =
+                                                st.send_msg(buf[..n].to_vec())
+                                                    .await;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            _ => return,
+                        }
+                    }
+                }
+            } else if let Ok(mut tcp) = TcpStream::connect(&target).await {
                 let _ = tcp.set_nodelay(true);
                 let _ = tokio::io::copy_bidirectional(&mut tcp, &mut st).await;
             }
@@ -682,7 +808,7 @@ async fn run_exit(
                                 sessions.fetch_add(1, Ordering::Relaxed);
                                 let _guard = SessionGuard(sessions.clone());
                                 pool.add(sess.handle.clone());
-                                serve_exit(sess).await;
+                                serve_exit(sess, cfg.protocol.clone()).await;
                                 drop(_guard);
                                 if adaptive_on {
                                     eng.record(
@@ -777,7 +903,7 @@ async fn run_exit(
                         let _guard = SessionGuard(sessions.clone());
                         let sess = mux::spawn_tuned_stats(sec, 0, tune, traffic);
                         pool.add(sess.handle.clone());
-                        serve_exit(sess).await;
+                        serve_exit(sess, cfg.protocol.clone()).await;
                     });
                 }
             }));
@@ -1016,6 +1142,78 @@ mod tests {
             xh.abort();
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
+    }
+
+    /// UDP echo E2E over tcp transport: entry binds udp 127.0.0.2:<fwd_port>,
+    /// exit echoes on 127.0.0.1:<fwd_port. One mux stream per port, datagram
+    /// boundaries preserved via send_msg/recv_msg.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loopback_udp_over_tcp() {
+        let a = crate::keygen().unwrap();
+        let b = crate::keygen().unwrap();
+        let tunnel_port = free_port();
+        let fwd_port = free_port();
+        let _echo = tokio::spawn(async move {
+            let sock = UdpSocket::bind(("127.0.0.1", fwd_port)).await.unwrap();
+            let mut buf = [0u8; 1500];
+            loop {
+                let (n, src) = match sock.recv_from(&mut buf).await {
+                    Ok(x) => x,
+                    Err(_) => return,
+                };
+                let _ = sock.send_to(&buf[..n], &src).await;
+            }
+        });
+
+        let entry_cfg: Config = serde_json::from_value(json!({
+            "role": "entry",
+            "mode": "direct",
+            "transport": "tcp",
+            "protocol": "udp",
+            "profile": "balanced",
+            "listen": format!("127.0.0.1:{tunnel_port}"),
+            "peer": format!("127.0.0.1:{tunnel_port}"),
+            "key": a["key"],
+            "peer_key": b["public"],
+            "psk": a["psk"],
+            "fwd_ports": fwd_port.to_string(),
+            "fwd_listen": "127.0.0.2",
+        }))
+        .unwrap();
+        let exit_cfg: Config = serde_json::from_value(json!({
+            "role": "exit",
+            "mode": "direct",
+            "transport": "tcp",
+            "protocol": "udp",
+            "profile": "balanced",
+            "listen": format!("127.0.0.1:{tunnel_port}"),
+            "peer": String::new(),
+            "key": b["key"],
+            "peer_key": a["public"],
+            "psk": b["psk"],
+            "fwd_ports": fwd_port.to_string(),
+            "fwd_listen": "0.0.0.0",
+        }))
+        .unwrap();
+
+        let eh = tokio::spawn(run(entry_cfg));
+        let xh = tokio::spawn(run(exit_cfg));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+
+        let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+        let _ = client
+            .send_to(b"udp-jooony-echo", ("127.0.0.2", fwd_port))
+            .await;
+        let mut buf = [0u8; 1500];
+        let got = tokio::time::timeout(Duration::from_secs(8), client.recv_from(&mut buf))
+            .await
+            .unwrap_or_else(|_| panic!("udp: timed out"))
+            .unwrap_or_else(|e| panic!("udp: {e}"));
+        assert_eq!(&buf[..got.0], b"udp-jooony-echo");
+
+        eh.abort();
+        xh.abort();
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
 
     /// Regression for the live crash on Finland (core 0.1.1):

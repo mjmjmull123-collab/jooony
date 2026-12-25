@@ -366,6 +366,33 @@ impl AsyncWrite for Stream {
             Poll::Pending => Poll::Pending,
         }
     }
+
+    /// Send one complete datagram as a single Mux DATA frame, preserving
+    /// message boundaries (UDP forwarding). Errors when the session is closed.
+    pub async fn send_msg(&mut self, data: Vec<u8>) -> Result<(), std::io::Error> {
+        self.stats
+            .tx
+            .fetch_add(data.len() as u64, Ordering::Relaxed);
+        match self.out.send(data).await {
+            Ok(()) => Ok(()),
+            Err(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "mux session closed",
+            )),
+        }
+    }
+
+    /// Receive one complete datagram (one DATA frame payload), preserving
+    /// message boundaries (UDP forwarding). Returns `None` when the session
+    /// is closed.
+    pub async fn recv_msg(&mut self) -> Option<Vec<u8>> {
+        self.rx.recv().await
+    }
+
+    /// Largest single DATA payload this stream accepts in one frame.
+    pub fn max_data(&self) -> usize {
+        self.max_data
+    }
 }
 
 impl Drop for Stream {
@@ -375,7 +402,6 @@ impl Drop for Stream {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
