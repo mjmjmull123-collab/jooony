@@ -858,7 +858,6 @@ async fn run_exit(
         }
         let mut joins = Vec::new();
         for addr in addrs {
-            let cfg_clone = cfg.clone();
             let mut lst = tr
                 .listen(&addr)
                 .await
@@ -904,7 +903,7 @@ async fn run_exit(
                         let _guard = SessionGuard(sessions.clone());
                         let sess = mux::spawn_tuned_stats(sec, 0, tune, traffic);
                         pool.add(sess.handle.clone());
-                        serve_exit(sess, cfg_clone.protocol.clone()).await;
+                        serve_exit(sess, cfg.protocol.clone()).await;
                     });
                 }
             }));
