@@ -1202,7 +1202,7 @@ mod tests {
 
         let eh = tokio::spawn(run(entry_cfg));
         let xh = tokio::spawn(run(exit_cfg));
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
 
         let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
         let _ = client

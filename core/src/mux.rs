@@ -335,7 +335,8 @@ impl Stream {
         self.stats
             .tx
             .fetch_add(data.len() as u64, Ordering::Relaxed);
-        match self.out.send(data).await {
+        let f = frame(T_DATA, self.id, &data);
+        match self.out.send(f).await {
             Ok(()) => Ok(()),
             Err(_) => Err(std::io::Error::new(
                 std::io::ErrorKind::BrokenPipe,
