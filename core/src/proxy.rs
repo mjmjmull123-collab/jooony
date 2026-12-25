@@ -1174,7 +1174,7 @@ mod tests {
             "transport": "tcp",
             "protocol": "udp",
             "profile": "balanced",
-            "listen": format!("127.0.0.1:{tunnel_port}"),
+            "listen": "127.0.0.1:0",
             "peer": format!("127.0.0.1:{tunnel_port}"),
             "key": a["key"],
             "peer_key": b["public"],
