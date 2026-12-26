@@ -1425,6 +1425,133 @@ mod tests {
             .unwrap();
         assert!(handle.is_closed(), "dead session handle not marked closed");
     }
+
+    /// Full E2E over a UDP transport: TCP forward roundtrip then UDP forward
+    /// roundtrip, mirroring loopback_direct/loopback_udp_over_tcp for the
+    /// transport-agnostic Noise + mux stack.
+    async fn run_transport_roundtrips(transport: &str) {
+        // --- TCP forward roundtrip ---
+        let a = crate::keygen().unwrap();
+        let b = crate::keygen().unwrap();
+        let tunnel_port = free_udp_port();
+        let fwd_port = free_port();
+        echo_server(fwd_port).await;
+        let mk = |role: &str, my: &serde_json::Value, other: &serde_json::Value, peer: String| -> Config {
+            serde_json::from_value(json!({
+                "role": role,
+                "mode": "direct",
+                "transport": transport,
+                "profile": "balanced",
+                "listen": format!("127.0.0.1:{tunnel_port}"),
+                "peer": peer,
+                "key": my["key"],
+                "peer_key": other["public"],
+                "psk": a["psk"],
+                "protocol": "tcp",
+                "fwd_ports": fwd_port.to_string(),
+                "fwd_listen": "127.0.0.2",
+            }))
+            .unwrap()
+        };
+        let entry_cfg = mk("entry", &a, &b, format!("127.0.0.1:{tunnel_port}"));
+        let exit_cfg = mk("exit", &b, &a, String::new());
+        let eh = tokio::spawn(run(entry_cfg));
+        let xh = tokio::spawn(run(exit_cfg));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let got = tokio::time::timeout(Duration::from_secs(15), roundtrip(fwd_port, b"hello-jooony"))
+            .await
+            .unwrap_or_else(|_| panic!("{transport}: tcp timed out"))
+            .unwrap_or_else(|e| panic!("{transport}: tcp {e}"));
+        assert_eq!(&got, b"hello-jooony", "{transport} tcp");
+        eh.abort();
+        xh.abort();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        // --- UDP forward roundtrip ---
+        let a = crate::keygen().unwrap();
+        let b = crate::keygen().unwrap();
+        let tunnel_port = free_udp_port();
+        let fwd_port = free_udp_port();
+        let _echo = tokio::spawn(async move {
+            let sock = UdpSocket::bind(("127.0.0.1", fwd_port)).await.unwrap();
+            let mut buf = [0u8; 1500];
+            loop {
+                let (n, src) = match sock.recv_from(&mut buf).await {
+                    Ok(x) => x,
+                    Err(_) => return,
+                };
+                let _ = sock.send_to(&buf[..n], &src).await;
+            }
+        });
+        let entry_cfg: Config = serde_json::from_value(json!({
+            "role": "entry",
+            "mode": "direct",
+            "transport": transport,
+            "protocol": "udp",
+            "profile": "balanced",
+            "listen": "127.0.0.1:0",
+            "peer": format!("127.0.0.1:{tunnel_port}"),
+            "key": a["key"],
+            "peer_key": b["public"],
+            "psk": a["psk"],
+            "fwd_ports": fwd_port.to_string(),
+            "fwd_listen": "127.0.0.2",
+        }))
+        .unwrap();
+        let exit_cfg: Config = serde_json::from_value(json!({
+            "role": "exit",
+            "mode": "direct",
+            "transport": transport,
+            "protocol": "udp",
+            "profile": "balanced",
+            "listen": format!("127.0.0.1:{tunnel_port}"),
+            "peer": "",
+            "key": b["key"],
+            "peer_key": a["public"],
+            "psk": a["psk"],
+            "fwd_ports": fwd_port.to_string(),
+            "fwd_listen": "0.0.0.0",
+        }))
+        .unwrap();
+        let eh = tokio::spawn(run(entry_cfg));
+        let xh = tokio::spawn(run(exit_cfg));
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut got: Option<Vec<u8>> = None;
+        while Instant::now() < deadline {
+            let _ = client
+                .send_to(b"udp-jooony-echo", ("127.0.0.2", fwd_port))
+                .await;
+            let mut buf = [0u8; 1500];
+            match tokio::time::timeout(Duration::from_millis(500), client.recv_from(&mut buf)).await
+            {
+                Ok(Ok((n, _))) => {
+                    got = Some(buf[..n].to_vec());
+                    break;
+                }
+                _ => continue,
+            }
+        }
+        assert_eq!(
+            got.as_deref(),
+            Some(&b"udp-jooony-echo"[..]),
+            "{transport} udp roundtrip"
+        );
+        eh.abort();
+        xh.abort();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loopback_kcp_tcp_and_udp() {
+        run_transport_roundtrips("kcp").await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn loopback_quic_tcp_and_udp() {
+        run_transport_roundtrips("quic").await;
+    }
 }
 
 #[cfg(test)]
@@ -1559,132 +1686,5 @@ mod pool_tests {
         assert!(open_wait(&pool, 8080, Duration::from_millis(150)).await.is_none());
         assert!(t0.elapsed() >= Duration::from_millis(140));
         assert!(t0.elapsed() < Duration::from_secs(2));
-    }
-
-    /// Full E2E over a UDP transport: TCP forward roundtrip then UDP forward
-    /// roundtrip, mirroring loopback_direct/loopback_udp_over_tcp for the
-    /// transport-agnostic Noise + mux stack.
-    async fn run_transport_roundtrips(transport: &str) {
-        // --- TCP forward roundtrip ---
-        let a = crate::keygen().unwrap();
-        let b = crate::keygen().unwrap();
-        let tunnel_port = free_udp_port();
-        let fwd_port = free_port();
-        echo_server(fwd_port).await;
-        let mk = |role: &str, my: &serde_json::Value, other: &serde_json::Value, peer: String| -> Config {
-            serde_json::from_value(json!({
-                "role": role,
-                "mode": "direct",
-                "transport": transport,
-                "profile": "balanced",
-                "listen": format!("127.0.0.1:{tunnel_port}"),
-                "peer": peer,
-                "key": my["key"],
-                "peer_key": other["public"],
-                "psk": a["psk"],
-                "protocol": "tcp",
-                "fwd_ports": fwd_port.to_string(),
-                "fwd_listen": "127.0.0.2",
-            }))
-            .unwrap()
-        };
-        let entry_cfg = mk("entry", &a, &b, format!("127.0.0.1:{tunnel_port}"));
-        let exit_cfg = mk("exit", &b, &a, String::new());
-        let eh = tokio::spawn(run(entry_cfg));
-        let xh = tokio::spawn(run(exit_cfg));
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        let got = tokio::time::timeout(Duration::from_secs(15), roundtrip(fwd_port, b"hello-jooony"))
-            .await
-            .unwrap_or_else(|_| panic!("{transport}: tcp timed out"))
-            .unwrap_or_else(|e| panic!("{transport}: tcp {e}"));
-        assert_eq!(&got, b"hello-jooony", "{transport} tcp");
-        eh.abort();
-        xh.abort();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-
-        // --- UDP forward roundtrip ---
-        let a = crate::keygen().unwrap();
-        let b = crate::keygen().unwrap();
-        let tunnel_port = free_udp_port();
-        let fwd_port = free_udp_port();
-        let _echo = tokio::spawn(async move {
-            let sock = UdpSocket::bind(("127.0.0.1", fwd_port)).await.unwrap();
-            let mut buf = [0u8; 1500];
-            loop {
-                let (n, src) = match sock.recv_from(&mut buf).await {
-                    Ok(x) => x,
-                    Err(_) => return,
-                };
-                let _ = sock.send_to(&buf[..n], &src).await;
-            }
-        });
-        let entry_cfg: Config = serde_json::from_value(json!({
-            "role": "entry",
-            "mode": "direct",
-            "transport": transport,
-            "protocol": "udp",
-            "profile": "balanced",
-            "listen": "127.0.0.1:0",
-            "peer": format!("127.0.0.1:{tunnel_port}"),
-            "key": a["key"],
-            "peer_key": b["public"],
-            "psk": a["psk"],
-            "fwd_ports": fwd_port.to_string(),
-            "fwd_listen": "127.0.0.2",
-        }))
-        .unwrap();
-        let exit_cfg: Config = serde_json::from_value(json!({
-            "role": "exit",
-            "mode": "direct",
-            "transport": transport,
-            "protocol": "udp",
-            "profile": "balanced",
-            "listen": format!("127.0.0.1:{tunnel_port}"),
-            "peer": "",
-            "key": b["key"],
-            "peer_key": a["public"],
-            "psk": a["psk"],
-            "fwd_ports": fwd_port.to_string(),
-            "fwd_listen": "0.0.0.0",
-        }))
-        .unwrap();
-        let eh = tokio::spawn(run(entry_cfg));
-        let xh = tokio::spawn(run(exit_cfg));
-        tokio::time::sleep(Duration::from_millis(800)).await;
-        let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
-        let mut got: Option<Vec<u8>> = None;
-        while Instant::now() < deadline {
-            let _ = client
-                .send_to(b"udp-jooony-echo", ("127.0.0.2", fwd_port))
-                .await;
-            let mut buf = [0u8; 1500];
-            match tokio::time::timeout(Duration::from_millis(500), client.recv_from(&mut buf)).await
-            {
-                Ok(Ok((n, _))) => {
-                    got = Some(buf[..n].to_vec());
-                    break;
-                }
-                _ => continue,
-            }
-        }
-        assert_eq!(
-            got.as_deref(),
-            Some(&b"udp-jooony-echo"[..]),
-            "{transport} udp roundtrip"
-        );
-        eh.abort();
-        xh.abort();
-        tokio::time::sleep(Duration::from_millis(300)).await;
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn loopback_kcp_tcp_and_udp() {
-        run_transport_roundtrips("kcp").await;
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn loopback_quic_tcp_and_udp() {
-        run_transport_roundtrips("quic").await;
     }
 }
