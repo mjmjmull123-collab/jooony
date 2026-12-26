@@ -7,11 +7,14 @@
 //!   - who dials `127.0.0.1:<port>` (local services) is ALWAYS `role=exit`.
 
 use anyhow::{bail, Context, Result};
+use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::mpsc;
 
 use crate::adaptive::{self, AdaptiveEngine};
 use crate::config::{join_host_port, Config};
@@ -323,72 +326,161 @@ async fn dial_session(
     ))
 }
 
-/// One persistent mux stream per forwarded UDP port on the entry side.
-/// Each client datagram becomes one DATA frame; the reply rides the same
-/// stream back to the original client address. An idle stream (no datagram
-/// for `UDP_IDLE`) is closed and reopened on the next datagram, so memory
-/// stays bounded — at most one stream per port, ports capped by MAX_FWD_PORTS.
-async fn run_udp_entry(socket: UdpSocket, pool: Arc<Pool>, port: u16) {
-    let mut buf = [0u8; mux::MAX_DATA];
-    let mut stream: Option<mux::Stream> = None;
+/// Wait (bounded) for a pooled session and open a stream of the given kind
+/// (TCP or UDP) on it. Mirrors `open_wait` for the per-client UDP sessions.
+async fn open_kind_wait(
+    pool: &Pool,
+    port: u16,
+    udp: bool,
+    wait: Duration,
+) -> Option<mux::Stream> {
+    let deadline = Instant::now() + wait;
     loop {
-        let st = match stream.as_mut() {
-            Some(s) => s,
-            None => {
-                let mut got: Option<mux::Stream> = None;
-                let deadline = Instant::now() + Duration::from_secs(5);
-                while Instant::now() < deadline {
-                    if let Some(h) = pool.pick() {
-                        got = h.open_kind(port, true);
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-                match got {
-                    Some(s) => {
-                        stream = Some(s);
-                        stream.as_mut().unwrap()
-                    }
-                    None => {
-                        tokio::time::sleep(Duration::from_millis(200)).await;
-                        continue;
-                    }
-                }
+        if let Some(h) = pool.pick() {
+            if let Some(s) = h.open_kind(port, udp) {
+                return Some(s);
+            }
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn remove_if_closed(
+    clients: &Mutex<HashMap<SocketAddr, mpsc::Sender<Vec<u8>>>>,
+    client: SocketAddr,
+) {
+    let mut g = clients.lock().unwrap_or_else(|e| e.into_inner());
+    if g.get(&client).map(|t| t.is_closed()).unwrap_or(false) {
+        g.remove(&client);
+    }
+}
+
+/// Entry-side UDP forwarder. Each client SocketAddr gets ONE persistent mux
+/// UDP stream with concurrent send/receive loops, so datagrams are never
+/// serialized behind a reply and stateful protocols (WireGuard, Hysteria2/QUIC)
+/// keep one stream per client. Idle clients are evicted after `UDP_IDLE`.
+async fn run_udp_entry(socket: UdpSocket, pool: Arc<Pool>, port: u16) {
+    let socket = Arc::new(socket);
+    let clients: Arc<Mutex<HashMap<SocketAddr, mpsc::Sender<Vec<u8>>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let mut buf = vec![0u8; mux::MAX_DATA];
+    loop {
+        let (n, src) = match socket.recv_from(&mut buf).await {
+            Ok(x) => x,
+            Err(_) => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
             }
         };
-        match tokio::time::timeout(UDP_IDLE, socket.recv_from(&mut buf)).await {
-            Ok(Ok((n, src))) => {
-                if n == 0 || n as usize > st.max_msg_size() {
-                    continue;
-                }
-                if st.write_all(&buf[..n]).await.is_err() {
-                    stream = None;
-                    continue;
-                }
-                let mut dead = false;
-                match tokio::time::timeout(
-                    Duration::from_secs(UDP_REPLY_SEC),
-                    st.recv_msg(),
-                )
-                .await
-                {
-                    Ok(Some(reply)) => {
-                        let _ = socket.send_to(&reply, &src).await;
+        if n == 0 {
+            continue;
+        }
+        let dgram = buf[..n].to_vec();
+        let mut g = clients.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(tx) = g.get(&src) {
+            if !tx.is_closed() {
+                // bounded per-client queue; a full queue drops the datagram
+                // (UDP semantics) rather than blocking other clients
+                let _ = tx.try_send(dgram);
+                continue;
+            }
+        }
+        g.remove(&src);
+        let (tx, rx) = mpsc::channel::<Vec<u8>>(256);
+        g.insert(src, tx);
+        drop(g);
+        tokio::spawn(udp_client_session(
+            socket.clone(),
+            pool.clone(),
+            port,
+            src,
+            dgram,
+            rx,
+            clients.clone(),
+        ));
+    }
+}
+
+async fn udp_client_session(
+    socket: Arc<UdpSocket>,
+    pool: Arc<Pool>,
+    port: u16,
+    client: SocketAddr,
+    first: Vec<u8>,
+    mut rx: mpsc::Receiver<Vec<u8>>,
+    clients: Arc<Mutex<HashMap<SocketAddr, mpsc::Sender<Vec<u8>>>>>,
+) {
+    let mut st = match open_kind_wait(&pool, port, true, Duration::from_secs(UDP_REPLY_SEC)).await
+    {
+        Some(s) => s,
+        None => {
+            drop(rx);
+            remove_if_closed(&clients, client);
+            return;
+        }
+    };
+    if st.send_msg(first).await.is_err() {
+        drop(rx);
+        remove_if_closed(&clients, client);
+        return;
+    }
+    let mut last = Instant::now();
+    loop {
+        let idle_at = tokio::time::Instant::from_std(last + UDP_IDLE);
+        tokio::select! {
+            _ = tokio::time::sleep_until(idle_at) => break,
+            msg = rx.recv() => match msg {
+                Some(d) => {
+                    if st.send_msg(d).await.is_err() {
+                        break;
                     }
-                    // Ok(None) = peer closed the stream (idle/RST): reopen on
-                    // the next datagram instead of writing into a dead id.
-                    Ok(None) => dead = true,
-                    Err(_) => {}
+                    last = Instant::now();
                 }
-                if dead {
-                    stream = None;
+                None => break,
+            },
+            reply = st.recv_msg() => match reply {
+                Some(r) => {
+                    let _ = socket.send_to(&r, client).await;
+                    last = Instant::now();
                 }
-            }
-            Ok(Err(_)) => continue,
-            Err(_) => {
-                // idle: drop the stream; it reopens on the next datagram
-                stream = None;
-            }
+                None => break,
+            },
+        }
+    }
+    drop(rx);
+    remove_if_closed(&clients, client);
+}
+
+/// Exit-side UDP forwarding for one mux stream: ONE persistent UdpSocket for
+/// the whole session so the local stateful service always sees the same source
+/// port, with concurrent recv_msg -> target and target -> send_msg loops.
+/// Idle session evicted after `UDP_IDLE`.
+async fn serve_exit_udp(mut st: mux::Stream, usock: UdpSocket, target: SocketAddr) {
+    let mut buf = vec![0u8; mux::MAX_DATA];
+    let mut last = Instant::now();
+    loop {
+        let idle_at = tokio::time::Instant::from_std(last + UDP_IDLE);
+        tokio::select! {
+            _ = tokio::time::sleep_until(idle_at) => break,
+            msg = st.recv_msg() => match msg {
+                Some(dgram) => {
+                    let _ = usock.send_to(&dgram, target).await;
+                    last = Instant::now();
+                }
+                None => break,
+            },
+            r = usock.recv_from(&mut buf) => match r {
+                Ok((n, _)) => {
+                    if n > 0 {
+                        let _ = st.send_msg(buf[..n].to_vec()).await;
+                        last = Instant::now();
+                    }
+                }
+                Err(_) => break,
+            },
         }
     }
 }
@@ -709,32 +801,7 @@ async fn serve_exit(mut sess: MuxSession, proto: String) {
             let target_addr: std::net::SocketAddr = target.parse().unwrap();
             if udp_on {
                 if let Ok(usock) = UdpSocket::bind("0.0.0.0:0").await {
-                    let mut buf = [0u8; mux::MAX_DATA];
-                    loop {
-                        match tokio::time::timeout(UDP_IDLE, st.recv_msg()).await {
-                            Ok(Some(dgram)) => {
-                                let _ = usock.send_to(&dgram, target_addr).await;
-                                match tokio::time::timeout(
-                                    Duration::from_secs(5),
-                                    usock.recv_from(&mut buf),
-                                )
-                                .await
-                                {
-                                    Ok(Ok((n, _))) => {
-                                        if n > 0
-                                            && n as usize <= st.max_msg_size()
-                                        {
-                                            let _ =
-                                                st.send_msg(buf[..n].to_vec())
-                                                    .await;
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                            }
-                            _ => return,
-                        }
-                    }
+                    serve_exit_udp(st, usock, target_addr).await;
                 }
             } else if let Ok(mut tcp) = TcpStream::connect(&target).await {
                 let _ = tcp.set_nodelay(true);
@@ -1688,6 +1755,129 @@ mod tests {
                 xh.abort();
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
+        }
+    }
+
+    /// core 0.6.1: a stateful UDP client session must keep ONE persistent mux
+    /// UDP stream per client on the entry side and ONE persistent UdpSocket on
+    /// the exit side, so multiple back-to-back datagrams (WireGuard-sized 148 B
+    /// and Hysteria2/QUIC-sized ~1300 B) are never serialized behind a reply
+    /// and the local service always sees the same source port. Covers direct
+    /// AND reverse, protocol="both", transport=tcp (auto chain[0]),
+    /// profile=adaptive.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn loopback_udp_multipacket_session() {
+        const N: usize = 5;
+        for mode in ["direct", "reverse"] {
+            let a = crate::keygen().unwrap();
+            let b = crate::keygen().unwrap();
+            let tunnel_port = free_port();
+            let fwd_port = free_port();
+
+            let seen_ports: Arc<Mutex<Vec<u16>>> = Arc::new(Mutex::new(Vec::new()));
+            let seen_ports_srv = seen_ports.clone();
+            let _uecho = tokio::spawn(async move {
+                let sock = UdpSocket::bind(("127.0.0.1", fwd_port)).await.unwrap();
+                let mut buf = [0u8; 2048];
+                loop {
+                    let (n, src) = match sock.recv_from(&mut buf).await {
+                        Ok(x) => x,
+                        Err(_) => return,
+                    };
+                    seen_ports_srv.lock().unwrap().push(src.port());
+                    let _ = sock.send_to(&buf[..n], &src).await;
+                }
+            });
+
+            let (entry_peer, exit_peer) = if mode == "direct" {
+                (format!("127.0.0.1:{tunnel_port}"), String::new())
+            } else {
+                (String::new(), format!("127.0.0.1:{tunnel_port}"))
+            };
+            // protocol omitted -> default "both"; transport tcp == auto chain[0]
+            let entry: Config = serde_json::from_value(serde_json::json!({
+                "role": "entry", "mode": mode, "transport": "tcp",
+                "profile": "adaptive",
+                "listen": format!("127.0.0.1:{tunnel_port}"),
+                "peer": entry_peer,
+                "key": a["key"], "peer_key": b["public"], "psk": a["psk"],
+                "fwd_ports": fwd_port.to_string(),
+                "fwd_listen": "127.0.0.2",
+            }))
+            .unwrap();
+            let exit: Config = serde_json::from_value(serde_json::json!({
+                "role": "exit", "mode": mode, "transport": "tcp",
+                "profile": "adaptive",
+                "listen": format!("127.0.0.1:{tunnel_port}"),
+                "peer": exit_peer,
+                "key": b["key"], "peer_key": a["public"], "psk": a["psk"],
+                "fwd_ports": fwd_port.to_string(),
+                "fwd_listen": "0.0.0.0",
+            }))
+            .unwrap();
+
+            let eh = tokio::spawn(run(entry));
+            let xh = tokio::spawn(run(exit));
+            tokio::time::sleep(Duration::from_millis(700)).await;
+
+            let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+            // 5 back-to-back datagrams: alternating WireGuard-sized 148 B and
+            // Hysteria2/QUIC-sized 1300 B.
+            let mut payloads: Vec<Vec<u8>> = Vec::new();
+            for i in 0..N {
+                let len = if i % 2 == 0 { 148 } else { 1300 };
+                let mut p = vec![0u8; len];
+                for (k, b) in p.iter_mut().enumerate() {
+                    *b = ((i * 31 + k) % 251) as u8;
+                }
+                payloads.push(p);
+            }
+            for p in &payloads {
+                client.send_to(p, ("127.0.0.2", fwd_port)).await.unwrap();
+            }
+
+            let mut got: Vec<Vec<u8>> = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(12);
+            let mut buf = [0u8; 2048];
+            while got.len() < N && Instant::now() < deadline {
+                if let Ok(Ok((n, _))) = tokio::time::timeout(
+                    Duration::from_millis(500),
+                    client.recv_from(&mut buf),
+                )
+                .await
+                {
+                    got.push(buf[..n].to_vec());
+                }
+            }
+
+            assert_eq!(
+                got.len(),
+                N,
+                "{mode}: expected {N} replies, got {}",
+                got.len()
+            );
+            for p in &payloads {
+                assert!(
+                    got.iter().any(|r| r == p),
+                    "{mode}: reply payload ({} bytes) missing or corrupted",
+                    p.len()
+                );
+            }
+            let ports = seen_ports.lock().unwrap().clone();
+            assert_eq!(
+                ports.len(),
+                N,
+                "{mode}: exit mock service saw {} datagrams, expected {N}",
+                ports.len()
+            );
+            assert!(
+                ports.iter().all(|p| *p == ports[0]),
+                "{mode}: exit service saw differing source ports: {ports:?}"
+            );
+
+            eh.abort();
+            xh.abort();
+            tokio::time::sleep(Duration::from_millis(250)).await;
         }
     }
 }
