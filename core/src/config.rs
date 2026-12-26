@@ -9,7 +9,7 @@ pub const MAX_FWD_PORTS: usize = 64;
 pub const DEFAULT_SNI: &str = "www.microsoft.com";
 pub const DEFAULT_WS_PATH: &str = "/jooony";
 pub const DEFAULT_ALPN: &str = "http/1.1";
-pub const DEFAULT_FWD_LISTEN: &str = "::";
+pub const DEFAULT_FWD_LISTEN: &str = "0.0.0.0";
 
 fn d_profile() -> String {
     "balanced".into()
@@ -629,6 +629,23 @@ mod tests {
         );
         assert!(chain.is_httpupgrade_tls());
         chain.validate().unwrap();
+    }
+
+    /// Default forward bind host must be the IPv4 wildcard so entry forward
+    /// listeners accept IPv4 client connections by default. The previous
+    /// default ("::") bound an IPv6-only socket on bindv6only=1 hosts,
+    /// refusing IPv4 clients to 0.0.0.0:<fwd_port> (0 B tx / connection
+    /// refused). Operators who need IPv6 can set fwd_listen="::" explicitly.
+    #[test]
+    fn default_fwd_listen_is_ipv4_wildcard() {
+        let cfg: Config = serde_json::from_value(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080",
+        }))
+        .unwrap();
+        assert_eq!(cfg.fwd_listen, "0.0.0.0");
+        cfg.validate().unwrap();
     }
 
 }
