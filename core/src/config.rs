@@ -35,7 +35,7 @@ fn d_fwd_listen() -> String {
     DEFAULT_FWD_LISTEN.into()
 }
 fn d_protocol() -> String {
-    "tcp".into()
+    "both".into()
 }
 
 /// Optional per-field overrides on top of the selected profile.
@@ -92,8 +92,9 @@ pub struct Config {
     /// bind host for forwarded listeners on the entry side
     #[serde(default = "d_fwd_listen")]
     pub fwd_listen: String,
-    /// forwarded protocol: "tcp" | "udp" | "both"; default "tcp" so existing
-    /// configs without the field keep TCP-only behavior unchanged.
+    /// forwarded protocol: "tcp" | "udp" | "both"; default "both" so every
+    /// tunnel forwards TCP and UDP together. Legacy "tcp"/"udp" values are
+    /// still accepted on read for backward compatibility.
     #[serde(default = "d_protocol")]
     pub protocol: String,
     #[serde(default = "d_sni")]
@@ -638,6 +639,46 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.fwd_listen, "0.0.0.0");
         cfg.validate().unwrap();
+    }
+
+    /// core 0.6.0: protocol defaults to "both" (TCP+UDP forwarding always on)
+    /// and older explicit "tcp"/"udp" values still parse and validate.
+    #[test]
+    fn default_protocol_is_both_and_legacy_parses() {
+        let cfg: Config = serde_json::from_value(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080",
+        }))
+        .unwrap();
+        assert_eq!(cfg.protocol, "both");
+        cfg.validate().unwrap();
+
+        for legacy in ["tcp", "udp", "both"] {
+            let c = base_cfg(serde_json::json!({
+                "role": "entry", "mode": "direct", "transport": "tcp",
+                "listen": "", "peer": "1.2.3.4:8443",
+                "key": "k", "peer_key": "p", "fwd_ports": "8080",
+                "protocol": legacy
+            }));
+            assert_eq!(c.protocol, legacy);
+            c.validate().unwrap();
+        }
+        // empty = legacy default (tcp on both ends), still accepted
+        let empty = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080",
+            "protocol": ""
+        }));
+        empty.validate().unwrap();
+        let bad = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080",
+            "protocol": "sctp"
+        }));
+        assert!(bad.validate().is_err());
     }
 
 }

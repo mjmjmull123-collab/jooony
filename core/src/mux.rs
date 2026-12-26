@@ -111,17 +111,26 @@ impl MuxHandle {
     }
 
     pub fn open(&self, port: u16) -> Option<Stream> {
+        self.open_kind(port, false)
+    }
+
+    /// Open a stream tagged as TCP (`udp=false`) or UDP (`udp=true`).
+    /// The kind rides bit 1 of the stream id (ids step by 4), so the wire
+    /// format of T_OPEN stays 2 bytes and older peers keep working: they
+    /// treat the id as an opaque map key and ignore the bit.
+    pub fn open_kind(&self, port: u16, udp: bool) -> Option<Stream> {
         if self.is_closed() {
             return None;
         }
-        let id = self.next_id.fetch_add(2, Ordering::Relaxed);
+        let base = self.next_id.fetch_add(4, Ordering::Relaxed);
+        let id = base | if udp { 2 } else { 0 };
         let (dtx, drx) = mpsc::channel::<Vec<u8>>(self.tune.stream_q);
         lock(&self.streams).insert(id, dtx);
         if self.tx.try_send(frame(T_OPEN, id, &port.to_be_bytes())).is_err() {
             lock(&self.streams).remove(&id);
             return None;
         }
-        Some(Stream::new(id, self.tx.clone(), drx, self.tune.max_data, self.stats.clone()))
+        Some(Stream::new(id, self.tx.clone(), drx, self.tune.max_data, self.stats.clone(), udp))
     }
 }
 
@@ -193,7 +202,14 @@ pub fn spawn_tuned_stats(
                     let port = u16::from_be_bytes([payload[0], payload[1]]);
                     let (dtx, drx) = mpsc::channel::<Vec<u8>>(stream_q);
                     lock(&streams_r).insert(id, dtx);
-                    let st = Stream::new(id, out_tx_r.clone(), drx, tune.max_data, stats_r.clone());
+                    let st = Stream::new(
+                        id,
+                        out_tx_r.clone(),
+                        drx,
+                        tune.max_data,
+                        stats_r.clone(),
+                        id & 2 != 0,
+                    );
                     if inc_tx.send((port, st)).await.is_err() {
                         break;
                     }
@@ -243,6 +259,7 @@ pub struct Stream {
     fin: bool,
     waiting: bool,
     stats: Arc<TrafficStats>,
+    udp: bool,
 }
 
 impl Stream {
@@ -252,6 +269,7 @@ impl Stream {
         rx: mpsc::Receiver<Vec<u8>>,
         max_data: usize,
         stats: Arc<TrafficStats>,
+        udp: bool,
     ) -> Self {
         Stream {
             id,
@@ -263,7 +281,13 @@ impl Stream {
             fin: false,
             waiting: false,
             stats,
+            udp,
         }
+    }
+
+    /// True when the opener tagged this stream as UDP (bit 1 of the id).
+    pub fn is_udp(&self) -> bool {
+        self.udp
     }
 
     /// Queue a frame; on a full queue register the task waker via a helper
@@ -496,6 +520,29 @@ mod tests {
             .unwrap();
         assert_eq!(sb.tx_bytes(), 2);
         assert_eq!(sa.rx_bytes(), 2);
+        a.reader.abort();
+        b.reader.abort();
+    }
+
+    /// T_OPEN kind bit: UDP-opened streams arrive tagged `is_udp()`, TCP ones
+    /// do not, and the id space still never collides between the two kinds.
+    #[tokio::test]
+    async fn open_kind_tags_udp_streams() {
+        let (x, y) = tokio::io::duplex(64 * 1024);
+        let a = spawn(BoxIo::new(x), 1);
+        let mut b = spawn(BoxIo::new(y), 0);
+        let _t1 = a.handle.open(8080).unwrap();
+        let _u1 = a.handle.open_kind(8080, true).unwrap();
+        let _t2 = a.handle.open(8443).unwrap();
+        let _u2 = a.handle.open_kind(8443, true).unwrap();
+        let names = [(8080u16, false), (8080, true), (8443, false), (8443, true)];
+        for (port, udp) in names {
+            let (p, st) = tokio::time::timeout(Duration::from_secs(5), b.incoming.recv())
+                .await
+                .expect("open frame in time")
+                .expect("stream present");
+            assert_eq!((p, st.is_udp()), (port, udp));
+        }
         a.reader.abort();
         b.reader.abort();
     }

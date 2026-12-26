@@ -339,7 +339,7 @@ async fn run_udp_entry(socket: UdpSocket, pool: Arc<Pool>, port: u16) {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while Instant::now() < deadline {
                     if let Some(h) = pool.pick() {
-                        got = h.open(port);
+                        got = h.open_kind(port, true);
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -365,6 +365,7 @@ async fn run_udp_entry(socket: UdpSocket, pool: Arc<Pool>, port: u16) {
                     stream = None;
                     continue;
                 }
+                let mut dead = false;
                 match tokio::time::timeout(
                     Duration::from_secs(UDP_REPLY_SEC),
                     st.recv_msg(),
@@ -374,7 +375,13 @@ async fn run_udp_entry(socket: UdpSocket, pool: Arc<Pool>, port: u16) {
                     Ok(Some(reply)) => {
                         let _ = socket.send_to(&reply, &src).await;
                     }
-                    _ => {}
+                    // Ok(None) = peer closed the stream (idle/RST): reopen on
+                    // the next datagram instead of writing into a dead id.
+                    Ok(None) => dead = true,
+                    Err(_) => {}
+                }
+                if dead {
+                    stream = None;
                 }
             }
             Ok(Err(_)) => continue,
@@ -669,15 +676,16 @@ async fn run_entry(
 }
 
 /// Serve incoming mux streams on the exit side: each stream dials
-/// 127.0.0.1:<port> on the foreign node and pipes bytes. When protocol is
+/// 127.0.0.1:<port> on the foreign node and pipes bytes. With protocol
 /// udp/both, a UDP socket is bound instead and each mux message is one
-/// datagram (reply tunneled back on the same stream).
+/// datagram (reply tunneled back on the same stream). Under "both" the
+/// per-stream kind flag from the opener decides TCP vs UDP.
 async fn serve_exit(mut sess: MuxSession, proto: String) {
-    let udp_on = matches!(
-        proto.trim().to_ascii_lowercase().as_str(),
-        "udp" | "both"
-    );
+    let proto_l = proto.trim().to_ascii_lowercase();
+    let force_udp = proto_l == "udp";
+    let per_stream = proto_l == "both";
     while let Some((port, mut st)) = sess.incoming.recv().await {
+        let udp_on = force_udp || (per_stream && st.is_udp());
         tokio::spawn(async move {
             if port == 0 {
                 // ratio balancer fill request: [u32 BE bytes] -> zero payload
@@ -703,12 +711,7 @@ async fn serve_exit(mut sess: MuxSession, proto: String) {
                 if let Ok(usock) = UdpSocket::bind("0.0.0.0:0").await {
                     let mut buf = [0u8; mux::MAX_DATA];
                     loop {
-                        match tokio::time::timeout(
-                            Duration::from_secs(5),
-                            st.recv_msg(),
-                        )
-                        .await
-                        {
+                        match tokio::time::timeout(UDP_IDLE, st.recv_msg()).await {
                             Ok(Some(dgram)) => {
                                 let _ = usock.send_to(&dgram, target_addr).await;
                                 match tokio::time::timeout(
@@ -1596,6 +1599,95 @@ mod tests {
             eh.abort();
             xh.abort();
             tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    /// core 0.6.0: default protocol "both" must carry TCP AND UDP together
+    /// through one tunnel, in direct AND reverse mode, over tcp, httpupgrade
+    /// and kcp. Fresh ports per subtest (abort() leaves detached listeners
+    /// alive, so ports are never reused across subtests).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn loopback_both_tcp_and_udp_direct_and_reverse() {
+        for mode in ["direct", "reverse"] {
+            for transport in ["tcp", "httpupgrade", "kcp"] {
+                let a = crate::keygen().unwrap();
+                let b = crate::keygen().unwrap();
+                let tunnel_port = free_port();
+                let fwd_port = free_port();
+                echo_server(fwd_port).await;
+                let _uecho = tokio::spawn(async move {
+                    let sock = UdpSocket::bind(("127.0.0.1", fwd_port)).await.unwrap();
+                    let mut buf = [0u8; 1500];
+                    loop {
+                        let (n, src) = match sock.recv_from(&mut buf).await {
+                            Ok(x) => x,
+                            Err(_) => return,
+                        };
+                        let _ = sock.send_to(&buf[..n], &src).await;
+                    }
+                });
+
+                let (entry_peer, exit_peer) = if mode == "direct" {
+                    (format!("127.0.0.1:{tunnel_port}"), String::new())
+                } else {
+                    (String::new(), format!("127.0.0.1:{tunnel_port}"))
+                };
+                // protocol omitted on purpose -> serde default "both"
+                let entry: Config = serde_json::from_value(serde_json::json!({
+                    "role": "entry", "mode": mode, "transport": transport,
+                    "profile": "balanced",
+                    "listen": format!("127.0.0.1:{tunnel_port}"),
+                    "peer": entry_peer,
+                    "key": a["key"], "peer_key": b["public"], "psk": b["psk"],
+                    "fwd_ports": fwd_port.to_string(),
+                    "fwd_listen": "127.0.0.2",
+                }))
+                .unwrap();
+                let exit: Config = serde_json::from_value(serde_json::json!({
+                    "role": "exit", "mode": mode, "transport": transport,
+                    "profile": "balanced",
+                    "listen": format!("127.0.0.1:{tunnel_port}"),
+                    "peer": exit_peer,
+                    "key": b["key"], "peer_key": a["public"], "psk": b["psk"],
+                    "fwd_ports": fwd_port.to_string(),
+                    "fwd_listen": "0.0.0.0",
+                }))
+                .unwrap();
+
+                let eh = tokio::spawn(run(entry));
+                let xh = tokio::spawn(run(exit));
+                tokio::time::sleep(Duration::from_millis(700)).await;
+
+                let got = tokio::time::timeout(Duration::from_secs(12), roundtrip(fwd_port, b"both-tcp"))
+                    .await
+                    .unwrap_or_else(|_| panic!("{mode}/{transport} tcp: timed out"))
+                    .unwrap_or_else(|e| panic!("{mode}/{transport} tcp: {e}"));
+                assert_eq!(&got, b"both-tcp", "{mode}/{transport} tcp payload");
+
+                let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
+                let deadline = Instant::now() + Duration::from_secs(12);
+                let mut udp_ok = false;
+                let mut buf = [0u8; 1500];
+                while Instant::now() < deadline {
+                    let _ = client
+                        .send_to(b"both-udp", ("127.0.0.2", fwd_port))
+                        .await;
+                    if let Ok(Ok((n, _))) =
+                        tokio::time::timeout(Duration::from_millis(500), client.recv_from(&mut buf))
+                            .await
+                    {
+                        if &buf[..n] == b"both-udp" {
+                            udp_ok = true;
+                            break;
+                        }
+                    }
+                }
+                assert!(udp_ok, "{mode}/{transport} udp: no echo within deadline");
+
+                eh.abort();
+                xh.abort();
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
         }
     }
 }
