@@ -720,7 +720,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.4</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.5</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -1067,7 +1067,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.4.0"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.5.0"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -1084,7 +1084,8 @@ details.acc[open] > summary{margin-bottom:10px}
           </div>
           <div class="field"><label data-i18n="jcName">نام</label><input id="jcName" placeholder="core1"></div>
           <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode" onchange="jcApplyTransportUI(false)"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
-          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="tls" data-i18n="jcTrTls">tls</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="auto" data-i18n="jcTrAuto">auto</option></select></div>
+          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="auto" data-i18n="jcTrAuto">auto</option><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="kcp" data-i18n="jcTrKcp">kcp (مقاوم در برابر پکت‌لاس · UDP)</option><option value="quic" data-i18n="jcTrQuic">quic (مدرن · UDP)</option></select></div>
+<div class="field hidden" id="jcTlsField"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="jcTlsToggle" style="width:auto;height:auto"><span data-i18n="jcTrTls">TLS</span></label><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcTlsNote">فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)</div></div>
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
           <div class="jc-full hint hidden" id="jcAdaptNote"></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443" oninput="jcPortTouched=true"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
@@ -1369,8 +1370,8 @@ var I18N = {
     jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده",
     jcHealthBtn:"سلامت", jcDelConfirm:"تانل هسته جووونی حذف شود؟", jcSelfTarget:"همین سرور",
     jcRec:"ایران: %s هسته/%s مگ · خارج: %s هسته/%s مگ", jcNoServers:"ابتدا سرورها را در تب سرورها اضافه/ثبت کنید",
-    jcTrTcp:"tcp", jcTrTls:"tls", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto",
-    jcRandom:"🎲 تصادفی", jcEditBtn:"ویرایش", jcSaveBtn:"ذخیره تغییرات", jcCancelEdit:"انصراف از ویرایش", jcEditMode:"حالت ویرایش: %s",
+    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto (پیشنهادی)", jcTrKcp:"kcp (مقاوم در برابر پکت‌لاس · UDP)", jcTrQuic:"quic (مدرن · UDP)", jcRandom:"🎲 تصادفی",
+    jcRandom:"🎲 تصادفی", jcTlsNote:"فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)", jcEditBtn:"ویرایش", jcSaveBtn:"ذخیره تغییرات", jcCancelEdit:"انصراف از ویرایش", jcEditMode:"حالت ویرایش: %s",
     jcRegen:"تولید مجدد کلیدها (نشست فعلی قطع می‌شود)",
     jcPingBtn:"پینگ / دسترسی", jcNoSess:"بدون نشست",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"خاموش",
@@ -1555,8 +1556,8 @@ var I18N = {
     jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet",
     jcHealthBtn:"Health", jcDelConfirm:"Delete jooony-core tunnel?", jcSelfTarget:"This server",
     jcRec:"Iran: %s vCPU/%s MB · Exit: %s vCPU/%s MB", jcNoServers:"Register servers in the Servers tab first",
-    jcTrTcp:"tcp", jcTrTls:"tls", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto",
-    jcRandom:"🎲 Random", jcEditBtn:"Edit", jcSaveBtn:"Save changes", jcCancelEdit:"Cancel edit", jcEditMode:"Edit mode: %s",
+    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto (recommended)", jcTrKcp:"kcp (loss-resilient · UDP)", jcTrQuic:"quic (modern · UDP)", jcRandom:"🎲 Random",
+    jcRandom:"🎲 Random", jcTlsNote:"Applies to httpupgrade only (SNI set → auto-enabled)", jcEditBtn:"Edit", jcSaveBtn:"Save changes", jcCancelEdit:"Cancel edit", jcEditMode:"Edit mode: %s",
     jcRegen:"Regenerate keys (drops the current session)",
     jcPingBtn:"Ping / Reachability", jcNoSess:"no session",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"off",
@@ -1920,8 +1921,11 @@ function jcApplyTransportUI(fill){
   var d = I18N[lang] || {};
   var sniF = document.getElementById("jcSniField"), wsF = document.getElementById("jcWsField");
   var cdnF = document.getElementById("jcCdnIpField"), cdnBox = document.getElementById("jcCdnResBox");
-  var showSni = (tr === "tls" || tr === "httpupgrade" || tr === "ws" || tr === "auto");
+  var showSni = (tr === "httpupgrade" || tr === "kcp" || tr === "quic" || tr === "auto" || tr === "ws" || tr === "tls");
   var showWs = (tr === "httpupgrade" || tr === "ws" || tr === "auto");
+  var showTls = (tr === "httpupgrade");
+  var tlsF = document.getElementById("jcTlsField");
+  if(tlsF) tlsF.classList.toggle("hidden", !showTls);
   var showCdn = (tr === "httpupgrade" && jcVal("jcMode") === "direct");
   if(sniF) sniF.classList.toggle("hidden", !showSni);
   if(wsF) wsF.classList.toggle("hidden", !showWs);
@@ -2001,6 +2005,7 @@ function jcResetForm(){
   var cb = document.getElementById("jcCdnResBox"); if(cb) cb.classList.add("hidden");
   var ts = document.getElementById("jcTransport"); if(ts) ts.value = "tcp";
   var rg = document.getElementById("jcRegenKeys"); if(rg) rg.checked = false;
+  var tg = document.getElementById("jcTlsToggle"); if(tg) tg.checked = false;
   var bar = document.getElementById("jcEditBar"); if(bar) bar.classList.add("hidden");
   var rr = document.getElementById("jcRegenRow"); if(rr) rr.classList.add("hidden");
   var b = document.getElementById("jcCreateBtn"); if(b) b.textContent = jcT("jcCreateBtn", "Create core tunnel");
@@ -2084,8 +2089,13 @@ function loadJCTunnels(){
       var chipCls = up ? (sessN > 0 ? "ok" : "warn") : "";
       html += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + chipCls + '">' + esc(up ? (sessN > 0 ? (d.active || "فعال") : (d.jcNoSess || "بدون نشست")) : (t.state || "inactive")) + '</span>';
       html += '<span class="chip accent">' + esc(t.mode === "reverse" ? (d.jcReverse || "reverse") : (d.jcDirect || "direct")) + '</span>';
-      var trLabel = (t.transport === "auto") ? ("auto" + (t.active_transport ? (" → " + t.active_transport) : "")) : ((t.transport || "") + ((t.active_transport && t.active_transport !== t.transport) ? (" → " + t.active_transport) : ""));
-      html += '<span class="chip">' + esc(trLabel) + '</span><span class="chip">' + esc(t.profile || "") + '</span></div></div>';
+      var at = t.active_transport || "";
+      var ap = t.active_profile || "";
+      var trLabel = (t.transport === "auto" && at) ? ("auto → " + at) : ((t.transport || "") + (at && at !== t.transport ? (" → " + at) : ""));
+      var prof = t.profile || "";
+      if(ap && ap !== prof) prof += " → " + ap;
+      var sr = t.switch_reason ? (' <span class="chip muted-badge" title="' + esc(t.switch_reason) + '">' + esc(t.switch_reason) + '</span>') : "";
+      html += '<span class="chip">' + esc(trLabel) + '</span><span class="chip">' + esc(prof) + '</span>' + sr + '</div></div>';
       html += '<span class="chip ltr-num">' + esc(t.unit || "") + '</span></div>';
       html += '<div class="dash-meta" style="margin-top:8px"><span>' + esc(d.jcTunPort || "Port") + ': <b class="ltr-num">' + esc(t.tunnel_port || "") + '</b></span>';
       html += '<span>' + esc(d.jcPorts || "Ports") + ': <b class="ltr-num">' + esc(t.ports || "") + '</b></span>';
@@ -2142,7 +2152,7 @@ function jcHealth(id, btn){
     if(!j || !j.ok){ h.textContent = (j && j.error) || "error"; h.style.color = "var(--bad)"; return; }
     var hh = j.health || {}, txt = "";
     if(hh && hh.ok){
-      txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · transport: " + (hh.active_transport || hh.transport || "—") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
+      txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · transport: " + (hh.active_transport || hh.transport || "—") + (hh.active_profile ? (" · " + hh.active_profile) : "") + (hh.switch_reason ? (" [" + hh.switch_reason + "]") : "") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
       var gv = hh.governor || null, adp = hh.adaptive || null;
       if(gv){
         txt += " · mem " + (((gv.mem_used_bytes || 0) / 1048576).toFixed(2)) + "/" + (((gv.mem_cap_bytes || 0) / 1048576).toFixed(0)) + "MB · tier " + (gv.tier || "—");
@@ -2223,6 +2233,8 @@ function jcEdit(id){
     ts.value = t.transport || "tcp";
     if(ts.value !== (t.transport || "tcp")) ts.value = "tcp";
   }
+  var tg = document.getElementById("jcTlsToggle");
+  if(tg) tg.checked = (t.transport === "httpupgrade" && t.tls === true);
   jcRenderProfiles(t.profile || "balanced");
   var selfNode = (_serversCache || []).filter(function(n){ return n && n.is_self; })[0];
   var selfID = selfNode ? selfNode.id : "";
@@ -2257,6 +2269,7 @@ function jcCreate(btn){
     profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"), protocol: jcVal("jcProtocol"),
     sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
     cdn_ip: (tr === "httpupgrade" && jcVal("jcMode") === "direct") ? jcVal("jcCdnIp") : "",
+    tls: (tr === "httpupgrade") ? (document.getElementById("jcTlsToggle") ? document.getElementById("jcTlsToggle").checked : false) : false,
     entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
     stripe_lanes: parseInt(jcVal("jcStripeLanes"), 10) || 4,
     regen_keys: !!(_jcEdit && rg && rg.checked)
@@ -2506,7 +2519,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.4";
+var panelVersion = "1.8.5";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){

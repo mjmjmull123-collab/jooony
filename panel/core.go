@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.4.0"
+	coreTagDefault  = "core-v0.5.0"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -58,7 +58,8 @@ type jcMeta struct {
 	Name              string  `json:"name"`
 	Role              string  `json:"role"`                   // entry (Iran) | exit (foreign)
 	Mode              string  `json:"mode"`                   // direct | reverse
-	Transport         string  `json:"transport"`              // tcp | tls | httpupgrade | ws | auto
+	Transport         string  `json:"transport"`              // tcp | tls | httpupgrade | ws | auto | kcp | quic
+	Tls               bool    `json:"tls,omitempty"`          // unified TLS flag (0.5.0): TLS over httpupgrade; quic/kcp enforce internally
 	Profile           string  `json:"profile"`                // adaptive | balanced | gaming | throughput | stealth (+ legacy fast/extreme)
 	TunnelPort        string  `json:"tunnel_port"`            // tunnel listen port on the listener side
 	Ports             string  `json:"ports"`                  // forwarded ports spec on the dialer side
@@ -106,6 +107,7 @@ type jcConfig struct {
 	// HttpupgradeTLS wraps the httpupgrade HTTP in TLS (SNI/Host = sni) so
 	// Cloudflare orange-cloud/CDN HTTPS ports can terminate and forward it.
 	HttpupgradeTLS    bool    `json:"httpupgrade_tls,omitempty"`
+	Tls               bool    `json:"tls,omitempty"` // unified TLS flag (0.5.0): explicit toggle for httpupgrade
 	HealthListen      string  `json:"health_listen"`
 	StateDir          string  `json:"state_dir,omitempty"`
 	StripeLanes       int     `json:"stripe_lanes,omitempty"`
@@ -328,6 +330,14 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 	}
 	if cfg.Transport == "auto" {
 		cfg.Chain = []string{"tcp", "tls", "httpupgrade", "ws"}
+	}
+	if m.Tls {
+		cfg.Tls = true
+	}
+	// SNI on httpupgrade/auto forces the listener into TLS (preserves the
+	// 0.4.x behaviour where an SNI meant Cloudflare HTTPS termination).
+	if strings.TrimSpace(m.Sni) != "" && (cfg.Transport == "httpupgrade" || cfg.Transport == "auto") {
+		cfg.Tls = true
 	}
 	if cfg.Profile == "" {
 		cfg.Profile = coreProfileDefault
@@ -557,7 +567,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.4.0",
+  "core": "0.5.0",
   "profiles": [
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -933,6 +943,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		TargetRxRatio     float64 `json:"target_rx_ratio"`
 		RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour"`
 		Protocol          string  `json:"protocol"`
+		Tls               bool    `json:"tls"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -946,7 +957,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	transport := strings.ToLower(strings.TrimSpace(req.Transport))
 	switch transport {
-	case "", "tcp", "tls", "httpupgrade", "ws", "auto":
+	case "", "tcp", "tls", "httpupgrade", "ws", "kcp", "quic", "auto":
 	default:
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "transport must be tcp|tls|httpupgrade|ws|auto"})
 		return
@@ -1094,6 +1105,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		TunnelPort: strings.TrimSpace(req.TunnelPort), Ports: ports,
 		Sni: strings.TrimSpace(req.Sni), CdnIP: cdnIP, WsPath: wsPath, Psk: psk,
 		PeerPaired:  true,
+		Tls:         req.Tls,
 		StripeLanes: opt.StripeLanes, RatioBalance: opt.RatioBalance,
 		TargetRxRatio: opt.TargetRxRatio, RatioCapMBPerHour: opt.RatioCapMBPerHour,
 	}
