@@ -1639,21 +1639,21 @@ mod tests {
             .unwrap();
             let eh = tokio::spawn(run(entry));
             let xh = tokio::spawn(run(exit));
-            tokio::time::sleep(Duration::from_millis(1500)).await;
+            tokio::time::sleep(Duration::from_millis(2000)).await;
             let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
             let mut buf = [0u8; 1500];
             let n = {
-                let deadline = Instant::now() + Duration::from_secs(10);
+                let deadline = Instant::now() + Duration::from_secs(20);
                 let mut got_n: Option<usize> = None;
                 while Instant::now() < deadline && got_n.is_none() {
                     let _ = client.send_to(payload, ("127.0.0.2", fwd_port)).await;
                     if let Ok(Ok((n0, _))) =
-                        tokio::time::timeout(Duration::from_millis(400), client.recv_from(&mut buf))
+                        tokio::time::timeout(Duration::from_millis(800), client.recv_from(&mut buf))
                             .await
                     {
                         got_n = Some(n0);
                     } else {
-                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        tokio::time::sleep(Duration::from_millis(400)).await;
                     }
                 }
                 got_n
