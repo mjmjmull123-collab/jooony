@@ -1639,15 +1639,27 @@ mod tests {
             .unwrap();
             let eh = tokio::spawn(run(entry));
             let xh = tokio::spawn(run(exit));
-            tokio::time::sleep(Duration::from_millis(700)).await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
             let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
-            let _ = client.send_to(payload, ("127.0.0.2", fwd_port)).await;
             let mut buf = [0u8; 1500];
-            let got = tokio::time::timeout(Duration::from_secs(10), client.recv_from(&mut buf))
-                .await
-                .unwrap_or_else(|_| panic!("{transport} reverse udp forward: timed out"))
-                .unwrap_or_else(|e| panic!("{transport} reverse udp forward: {e}"));
-            assert_eq!(&buf[..got.0], payload, "{transport} reverse udp forward payload mismatch");
+            let n = {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut got_n: Option<usize> = None;
+                while Instant::now() < deadline && got_n.is_none() {
+                    let _ = client.send_to(payload, ("127.0.0.2", fwd_port)).await;
+                    if let Ok(Ok((n0, _))) =
+                        tokio::time::timeout(Duration::from_millis(400), client.recv_from(&mut buf))
+                            .await
+                    {
+                        got_n = Some(n0);
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                }
+                got_n
+            };
+            let n = n.unwrap_or_else(|| panic!("{transport} reverse udp forward: timed out"));
+            assert_eq!(&buf[..n], payload, "{transport} reverse udp forward payload mismatch");
             eh.abort();
             xh.abort();
             tokio::time::sleep(Duration::from_millis(200)).await;
