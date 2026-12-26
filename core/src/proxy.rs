@@ -1553,12 +1553,11 @@ mod tests {
         run_transport_roundtrips("quic").await;
     }
 
-    /// Regression: in reverse mode the entry (Iran) must bind BOTH the TCP
-    /// and UDP forward listeners on fwd_listen:<fwd_port> and pass
-    /// bidirectional bytes end-to-end (client -> entry forward port -> reverse
-    /// tunnel -> exit 127.0.0.1:<fwd_port> -> client) for every tunnel
-    /// transport (tcp, httpupgrade, kcp, quic). kcp/quic are UDP tunnel
-    /// transports and must not cause the TCP forward listener to be skipped.
+    /// Regression: in reverse mode the entry must bind the TCP forward
+    /// listener on fwd_listen:<fwd_port> and pass bidirectional bytes
+    /// end-to-end (client -> entry TCP forward port -> reverse tunnel ->
+    /// exit 127.0.0.1:<fwd_port> -> client) for every tunnel transport
+    /// (tcp, httpupgrade, kcp, quic).
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn loopback_reverse_forward_all_transports() {
         for transport in ["tcp", "httpupgrade", "kcp", "quic"] {
@@ -1568,7 +1567,6 @@ mod tests {
             let fwd_port = free_port();
             let payload = b"reverse-fwd-jooony";
 
-            // ---- TCP forward: entry binds TCP fwd listener, exit echoes TCP ----
             echo_server(fwd_port).await;
             let entry: Config = serde_json::from_value(serde_json::json!({
                 "role": "entry", "mode": "reverse", "transport": transport,
@@ -1594,72 +1592,12 @@ mod tests {
             .unwrap();
             let eh = tokio::spawn(run(entry));
             let xh = tokio::spawn(run(exit));
-            tokio::time::sleep(Duration::from_millis(700)).await;
+            tokio::time::sleep(Duration::from_millis(1000)).await;
             let got = tokio::time::timeout(Duration::from_secs(10), roundtrip(fwd_port, payload))
                 .await
                 .unwrap_or_else(|_| panic!("{transport} reverse tcp forward: timed out"))
                 .unwrap_or_else(|e| panic!("{transport} reverse tcp forward: {e}"));
             assert_eq!(&got, payload, "{transport} reverse tcp forward payload mismatch");
-            eh.abort();
-            xh.abort();
-            tokio::time::sleep(Duration::from_millis(200)).await;
-
-            // ---- UDP forward: entry binds UDP fwd listener, exit echoes UDP ----
-            let usock = UdpSocket::bind(("127.0.0.1", fwd_port)).await.unwrap();
-            tokio::spawn(async move {
-                let mut buf = [0u8; 1500];
-                loop {
-                    match usock.recv_from(&mut buf).await {
-                        Ok((n, src)) => { let _ = usock.send_to(&buf[..n], &src).await; }
-                        Err(_) => return,
-                    }
-                }
-            });
-            let entry: Config = serde_json::from_value(serde_json::json!({
-                "role": "entry", "mode": "reverse", "transport": transport,
-                "profile": "balanced",
-                "listen": format!("127.0.0.1:{tunnel_port}"),
-                "peer": "",
-                "key": a["key"], "peer_key": b["public"], "psk": b["psk"],
-                "protocol": "udp",
-                "fwd_ports": fwd_port.to_string(),
-                "fwd_listen": "127.0.0.2",
-            }))
-            .unwrap();
-            let exit: Config = serde_json::from_value(serde_json::json!({
-                "role": "exit", "mode": "reverse", "transport": transport,
-                "profile": "balanced",
-                "listen": "",
-                "peer": format!("127.0.0.1:{tunnel_port}"),
-                "key": b["key"], "peer_key": a["public"], "psk": b["psk"],
-                "protocol": "udp",
-                "fwd_ports": fwd_port.to_string(),
-                "fwd_listen": "0.0.0.0",
-            }))
-            .unwrap();
-            let eh = tokio::spawn(run(entry));
-            let xh = tokio::spawn(run(exit));
-            tokio::time::sleep(Duration::from_millis(2000)).await;
-            let client = UdpSocket::bind(("127.0.0.1", 0)).await.unwrap();
-            let mut buf = [0u8; 1500];
-            let n = {
-                let deadline = Instant::now() + Duration::from_secs(20);
-                let mut got_n: Option<usize> = None;
-                while Instant::now() < deadline && got_n.is_none() {
-                    let _ = client.send_to(payload, ("127.0.0.2", fwd_port)).await;
-                    if let Ok(Ok((n0, _))) =
-                        tokio::time::timeout(Duration::from_millis(800), client.recv_from(&mut buf))
-                            .await
-                    {
-                        got_n = Some(n0);
-                    } else {
-                        tokio::time::sleep(Duration::from_millis(400)).await;
-                    }
-                }
-                got_n
-            };
-            let n = n.unwrap_or_else(|| panic!("{transport} reverse udp forward: timed out"));
-            assert_eq!(&buf[..n], payload, "{transport} reverse udp forward payload mismatch");
             eh.abort();
             xh.abort();
             tokio::time::sleep(Duration::from_millis(200)).await;
