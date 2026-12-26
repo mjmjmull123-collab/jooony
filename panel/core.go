@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.5.0"
+	coreTagDefault  = "core-v0.6.0"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -58,13 +58,13 @@ type jcMeta struct {
 	Name              string  `json:"name"`
 	Role              string  `json:"role"`                   // entry (Iran) | exit (foreign)
 	Mode              string  `json:"mode"`                   // direct | reverse
-	Transport         string  `json:"transport"`              // tcp | tls | httpupgrade | ws | auto | kcp | quic
-	Tls               bool    `json:"tls,omitempty"`          // unified TLS flag (0.5.0): TLS over httpupgrade; quic/kcp enforce internally
-	Profile           string  `json:"profile"`                // adaptive | balanced | gaming | throughput | stealth (+ legacy fast/extreme)
+	Transport         string  `json:"transport"`              // auto | tcp | httpupgrade | kcp (legacy: tls | ws | httpupgrade_tls | quic)
+	Tls               bool    `json:"tls,omitempty"`          // unified TLS flag: TLS over httpupgrade
+	Profile           string  `json:"profile"`                // adaptive | balanced | ultra_speed | gaming (legacy aliases normalized)
 	TunnelPort        string  `json:"tunnel_port"`            // tunnel listen port on the listener side
 	Ports             string  `json:"ports"`                  // forwarded ports spec on the dialer side
-	Protocol          string  `json:"protocol,omitempty"`     // tcp | udp | both (default tcp)
-	StripeLanes       int     `json:"stripe_lanes,omitempty"` // concurrent mux lanes 1..=8 (0 on old meta = default 4)
+	Protocol          string  `json:"protocol,omitempty"`     // always "both" (TCP+UDP); legacy tcp/udp tolerated
+	StripeLanes       int     `json:"stripe_lanes,omitempty"` // concurrent mux lanes 1..=8 (0 = auto)
 	RatioBalance      bool    `json:"ratio_balance,omitempty"`
 	TargetRxRatio     float64 `json:"target_rx_ratio,omitempty"`
 	RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour,omitempty"`
@@ -117,14 +117,12 @@ type jcConfig struct {
 }
 
 // jcNormOptions validates/normalizes optional 0.3.0 tuning fields:
-// stripe_lanes defaults to 4 and must be 1..=8; ratio_balance defaults off,
-// with target_rx_ratio 1.0 and ratio_cap_mb_per_hour 25 when enabled.
+// stripe_lanes 0 = auto (core picks per profile), 1..=8 manual; ratio_balance
+// defaults off, with target_rx_ratio 1.0 and ratio_cap_mb_per_hour 25 when
+// enabled.
 func jcNormOptions(m *jcMeta) error {
-	if m.StripeLanes == 0 {
-		m.StripeLanes = coreStripeLanesDefault
-	}
-	if m.StripeLanes < 1 || m.StripeLanes > 8 {
-		return fmt.Errorf("stripe_lanes must be between 1 and 8")
+	if m.StripeLanes < 0 || m.StripeLanes > 8 {
+		return fmt.Errorf("stripe_lanes must be between 1 and 8 (0 = auto)")
 	}
 	if m.RatioBalance {
 		if m.TargetRxRatio == 0 {
@@ -210,8 +208,8 @@ func jcDialer(role, mode string) bool {
 
 // udpOnlyTransport reports whether the tunnel carries no TCP control port, so
 // a TCP dial to the tunnel port is meaningless and would always report
-// "connection refused" (kcp / quic). For those, the health session count is
-// the truth.
+// "connection refused" (kcp, plus legacy quic metas). For those, the health
+// session count is the truth.
 func udpOnlyTransport(tr string) bool {
 	switch strings.ToLower(strings.TrimSpace(tr)) {
 	case "kcp", "quic":
@@ -220,11 +218,34 @@ func udpOnlyTransport(tr string) bool {
 	return false
 }
 
+// coreProfileAliases maps legacy profile names onto the 4 core-v0.6.0
+// profiles so old meta.json files keep working after the upgrade.
+var coreProfileAliases = map[string]string{
+	"throughput":  "ultra_speed",
+	"low_latency": "gaming",
+	"fast":        "gaming",
+	"extreme":     "ultra_speed",
+	"stealth":     "balanced",
+}
+
+// normalizeCoreProfile resolves legacy aliases; unknown names pass through
+// unchanged so validCoreProfile can reject them.
+func normalizeCoreProfile(profile string) string {
+	p := strings.ToLower(strings.TrimSpace(profile))
+	if p == "" {
+		return coreProfileDefault
+	}
+	if c, ok := coreProfileAliases[p]; ok {
+		return c
+	}
+	return p
+}
+
 // validCoreProfile reports whether the profile name is accepted by the core
-// (4 manual profiles + adaptive + legacy aliases fast/extreme).
+// (adaptive + 3 manual profiles; legacy aliases normalize onto them).
 func validCoreProfile(profile string) bool {
-	switch strings.ToLower(strings.TrimSpace(profile)) {
-	case "adaptive", "balanced", "gaming", "throughput", "stealth", "fast", "extreme":
+	switch normalizeCoreProfile(profile) {
+	case "adaptive", "balanced", "ultra_speed", "gaming":
 		return true
 	}
 	return false
@@ -316,19 +337,26 @@ func jcCDNRuleError(mode, transport string, port int, sni string) string {
 
 // buildJCConfig converts a jcMeta into the exact core/src/config.rs JSON.
 func buildJCConfig(m jcMeta, healthPort int) jcConfig {
+	tr := strings.ToLower(strings.TrimSpace(m.Transport))
+	if tr == "quic" {
+		// core-v0.6.0 removed quic; legacy quic metas keep running over kcp.
+		tr = "kcp"
+	}
 	cfg := jcConfig{
 		Role:      m.Role,
 		Mode:      m.Mode,
-		Transport: strings.ToLower(strings.TrimSpace(m.Transport)),
-		Profile:   strings.ToLower(strings.TrimSpace(m.Profile)),
+		Transport: tr,
+		Profile:   normalizeCoreProfile(m.Profile),
 		Key:       m.Key,
 		PeerKey:   m.PeerKey,
 		Psk:       m.Psk,
 		FwdListen: coreFwdListen,
-		Protocol:  m.Protocol,
-		Sni:       m.Sni,
-		WsPath:    m.WsPath,
-		Alpn:      coreALPNDefault,
+		// v1.8.7: every tunnel forwards TCP + UDP together (core-v0.6.0
+		// default "both"); legacy meta tcp/udp values are ignored.
+		Protocol: "both",
+		Sni:      m.Sni,
+		WsPath:   m.WsPath,
+		Alpn:     coreALPNDefault,
 	}
 	// CDN (orange cloud) serves TLS on its HTTPS ports: whenever SNI is set
 	// the httpupgrade/auto listener speaks TLS to Cloudflare (SNI + Host =
@@ -385,9 +413,9 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 	}
 	if m.StripeLanes > 0 {
 		cfg.StripeLanes = m.StripeLanes
-	} else {
-		cfg.StripeLanes = coreStripeLanesDefault
 	}
+	// 0 = auto: leave stripe_lanes unset so core picks per profile (gaming 1,
+	// others 4).
 	if m.RatioBalance {
 		cfg.RatioBalance = true
 		t := m.TargetRxRatio
@@ -565,7 +593,7 @@ func coreProfiles() map[string]interface{} {
 	if out, err := runCoreBin("--list-profiles"); err == nil {
 		var j map[string]interface{}
 		if json.Unmarshal([]byte(out), &j) == nil {
-			if arr, _ := j["profiles"].([]interface{}); len(arr) == 5 {
+			if arr, _ := j["profiles"].([]interface{}); len(arr) == 4 {
 				j["source"] = "binary"
 				return j
 			}
@@ -579,15 +607,14 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.5.0",
+  "core": "0.6.0",
   "profiles": [
+    {"name":"adaptive","label_en":"Adaptive","label_fa":"هوشمند (تطبیقی)","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
-    {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
-    {"name":"throughput","label_en":"Throughput","label_fa":"پهنای باند بالا / دانلود","padding":{"min":4,"max":16},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":4,"frame_size":60000,"mux":{"stream_q":256,"out_q":1024,"max_data":65536},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}},
-    {"name":"stealth","label_en":"Stealth","label_fa":"ضد-DPI سنگین","padding":{"min":32,"max":192},"fragmentation":{"chunk":512,"jitter_ms":5},"chaff":{"min_ms":15000,"max_ms":45000},"sessions":2,"frame_size":16384,"mux":{"stream_q":96,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}},
-    {"name":"adaptive","label_en":"Adaptive","label_fa":"هوشمند (تطبیقی)","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}}
+    {"name":"ultra_speed","label_en":"Ultra Speed","label_fa":"اولترا اسپید","padding":{"min":4,"max":16},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":4,"frame_size":60000,"mux":{"stream_q":256,"out_q":1024,"max_data":65536},"recommended":{"iran":{"vcpu":2,"ram_mb":1024},"exit":{"vcpu":2,"ram_mb":1024}}},
+    {"name":"gaming","label_en":"Gaming","label_fa":"گیمینگ / پینگ پایین","padding":{"min":8,"max":8},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":16384,"mux":{"stream_q":128,"out_q":512,"max_data":16384},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}}
   ],
-  "aliases": {"fast": "gaming", "extreme": "stealth"}
+  "aliases": {"throughput": "ultra_speed", "low_latency": "gaming"}
 }`
 
 // coreGenKey runs the real `jooony-core genkey` and returns its JSON.
@@ -645,10 +672,7 @@ func jcExtractGovAdaptive(hj map[string]interface{}) (map[string]interface{}, ma
 }
 
 func jcMetaLanes(m jcMeta) int {
-	if m.StripeLanes > 0 {
-		return m.StripeLanes
-	}
-	return coreStripeLanesDefault
+	return m.StripeLanes // 0 = auto (core picks per profile)
 }
 
 // jcExtractLiveExtras copies the 0.3.0 health fields (lanes, traffic, ratio,
@@ -950,7 +974,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		EntryID           string  `json:"entry_id"`
 		ExitID            string  `json:"exit_id"`
 		RegenKeys         bool    `json:"regen_keys"`
-		StripeLanes       int     `json:"stripe_lanes"`
+		StripeLanes       *int    `json:"stripe_lanes"`
 		RatioBalance      bool    `json:"ratio_balance"`
 		TargetRxRatio     float64 `json:"target_rx_ratio"`
 		RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour"`
@@ -969,27 +993,25 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	transport := strings.ToLower(strings.TrimSpace(req.Transport))
 	switch transport {
-	case "", "tcp", "tls", "httpupgrade", "ws", "kcp", "quic", "auto":
+	case "", "tcp", "auto", "httpupgrade", "kcp",
+		// legacy values accepted for existing tunnels / old clients
+		"tls", "ws", "httpupgrade_tls", "quic":
 	default:
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "transport must be tcp|tls|httpupgrade|ws|auto"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "transport must be auto|tcp|httpupgrade|kcp"})
 		return
 	}
-	profile := strings.ToLower(strings.TrimSpace(req.Profile))
-	if profile == "" {
-		profile = coreProfileDefault
-	}
+	profile := normalizeCoreProfile(req.Profile)
 	if !validCoreProfile(profile) {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "profile must be adaptive|balanced|gaming|throughput|stealth (legacy: fast|extreme)"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "profile must be adaptive|balanced|ultra_speed|gaming"})
 		return
 	}
-	protocol := strings.ToLower(strings.TrimSpace(req.Protocol))
-	if protocol == "" {
-		protocol = "tcp"
-	}
-	if protocol != "tcp" && protocol != "udp" && protocol != "both" {
+	// v1.8.7: forwarding protocol is no longer a user choice — every tunnel
+	// runs TCP + UDP together. Legacy tcp/udp/"" fields are tolerated.
+	if p := strings.ToLower(strings.TrimSpace(req.Protocol)); p != "" && p != "tcp" && p != "udp" && p != "both" {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "protocol must be tcp|udp|both"})
 		return
 	}
+	protocol := "both"
 	portNum, err := strconv.Atoi(strings.TrimSpace(req.TunnelPort))
 	if err != nil || portNum < 1 || portNum > 65535 {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "پورت تانل نامعتبر است"})
@@ -1036,18 +1058,21 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		oldLocal = om
 	}
 	opt := jcMeta{
-		StripeLanes: req.StripeLanes, RatioBalance: req.RatioBalance,
+		RatioBalance:  req.RatioBalance,
 		TargetRxRatio: req.TargetRxRatio, RatioCapMBPerHour: req.RatioCapMBPerHour,
-		Protocol: req.Protocol,
+		Protocol: "both",
+	}
+	if req.StripeLanes != nil {
+		opt.StripeLanes = *req.StripeLanes // 0 = auto
 	}
 	// Editing through an older client that omits the new fields keeps the
 	// existing values instead of resetting them.
-	if editID != "" && opt.StripeLanes == 0 && !opt.RatioBalance &&
-		opt.TargetRxRatio == 0 && opt.RatioCapMBPerHour == 0 && opt.Protocol == "" {
+	if editID != "" && req.StripeLanes == nil && !opt.RatioBalance &&
+		opt.TargetRxRatio == 0 && opt.RatioCapMBPerHour == 0 {
 		opt = jcMeta{
 			StripeLanes: oldLocal.StripeLanes, RatioBalance: oldLocal.RatioBalance,
 			TargetRxRatio: oldLocal.TargetRxRatio, RatioCapMBPerHour: oldLocal.RatioCapMBPerHour,
-			Protocol: oldLocal.Protocol,
+			Protocol: "both",
 		}
 	}
 	if err := jcNormOptions(&opt); err != nil {
@@ -1235,9 +1260,6 @@ func apiCoreApplyHandler(w http.ResponseWriter, r *http.Request) {
 		if m.Transport == "" {
 			m.Transport = old.Transport
 		}
-		if m.Protocol == "" {
-			m.Protocol = old.Protocol
-		}
 		if m.Profile == "" {
 			m.Profile = old.Profile
 		}
@@ -1250,6 +1272,8 @@ func apiCoreApplyHandler(w http.ResponseWriter, r *http.Request) {
 			m.RatioCapMBPerHour = old.RatioCapMBPerHour
 		}
 	}
+	// v1.8.7: applied configs always run TCP + UDP together.
+	m.Protocol = "both"
 	if m.Mode != "direct" && m.Mode != "reverse" {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad mode"})
 		return

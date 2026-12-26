@@ -720,7 +720,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.6</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.7</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -1067,7 +1067,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.5.0"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.6.0"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -1084,13 +1084,13 @@ details.acc[open] > summary{margin-bottom:10px}
           </div>
           <div class="field"><label data-i18n="jcName">نام</label><input id="jcName" placeholder="core1"></div>
           <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode" onchange="jcApplyTransportUI(false)"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
-          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="auto" data-i18n="jcTrAuto">auto</option><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="kcp" data-i18n="jcTrKcp">kcp (مقاوم در برابر پکت‌لاس · UDP)</option><option value="quic" data-i18n="jcTrQuic">quic (مدرن · UDP)</option></select></div>
+          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="auto" data-i18n="jcTrAuto">auto (پیشنهادی · ۹۹٪ خودکار)</option><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="kcp" data-i18n="jcTrKcp">kcp (مقاوم در برابر پکت‌لاس · UDP)</option></select></div>
 <div class="field hidden" id="jcTlsField"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="jcTlsToggle" style="width:auto;height:auto"><span data-i18n="jcTrTls">TLS</span></label><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcTlsNote">فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)</div></div>
           <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
           <div class="jc-full hint hidden" id="jcAdaptNote"></div>
           <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443" oninput="jcPortTouched=true"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
 <div class="jc-full hint hidden" id="jcPortNote" style="font-size:11.5px">پورت ۴۴۳ پیش‌فرض کلودفلر است تا نیازی به Origin Rule نباشد</div>
-          <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>          <div class="field"><label data-i18n="jcProtocol">پروتکل فوروارد</label><select id="jcProtocol"><option value="tcp" data-i18n="jcProtoTcp">TCP</option><option value="udp" data-i18n="jcProtoUdp">فقط UDP</option><option value="both" data-i18n="jcProtoBoth">هر دو TCP+UDP</option></select><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:3px" data-i18n="jcProtoHint">پیش‌فرض TCP — تونل‌های قبلی بدون این فیلد تغییری نمی‌کنند</div></div>
+          <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
           <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
           <div class="field hidden" id="jcWsField"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
           <div class="field hidden" id="jcCdnIpField"><label data-i18n="jcCdnIpL">آی‌پی تمیز کلودفلر (CDN IP — اختیاری)</label>
@@ -1110,7 +1110,7 @@ details.acc[open] > summary{margin-bottom:10px}
               <span style="font-weight:800;color:var(--accent);font-size:12.5px" data-i18n="jcAdvTitle">تنظیمات پیشرفته (اختیاری)</span>
               <span style="font-size:11px;color:var(--muted);font-weight:600">/ Advanced (Optional)</span>
             </div>
-            <div class="field"><label data-i18n="jcStripeLanes">لاین‌های موازی (۱ تا ۸)</label><input id="jcStripeLanes" type="number" min="1" max="8" step="1" value="4" dir="ltr"><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcStripeLanesHint">پیش‌فرض ۴ — پخش اتصال‌ها روی چند مسیر موازی</div></div>
+            <div class="field"><label data-i18n="jcStripeLanes">TCPMux Stripe (۱..۸ یا خودکار)</label><select id="jcStripeLanes" dir="ltr"><option value="0" data-i18n="jcStripeAuto">Auto (خودکار)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcStripeLanesHint">Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)</div></div>
           </div>
           <div class="jc-full"><button class="btn" id="jcCreateBtn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
         </div>
@@ -1366,11 +1366,11 @@ var I18N = {
     tabCore:"هسته جووونی", jcTitle:"هسته جووونی (jooony-core)", jcTarget:"هدف نصب", jcTag:"تگ انتشار (GitHub Releases)",
     jcInstall:"نصب / به‌روزرسانی", jcInstalled:"نصب‌شده", jcNotInstalled:"نصب نشده", jcInstallOk:"نصب شد ✓", jcInstalling:"در حال دانلود و نصب…",
     jcNewTitle:"+ تانل هسته جووونی جدید", jcName:"نام", jcMode:"جهت", jcDirect:"مستقیم (ایران → خارج)", jcReverse:"معکوس (خارج → ایران)",
-    jcTransport:"ترنسپورت", jcProfile:"پروفایل", jcTunPort:"پورت تانل", jcPorts:"پورت‌های فوروارد", jcSniL:"SNI (اختیاری)", jcWsL:"ws_path (اختیاری)", jcProtocol:"پروتکل فوروارد", jcProtoTcp:"TCP", jcProtoUdp:"فقط UDP", jcProtoBoth:"هر دو TCP+UDP", jcProtoHint:"پروتکل پیش‌فرض TCP؛ تونل‌های قدیمی (بدون این فیلد) تغییری نمی‌کنند",
+    jcTransport:"ترنسپورت", jcProfile:"پروفایل", jcTunPort:"پورت تانل", jcPorts:"پورت‌های فوروارد", jcSniL:"SNI (اختیاری)", jcWsL:"ws_path (اختیاری)",
     jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده",
     jcHealthBtn:"سلامت", jcDelConfirm:"تانل هسته جووونی حذف شود؟", jcSelfTarget:"همین سرور",
     jcRec:"ایران: %s هسته/%s مگ · خارج: %s هسته/%s مگ", jcNoServers:"ابتدا سرورها را در تب سرورها اضافه/ثبت کنید",
-    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto (پیشنهادی)", jcTrKcp:"kcp (مقاوم در برابر پکت‌لاس · UDP)", jcTrQuic:"quic (مدرن · UDP)", jcRandom:"🎲 تصادفی",
+    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto (پیشنهادی · ۹۹٪ خودکار)", jcTrKcp:"kcp (مقاوم در برابر پکت‌لاس · UDP)", jcRandom:"🎲 تصادفی",
     jcRandom:"🎲 تصادفی", jcTlsNote:"فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)", jcEditBtn:"ویرایش", jcSaveBtn:"ذخیره تغییرات", jcCancelEdit:"انصراف از ویرایش", jcEditMode:"حالت ویرایش: %s",
     jcRegen:"تولید مجدد کلیدها (نشست فعلی قطع می‌شود)",
     jcPingBtn:"پینگ / دسترسی", jcNoSess:"بدون نشست",
@@ -1378,8 +1378,7 @@ var I18N = {
     jcProfileNote:"پروفایل‌ها فقط این موارد را تغییر می‌دهند: Padding (طول رکورد)، Jitter (تأخیر تصادفی فرگمنت)، Fragmentation (اندازهٔ تکه‌های ارسال)، Chaff (رکورد بی‌مصرف دوره‌ای) و تعداد نشست/اندازهٔ فریم که مستقیم روی مصرف CPU/RAM اثر دارد. Mux به‌صورت داخلی در هسته فعال است و توسط همان پروفایل به‌طور خودکار تنظیم می‌شود؛ نیازی به سوییچ جداگانهٔ tcpmux/wsmux نیست.",
     jcDescBalanced:"عادی: تعادل مصرف CPU/RAM و پوشش ضد-DPI؛ Padding سبک (۱۶–۹۶ بایت) بدون فرگمنت — پیش‌فرض مناسب استفادهٔ روزمره.",
     jcDescGaming:"گیمینگ / پینگ پایین: بدون Jitter، Padding ثابت و حداقلی (۸ بایت)، بدون فرگمنت و بدون Chaff، با TCP_NODELAY — کمترین تأخیر برای بازی و تماس.",
-    jcDescThroughput:"پهنای باند بالا / دانلود: نشست/پول بیشتر (۴)، صف‌های Mux بزرگ‌تر و فریم ۶۰KB، بدون فرگمنت و Padding حداقلی — بهترین سرعت دانلود.",
-    jcDescStealth:"ضد-DPI سنگین: Padding تصادفی (۳۲–۱۹۲)، Jitter فرگمنت، فرگمنت ۵۱۲ بایتی و Chaff دوره‌ای — بیشترین مقاومت در برابر DPI با مصرف CPU/RAM بیشتر.",
+    jcDescUltraSpeed:"پهنای باند بالا / دانلود: نشست/پول بیشتر (۴)، صف‌های Mux بزرگ‌تر و فریم ۶۰KB، بدون فرگمنت و Padding حداقلی — بهترین سرعت دانلود.",
     jcDescAdaptive:"هوشمند (تطبیقی): خودکار بهترین ترکیب ترنسپورت/پروفایل را بر اساس کیفیت واقعی برای هر طرف انتخاب می‌کند.",
     jcAdaptNote:"هوشمند: به‌جای قفل دستی، سالم‌ترین ترکیب ترنسپورت/پروفایل را خودکار انتخاب می‌کند و مسیر خراب را موقتاً کنار می‌گذارد.",
     jcGovTier:"منبع", jcGovMem:"حافظه یادگیری",
@@ -1389,7 +1388,7 @@ var I18N = {
     dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
     jcCdnScanBtn:"تست اتصال CDN", jcCdnScanning:"در حال تست CDN…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
-    jcStripeLanes:"لاین‌های موازی (۱ تا ۸)", jcStripeLanesHint:"پیش‌فرض ۴ — پخش اتصال‌ها روی چند مسیر موازی", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
+    jcStripeLanes:"TCPMux Stripe (۱..۸ یا خودکار)", jcStripeLanesHint:"Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)", jcStripeAuto:"Auto (خودکار)", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
     jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
@@ -1552,11 +1551,11 @@ var I18N = {
     tabCore:"Core", jcTitle:"Jooony Core (هسته جووونی)", jcTarget:"Install target", jcTag:"Release tag (GitHub Releases)",
     jcInstall:"Install / Update", jcInstalled:"Installed", jcNotInstalled:"Not installed", jcInstallOk:"Installed ✓", jcInstalling:"Downloading & installing…",
     jcNewTitle:"+ New jooony-core tunnel", jcName:"Name", jcMode:"Direction", jcDirect:"direct (Iran → Foreign)", jcReverse:"reverse (Foreign → Iran)",
-    jcTransport:"Transport", jcProfile:"Profile", jcTunPort:"Tunnel port", jcPorts:"Forward ports", jcSniL:"SNI (optional)", jcWsL:"ws_path (optional)", jcProtocol:"Forward protocol", jcProtoTcp:"TCP", jcProtoUdp:"UDP only", jcProtoBoth:"TCP+UDP", jcProtoHint:"Default TCP; existing tunnels without this field stay unchanged",
+    jcTransport:"Transport", jcProfile:"Profile", jcTunPort:"Tunnel port", jcPorts:"Forward ports", jcSniL:"SNI (optional)", jcWsL:"ws_path (optional)",
     jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet",
     jcHealthBtn:"Health", jcDelConfirm:"Delete jooony-core tunnel?", jcSelfTarget:"This server",
     jcRec:"Iran: %s vCPU/%s MB · Exit: %s vCPU/%s MB", jcNoServers:"Register servers in the Servers tab first",
-    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto (recommended)", jcTrKcp:"kcp (loss-resilient · UDP)", jcTrQuic:"quic (modern · UDP)", jcRandom:"🎲 Random",
+    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto (recommended · 99% automatic)", jcTrKcp:"kcp (loss-resilient · UDP)", jcRandom:"🎲 Random",
     jcRandom:"🎲 Random", jcTlsNote:"Applies to httpupgrade only (SNI set → auto-enabled)", jcEditBtn:"Edit", jcSaveBtn:"Save changes", jcCancelEdit:"Cancel edit", jcEditMode:"Edit mode: %s",
     jcRegen:"Regenerate keys (drops the current session)",
     jcPingBtn:"Ping / Reachability", jcNoSess:"no session",
@@ -1564,8 +1563,7 @@ var I18N = {
     jcProfileNote:"Profiles only change: Padding (record length), Jitter (random fragment delay), Fragmentation (chunk size), Chaff (periodic dummy records), and sessions/frame size which drive CPU/RAM usage. Mux is built into the core and auto-tuned by the profile — no separate tcpmux/wsmux toggle is needed.",
     jcDescBalanced:"Balanced: CPU/RAM vs anti-DPI middle ground; light padding (16–96 B), no fragmentation — the everyday default.",
     jcDescGaming:"Gaming / low ping: zero jitter, minimal fixed padding (8 B), no fragmentation, no chaff, TCP_NODELAY — lowest latency for games and calls.",
-    jcDescThroughput:"Throughput / download: larger session pool (4), bigger Mux queues and 60KB frames, no fragmentation, minimal padding — best download speed.",
-    jcDescStealth:"Heavy anti-DPI: random padding (32–192), fragment jitter, 512 B fragmentation and periodic chaff — strongest DPI resistance at higher CPU/RAM cost.",
+    jcDescUltraSpeed:"Throughput / download: larger session pool (4), bigger Mux queues and 60KB frames, no fragmentation, minimal padding — best download speed.",
     jcDescAdaptive:"Adaptive (smart): automatically picks the healthiest transport/profile combo per peer from real observed quality.",
     jcAdaptNote:"Adaptive: picks the healthiest transport/profile combo automatically and briefly sidelines failing routes.",
     jcGovTier:"resource", jcGovMem:"learning mem",
@@ -1575,7 +1573,7 @@ var I18N = {
     dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
     jcCdnScanBtn:"Test CDN", jcCdnScanning:"Testing CDN…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
-    jcStripeLanes:"Parallel mux lanes (1–8)", jcStripeLanesHint:"Default 4 — spread connections across parallel lanes", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
+    jcStripeLanes:"TCPMux Stripe (1..8 or Auto)", jcStripeLanesHint:"Auto = per-profile default (gaming 1, others 4)", jcStripeAuto:"Auto", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
     jcCdnWarn:"⚠️ Before using: 1) orange-cloud A record → Exit IP  2) Cloudflare SSL/TLS = Full (no Origin Rule needed) 3) Allowed Cloudflare ports: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
@@ -1833,8 +1831,9 @@ function jcVal(id){ var el = document.getElementById(id); return el ? String(el.
 function jcMsg(txt, bad){ var el = document.getElementById("jcMsg"); if(!el) return; el.textContent = txt || ""; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
 function jcT(k, fb){ var d = I18N[lang] || {}; return (d[k] !== undefined) ? d[k] : fb; }
 function jcProfDesc(name){
-  var base = name === "fast" ? "gaming" : (name === "extreme" ? "stealth" : name);
-  var keys = {balanced:"jcDescBalanced", gaming:"jcDescGaming", throughput:"jcDescThroughput", stealth:"jcDescStealth", adaptive:"jcDescAdaptive"};
+  var map = {fast:"gaming", extreme:"ultra_speed", throughput:"ultra_speed", low_latency:"gaming", stealth:"balanced"};
+  var base = map[name] || name;
+  var keys = {adaptive:"jcDescAdaptive", balanced:"jcDescBalanced", ultra_speed:"jcDescUltraSpeed", gaming:"jcDescGaming"};
   return keys[base] ? jcT(keys[base], "") : "";
 }
 function jcProfHint(){
@@ -1890,23 +1889,22 @@ function jcRenderProfiles(selected){
   if(!list.length) list = (_jcProfiles || []).slice();
   if(!list.length){
     list = [
+      {name:"adaptive", label_fa:"هوشمند (تطبیقی)", label_en:"Adaptive"},
       {name:"balanced", label_fa:"عادی", label_en:"Balanced"},
-      {name:"gaming", label_fa:"گیمینگ / پینگ پایین", label_en:"Gaming"},
-      {name:"throughput", label_fa:"پهنای باند بالا / دانلود", label_en:"Throughput"},
-      {name:"stealth", label_fa:"ضد-DPI سنگین", label_en:"Stealth"},
-      {name:"adaptive", label_fa:"هوشمند (تطبیقی)", label_en:"Adaptive"}
+      {name:"ultra_speed", label_fa:"اولترا اسپید", label_en:"Ultra Speed"},
+      {name:"gaming", label_fa:"گیمینگ / پینگ پایین", label_en:"Gaming"}
     ];
   }
   var html = list.map(function(p){
     var lbl = (lang === "fa" ? (p.label_fa || p.name) : (p.label_en || p.name));
     return '<option value="' + esc(p.name) + '">' + esc(lbl) + ' (' + esc(p.name) + ')</option>';
   }).join("");
-  // legacy configs (fast / extreme) stay selectable on edit
+  // legacy configs (fast / extreme / throughput / low_latency / stealth) stay selectable on edit
   if(cur && !list.some(function(p){ return p.name === cur; })){
-    var map = {fast:"gaming", extreme:"stealth"};
+    var map = {fast:"gaming", extreme:"ultra_speed", throughput:"ultra_speed", low_latency:"gaming", stealth:"balanced"};
     var base = map[cur] || "";
     var legacy = lang === "fa"
-      ? ((cur === "fast" ? "پرسرعت" : "حداکثر قدرت") + " (قدیمی → " + base + ")")
+      ? ((cur === "fast" ? "پرسرعت" : (cur === "extreme" ? "حداکثر قدرت" : (cur === "throughput" ? "پهنای باند بالا" : (cur === "stealth" ? "ضد-DPI سنگین" : "کم‌تأخیر")))) + " (قدیمی → " + base + ")")
       : (cur + " (legacy → " + base + ")");
     html += '<option value="' + esc(cur) + '">' + esc(legacy) + '</option>';
   }
@@ -1921,11 +1919,14 @@ function jcApplyTransportUI(fill){
   var d = I18N[lang] || {};
   var sniF = document.getElementById("jcSniField"), wsF = document.getElementById("jcWsField");
   var cdnF = document.getElementById("jcCdnIpField"), cdnBox = document.getElementById("jcCdnResBox");
-  var showSni = (tr === "httpupgrade" || tr === "kcp" || tr === "quic" || tr === "auto" || tr === "ws" || tr === "tls");
-  var showWs = (tr === "httpupgrade" || tr === "ws" || tr === "auto");
+  var showSni = (tr === "httpupgrade" || tr === "httpupgrade_tls" || tr === "kcp" || tr === "auto" || tr === "ws" || tr === "tls");
+  var showWs = (tr === "httpupgrade" || tr === "httpupgrade_tls" || tr === "ws" || tr === "auto");
   var showTls = (tr === "httpupgrade");
   var tlsF = document.getElementById("jcTlsField");
   if(tlsF) tlsF.classList.toggle("hidden", !showTls);
+  // SNI set on httpupgrade → TLS auto-on.
+  var tgEl = document.getElementById("jcTlsToggle");
+  if(showTls && tgEl && String(jcVal("jcSni") || "").trim() !== "") tgEl.checked = true;
   var showCdn = (tr === "httpupgrade" && jcVal("jcMode") === "direct");
   if(sniF) sniF.classList.toggle("hidden", !showSni);
   if(wsF) wsF.classList.toggle("hidden", !showWs);
@@ -1997,10 +1998,10 @@ function cdnHint(code){
 function jcOnTransportChange(){ jcApplyTransportUI(true); }
 function jcResetForm(){
   _jcEdit = null;
-  ["jcName", "jcPort", "jcPorts", "jcProtocol", "jcSni", "jcWsPath", "jcCdnIp"].forEach(function(id){
+  ["jcName", "jcPort", "jcPorts", "jcSni", "jcWsPath", "jcCdnIp"].forEach(function(id){
     var el = document.getElementById(id); if(el) el.value = "";
   });
-  var sl = document.getElementById("jcStripeLanes"); if(sl) sl.value = "4";
+  var sl = document.getElementById("jcStripeLanes"); if(sl) sl.value = "0";
   var cr = document.getElementById("jcCdnRes"); if(cr) cr.innerHTML = "";
   var cb = document.getElementById("jcCdnResBox"); if(cb) cb.classList.add("hidden");
   var ts = document.getElementById("jcTransport"); if(ts) ts.value = "tcp";
@@ -2050,7 +2051,7 @@ function loadJCInfo(){
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.3.1", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.6.0", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -2220,21 +2221,23 @@ function jcEdit(id){
   setVal("jcName", t.name || id);
   setVal("jcPort", t.tunnel_port);
   setVal("jcPorts", t.ports);
-  setVal("jcProtocol", t.protocol || "tcp");
   setVal("jcSni", t.sni);
   setVal("jcCdnIp", t.cdn_ip || "");
   setVal("jcWsPath", t.ws_path);
-  setVal("jcStripeLanes", String(t.stripe_lanes || 4));
+  setVal("jcStripeLanes", String(t.stripe_lanes != null ? t.stripe_lanes : 0));
   var ms = document.getElementById("jcMode");
   if(ms) ms.value = (t.mode === "reverse") ? "reverse" : "direct";
   var ts = document.getElementById("jcTransport");
   if(ts){
-    if(t.transport === "ws") jcEnsureOption(ts, "ws", "ws (legacy)");
-    ts.value = t.transport || "tcp";
-    if(ts.value !== (t.transport || "tcp")) ts.value = "tcp";
+    var trv = t.transport || "tcp";
+    if(trv !== "ws" && trv !== "quic" && trv !== "tls" && trv !== "httpupgrade_tls" && trv !== "auto" && trv !== "tcp" && trv !== "httpupgrade" && trv !== "kcp") trv = "tcp";
+    var has = false;
+    for(var i = 0; i < ts.options.length; i++){ if(ts.options[i].value === trv) has = true; }
+    if(!has) jcEnsureOption(ts, trv, trv + " (legacy)");
+    ts.value = trv;
   }
   var tg = document.getElementById("jcTlsToggle");
-  if(tg) tg.checked = (t.transport === "httpupgrade" && t.tls === true);
+  if(tg) tg.checked = (t.transport === "httpupgrade" && (t.tls === true || String(t.sni || "").trim() !== ""));
   jcRenderProfiles(t.profile || "balanced");
   var selfNode = (_serversCache || []).filter(function(n){ return n && n.is_self; })[0];
   var selfID = selfNode ? selfNode.id : "";
@@ -2266,12 +2269,12 @@ function jcCreate(btn){
   var body = {
     id: _jcEdit || "",
     name: jcVal("jcName"), mode: jcVal("jcMode"), transport: tr,
-    profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"), protocol: jcVal("jcProtocol"),
+    profile: jcVal("jcProfile"), tunnel_port: jcVal("jcPort"), ports: jcVal("jcPorts"),
     sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
     cdn_ip: (tr === "httpupgrade" && jcVal("jcMode") === "direct") ? jcVal("jcCdnIp") : "",
-    tls: (tr === "httpupgrade") ? (document.getElementById("jcTlsToggle") ? document.getElementById("jcTlsToggle").checked : false) : false,
+    tls: (tr === "httpupgrade") ? ((document.getElementById("jcTlsToggle") ? document.getElementById("jcTlsToggle").checked : false) || (jcVal("jcSni").trim() !== "")) : false,
     entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
-    stripe_lanes: parseInt(jcVal("jcStripeLanes"), 10) || 4,
+    stripe_lanes: parseInt(jcVal("jcStripeLanes"), 10) || 0,
     regen_keys: !!(_jcEdit && rg && rg.checked)
   };
   if(btn) btn.disabled = true;
@@ -2519,7 +2522,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.6";
+var panelVersion = "1.8.7";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
