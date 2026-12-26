@@ -208,6 +208,18 @@ func jcDialer(role, mode string) bool {
 	return (role == "entry" && mode == "direct") || (role == "exit" && mode == "reverse")
 }
 
+// udpOnlyTransport reports whether the tunnel carries no TCP control port, so
+// a TCP dial to the tunnel port is meaningless and would always report
+// "connection refused" (kcp / quic). For those, the health session count is
+// the truth.
+func udpOnlyTransport(tr string) bool {
+	switch strings.ToLower(strings.TrimSpace(tr)) {
+	case "kcp", "quic":
+		return true
+	}
+	return false
+}
+
 // validCoreProfile reports whether the profile name is accepted by the core
 // (4 manual profiles + adaptive + legacy aliases fast/extreme).
 func validCoreProfile(profile string) bool {
@@ -1415,9 +1427,12 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	out["sessions"] = sessions
 	dialer := jcDialer(meta.Role, meta.Mode)
+	// kcp/quic carry no TCP control port: a TCP dial to the tunnel port
+	// always fails ("connection refused"), so skip it and trust health.
+	udpOnly := udpOnlyTransport(meta.Transport)
 	var tcpOK bool
 	var tcpErr string
-	if dialer {
+	if dialer && !udpOnly {
 		// With a CDN IP the real dial target is cdn_ip:tunnel_port, not the
 		// exit's raw IP — probing PeerIP flipped ping red/amber whenever
 		// cdn_ip was toggled, even though the tunnel dials the CDN.
@@ -1436,7 +1451,7 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 			_ = conn.Close()
 			tcpOK = true
 		}
-	} else {
+	} else if !udpOnly {
 		local := net.JoinHostPort("127.0.0.1", meta.TunnelPort)
 		out["target"] = local
 		if conn, err := net.DialTimeout("tcp", local, 2*time.Second); err != nil {
@@ -1453,17 +1468,25 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	verdict := "stopped"
 	if active {
-		switch {
-		case sessions > 0:
-			verdict = "ok"
-		case dialer && tcpOK:
-			verdict = "handshake"
-		case dialer:
-			verdict = "unreachable"
-		case tcpOK:
-			verdict = "waiting_peer"
-		default:
-			verdict = "listen_failed"
+		if udpOnly {
+			// kcp/quic have no TCP control port: the health session count is
+			// the truth; a TCP dial would always report refused.
+			if sessions > 0 {
+				verdict = "ok"
+			}
+		} else {
+			switch {
+			case sessions > 0:
+				verdict = "ok"
+			case dialer && tcpOK:
+				verdict = "handshake"
+			case dialer:
+				verdict = "unreachable"
+			case tcpOK:
+				verdict = "waiting_peer"
+			default:
+				verdict = "listen_failed"
+			}
 		}
 	}
 	out["verdict"] = verdict
