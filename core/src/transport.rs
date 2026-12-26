@@ -1276,14 +1276,24 @@ mod tests {
             let n = io.read(&mut buf).await.unwrap();
             io.write_all(&buf[..n]).await.unwrap();
             io.flush().await.unwrap();
+            // graceful FIN + keep the connection alive until the peer reads
+            let _ = io.shutdown().await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
         });
         let client = tokio::spawn(async move {
             let mut io = tr.dial(&addr).await.unwrap();
             io.write_all(b"hello-quic").await.unwrap();
             io.flush().await.unwrap();
+            let mut got = Vec::new();
             let mut buf = [0u8; 64];
-            let n = io.read(&mut buf).await.unwrap();
-            buf[..n].to_vec()
+            while got.len() < b"hello-quic".len() {
+                let n = io.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+            }
+            got
         });
         let got = tokio::time::timeout(Duration::from_secs(15), client)
             .await
