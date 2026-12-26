@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.6.0"
+	coreTagDefault  = "core-v0.6.1"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -607,7 +607,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.6.0",
+  "core": "0.6.1",
   "profiles": [
     {"name":"adaptive","label_en":"Adaptive","label_fa":"هوشمند (تطبیقی)","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -1177,8 +1177,22 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	rj, rerr := nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
-		map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
+	var rj map[string]interface{}
+	var rerr string
+	// v1.8.8: retry the peer apply so a transient failure cannot leave entry
+	// and exit on divergent transports (e.g. auto/TCP vs kcp/UDP), which
+	// silently breaks the tunnel and UDP forwarding.
+	backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
+	for attempt := 0; attempt <= len(backoffs); attempt++ {
+		rj, rerr = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
+			map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
+		if rerr == "" {
+			break
+		}
+		if attempt < len(backoffs) {
+			time.Sleep(backoffs[attempt])
+		}
+	}
 	if rerr != "" {
 		if editID == "" {
 			_ = removeJCLocal(id)
@@ -1186,7 +1200,9 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 			_, _ = applyJCLocal(id, oldLocal)
 		}
 		writeJSON(w, map[string]interface{}{
-			"ok": false, "error": "remote node: " + rerr, "id": id,
+			"ok":          false,
+			"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
+			"id":          id,
 			"remote_node": nodeStr(remoteNode, "name"),
 		})
 		return

@@ -2,6 +2,18 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.8.8 — jooony-panel v1.8.8
+
+- **Peer apply retried + honest failure**: remote `/api/core/tunnels/apply` now retries twice (2s/6s backoff) before giving up; on persistent failure the panel returns a clear "peer out of sync" error instead of silently leaving entry and exit on divergent transports (which broke tunnel handshakes and UDP forwarding).
+- **Default core tag bumped to core-v0.6.1** (binary install, fallback profiles JSON).
+
+## core-v0.6.1 — jooony-core (جووونی‌کور)
+
+- **Real UDP sessions**: the entry now keeps ONE persistent mux UDP stream per client SocketAddr with concurrent send/receive loops — datagrams are no longer serialized behind a 5s reply wait, so multi-packet handshakes (WireGuard, Hysteria2/QUIC) flow instead of stalling.
+- **Stable exit source port**: the exit binds ONE UdpSocket per UDP stream for the whole session (evicted after 60s idle) — stateful local services (WireGuard, Hysteria2/QUIC, xray) always see the same source port per client session and stop dropping packets as "new peers".
+- **E2E regression test** `loopback_udp_multipacket_session`: direct AND reverse, protocol="both", transport=tcp (auto chain[0]), profile=adaptive; 5 back-to-back datagrams (148 B + 1300 B mix) all echoed intact with the exit mock service seeing one consistent source port.
+- CI GREEN (52 passed / 0 failed); jooony-core-linux-amd64 + jooony-core-linux-arm64 released.
+
 ## panel v1.8.7 — jooony-panel v1.8.7
 
 - **Forwarding protocol forced to "both" (TCP+UDP)** on every tunnel in direct & reverse — the manual protocol dropdown is gone; legacy meta values tcp/udp/empty are tolerated without error.

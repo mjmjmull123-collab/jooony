@@ -720,7 +720,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.7</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.8.8</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -1067,7 +1067,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.6.0"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.6.1"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
           <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
@@ -2051,7 +2051,7 @@ function loadJCInfo(){
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.6.0", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.6.1", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -2522,7 +2522,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.7";
+var panelVersion = "1.8.8";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
