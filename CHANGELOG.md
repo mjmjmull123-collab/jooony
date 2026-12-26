@@ -2,6 +2,31 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.8.7 — jooony-panel v1.8.7
+
+- **Forwarding protocol forced to "both" (TCP+UDP)** on every tunnel in direct & reverse — the manual protocol dropdown is gone; legacy meta values tcp/udp/empty are tolerated without error.
+- **Clean transport menu**: auto (recommended), tcp, httpupgrade (+TLS toggle, auto-enabled when SNI is set), kcp; quic removed from the UI (legacy quic/tls/ws/httpupgrade_tls metas stay compatible and are normalized).
+- **4 final profiles**: adaptive (default), balanced, ultra_speed, gaming; legacy aliases throughput/low_latency/fast/extreme/stealth normalize cleanly.
+- **TCPMux Stripe**: Auto (0) or 1..8 exposed in create/edit; Auto leaves stripe_lanes unset so core picks per profile (gaming 1, others 4).
+- **publish.sh fixed**: release `tag_name` always carries the leading `v` (e.g. `v1.8.7`, matching the git tag); release body references core-v0.6.0.
+
+## core-v0.6.0 — jooony-core (جووونی‌کور)
+
+- **Always-on TCP+UDP ("both")** forwarding by default for all transports (tcp, httpupgrade, kcp, auto) in both direct & reverse modes; legacy explicit "tcp"/"udp" values still parse cleanly.
+- **Reverse UDP-forward fixed** — entry-side session lookup for reverse-mode datagrams; per-stream UDP kind tag (stream-id bit 1) keeps TCP reliable under "both".
+- **quic/quinn removed entirely** (3 transports + auto).
+- **4 profiles**: adaptive (default), balanced, ultra_speed, gaming; aliases throughput→ultra_speed, low_latency→gaming.
+- `DEFAULT_FWD_LISTEN = "0.0.0.0"`; `stripe_lanes` manual 1..=8 or auto; protocol default "both".
+- CI GREEN (51 passed / 0 failed); jooony-core-linux-amd64 + jooony-core-linux-arm64 released.
+
+## panel v1.8.6 — UDP/kcp ping check fix
+
+## core-v0.5.1 — reverse TCP listener 0.0.0.0 fix
+
+## panel v1.8.5 & core-v0.5.0 — kcp + tls toggle + live status
+
+## panel v1.8.4 — Warm Daylight mobile UI polish
+
 ## v1.7.0 (panel) + core-v0.3.0 — Living jooony-core (phase 2)
 
 - **TCPMux striping / multi-lane** — every tunnel now spreads new user streams across up to 8 encrypted mux lanes (`stripe_lanes`, default 4 for balanced/throughput/adaptive, 1 for gaming/stealth; legacy configs keep their old behavior). Lanes are chosen least-loaded with a round-robin tie-break so one heavy download cannot pin latency for other users. Each lane keeps full end-to-end Noise IK encryption and works on any Linux kernel (no kernel 6.6+ requirement).
