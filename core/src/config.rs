@@ -12,7 +12,7 @@ pub const DEFAULT_ALPN: &str = "http/1.1";
 pub const DEFAULT_FWD_LISTEN: &str = "0.0.0.0";
 
 fn d_profile() -> String {
-    "balanced".into()
+    "adaptive".into()
 }
 fn d_sni() -> String {
     DEFAULT_SNI.into()
@@ -124,7 +124,7 @@ pub struct Config {
     #[serde(default)]
     pub state_dir: String,
     /// concurrent mux lanes per tunnel: 0 = profile default (4 for balanced/
-    /// throughput/adaptive, 1 for gaming/stealth); explicit allowed 1..=8.
+    /// ultra_speed/adaptive, 1 for gaming); explicit allowed 1..=8.
     #[serde(default)]
     pub stripe_lanes: u8,
     /// optional traffic-ratio balancing on Entry (OFF by default)
@@ -155,7 +155,7 @@ impl Config {
         self.transport_names()?;
         if crate::profiles::get(&self.profile).is_none() {
             bail!(
-                "unknown profile '{}' (adaptive|balanced|gaming|throughput|stealth; aliases: fast, extreme)",
+                "unknown profile '{}' (adaptive|balanced|ultra_speed|gaming; aliases: throughput, low_latency)",
                 self.profile
             );
         }
@@ -214,11 +214,11 @@ impl Config {
     }
 
     /// Effective mux lane count: explicit stripe_lanes (1..=8) or the profile
-    /// default (4 for balanced/throughput/adaptive, 1 for gaming/stealth).
+    /// default (4 for balanced/ultra_speed/adaptive, 1 for gaming).
     pub fn effective_lanes(&self, profile_name: &str) -> usize {
         if self.stripe_lanes == 0 {
             match profile_name {
-                "gaming" | "stealth" => 1,
+                "gaming" => 1,
                 _ => 4,
             }
         } else {
@@ -265,7 +265,7 @@ impl Config {
             }
         }
         fn allowed(n: &str) -> bool {
-            matches!(n, "tcp" | "tls" | "httpupgrade" | "ws" | "kcp" | "quic")
+            matches!(n, "tcp" | "tls" | "httpupgrade" | "ws" | "kcp")
         }
         let t = norm(&self.transport);
         if t == "auto" {
@@ -282,7 +282,7 @@ impl Config {
             }
             for n in &names {
                 if !allowed(n) {
-                    bail!("unknown transport '{n}' in chain (tcp|tls|httpupgrade|kcp|quic|ws)");
+                    bail!("unknown transport '{n}' in chain (tcp|tls|httpupgrade|kcp|ws)");
                 }
             }
             Ok(names)
@@ -290,7 +290,7 @@ impl Config {
             Ok(vec![t])
         } else {
             bail!(
-                "unknown transport '{}' (tcp|tls|httpupgrade|kcp|quic|ws|auto)",
+                "unknown transport '{}' (tcp|tls|httpupgrade|kcp|ws|auto)",
                 self.transport
             );
         }
@@ -505,10 +505,9 @@ mod tests {
         assert_eq!(cfg.target_rx_ratio, 1.0);
         assert_eq!(cfg.ratio_cap_mb_per_hour, 25);
         assert_eq!(cfg.effective_lanes("balanced"), 4);
-        assert_eq!(cfg.effective_lanes("throughput"), 4);
+        assert_eq!(cfg.effective_lanes("ultra_speed"), 4);
         assert_eq!(cfg.effective_lanes("adaptive"), 4);
         assert_eq!(cfg.effective_lanes("gaming"), 1);
-        assert_eq!(cfg.effective_lanes("stealth"), 1);
         cfg.validate().unwrap();
 
         // explicit lanes 1..=8 accepted, 1 still valid, >8 rejected
@@ -602,7 +601,7 @@ mod tests {
         }));
         assert!(!plain.is_httpupgrade_tls());
 
-        // kcp and quic accepted, including in an auto chain
+        // kcp accepted, including in an auto chain
         let kcp = base_cfg(serde_json::json!({
             "role": "entry", "mode": "direct", "transport": "kcp",
             "listen": "", "peer": "1.2.3.4:8443",
@@ -610,22 +609,15 @@ mod tests {
         }));
         assert_eq!(kcp.transport_names().unwrap(), vec!["kcp".to_string()]);
         kcp.validate().unwrap();
-        let quic = base_cfg(serde_json::json!({
-            "role": "entry", "mode": "direct", "transport": "quic",
-            "listen": "", "peer": "1.2.3.4:8443",
-            "key": "k", "peer_key": "p", "fwd_ports": "8080"
-        }));
-        assert_eq!(quic.transport_names().unwrap(), vec!["quic".to_string()]);
-        quic.validate().unwrap();
         let chain = base_cfg(serde_json::json!({
             "role": "entry", "mode": "direct", "transport": "auto",
-            "chain": ["httpupgrade_tls", "kcp", "quic"],
+            "chain": ["httpupgrade_tls", "kcp"],
             "listen": "", "peer": "1.2.3.4:8443",
             "key": "k", "peer_key": "p", "fwd_ports": "8080"
         }));
         assert_eq!(
             chain.transport_names().unwrap(),
-            vec!["httpupgrade".to_string(), "kcp".to_string(), "quic".to_string()]
+            vec!["httpupgrade".to_string(), "kcp".to_string()]
         );
         assert!(chain.is_httpupgrade_tls());
         chain.validate().unwrap();

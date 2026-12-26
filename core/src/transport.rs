@@ -1,5 +1,5 @@
 //! Outer transport layer: `Transport` trait + tcp / tls / httpupgrade / ws / auto.
-//! New transports (quic, dns, icmp, xdp) plug in by implementing `Transport`
+//! New transports (dns, icmp, xdp) plug in by implementing `Transport`
 //! and adding one match arm in `build()`.
 
 use anyhow::{bail, Context, Result};
@@ -817,188 +817,6 @@ impl Transport for KcpTransport {
     }
 }
 
-// ---------------------------------------------------------------- quic
-
-const QUIC_ALPN: &[u8] = b"jooony-quic";
-
-fn quic_transport_cfg() -> quinn::TransportConfig {
-    // Bounded for the Resource Governor: <=8 bidi streams per connection, no
-    // uni streams, 30 s idle timeout.
-    let mut t = quinn::TransportConfig::default();
-    t.max_concurrent_bidi_streams(8u32.into());
-    t.max_concurrent_uni_streams(0u32.into());
-    if let Ok(idle) = Duration::from_secs(30).try_into() {
-        t.max_idle_timeout(Some(idle));
-    }
-    t
-}
-
-pub struct QuicTransport {
-    sni: String,
-    server_config: quinn::ServerConfig,
-    client_config: quinn::ClientConfig,
-}
-
-struct QuicStream {
-    _endpoint: quinn::Endpoint,
-    _conn: quinn::Connection,
-    send: quinn::SendStream,
-    recv: quinn::RecvStream,
-}
-
-impl AsyncRead for QuicStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskCtx<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        // Fully qualified: quinn's inherent poll_read has a different error type.
-        AsyncRead::poll_read(Pin::new(&mut self.recv), cx, buf)
-    }
-}
-
-impl AsyncWrite for QuicStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut TaskCtx<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        // Fully qualified: quinn's inherent poll_write returns quinn::WriteError.
-        AsyncWrite::poll_write(Pin::new(&mut self.send), cx, buf)
-    }
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
-        AsyncWrite::poll_flush(Pin::new(&mut self.send), cx)
-    }
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut TaskCtx<'_>) -> Poll<io::Result<()>> {
-        AsyncWrite::poll_shutdown(Pin::new(&mut self.send), cx)
-    }
-}
-
-struct QuicL {
-    endpoint: quinn::Endpoint,
-}
-
-impl ListenerInner for QuicL {
-    fn accept<'a>(&'a mut self) -> BoxFuture<'a, io::Result<BoxIo>> {
-        Box::pin(async move {
-            let incoming = self.endpoint.accept().await.ok_or_else(|| {
-                io::Error::new(io::ErrorKind::Other, "quic endpoint closed")
-            })?;
-            let conn = incoming.await.map_err(|e| {
-                io::Error::new(io::ErrorKind::Other, format!("quic accept: {e}"))
-            })?;
-            let (send, recv) = conn.accept_bi().await.map_err(|e| {
-                io::Error::new(io::ErrorKind::Other, format!("quic accept_bi: {e}"))
-            })?;
-            Ok(BoxIo::new(QuicStream {
-                _endpoint: self.endpoint.clone(),
-                _conn: conn,
-                send,
-                recv,
-            }))
-        })
-    }
-}
-
-impl QuicTransport {
-    pub fn new(cfg: &Config) -> Result<Self> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let sni = if cfg.sni.trim().is_empty() {
-            "localhost".to_string()
-        } else {
-            cfg.sni.trim().to_string()
-        };
-        // Server cert: provided PEM pair, else ephemeral self-signed. Inner
-        // Noise IK remains the real identity check.
-        let (certs, key) = if !cfg.tls_cert.trim().is_empty() && !cfg.tls_key.trim().is_empty() {
-            load_cert_key(cfg.tls_cert.trim(), cfg.tls_key.trim())?
-        } else {
-            let ck = rcgen::generate_simple_self_signed(vec![sni.clone(), "localhost".to_string()])
-                .context("quic self-signed cert")?;
-            let cert = ck.cert.der().clone();
-            let key = rustls::pki_types::PrivateKeyDer::Pkcs8(ck.key_pair.serialize_der().into());
-            (vec![cert], key)
-        };
-        let mut sc = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(certs, key)
-            .context("quic server config")?;
-        sc.alpn_protocols = vec![QUIC_ALPN.to_vec()];
-        let qsc = quinn::crypto::rustls::QuicServerConfig::try_from(sc)
-            .map_err(|e| anyhow::anyhow!("quic server config: {e}"))?;
-        let mut server_config = quinn::ServerConfig::with_crypto(Arc::new(qsc));
-        server_config.transport = Arc::new(quic_transport_cfg());
-
-        // Client: accept any cert (Noise authenticates) + matching ALPN.
-        let provider = rustls::crypto::ring::default_provider();
-        let mut cc = rustls::ClientConfig::builder()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AcceptAny { provider }))
-            .with_no_client_auth();
-        cc.alpn_protocols = vec![QUIC_ALPN.to_vec()];
-        let qcc = quinn::crypto::rustls::QuicClientConfig::try_from(cc)
-            .map_err(|e| anyhow::anyhow!("quic client config: {e}"))?;
-        let mut client_config = quinn::ClientConfig::new(Arc::new(qcc));
-        client_config.transport_config(Arc::new(quic_transport_cfg()));
-
-        Ok(QuicTransport {
-            sni,
-            server_config,
-            client_config,
-        })
-    }
-}
-
-impl Transport for QuicTransport {
-    fn name(&self) -> &'static str {
-        "quic"
-    }
-    fn dial<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<BoxIo>> {
-        Box::pin(async move {
-            let sa = resolve_udp(addr).await?;
-            let bind: SocketAddr = if sa.is_ipv4() {
-                "0.0.0.0:0".parse().unwrap()
-            } else {
-                "[::]:0".parse().unwrap()
-            };
-            let mut endpoint = quinn::Endpoint::client(bind).map_err(|e| {
-                io::Error::new(io::ErrorKind::Other, format!("quic endpoint: {e}"))
-            })?;
-            endpoint.set_default_client_config(self.client_config.clone());
-            let conn = endpoint
-                .connect(sa, &self.sni)
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("quic connect: {e}")))?
-                .await
-                .map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("quic handshake: {e}"))
-                })?;
-            let (send, recv) = conn.open_bi().await.map_err(|e| {
-                io::Error::new(io::ErrorKind::Other, format!("quic open_bi: {e}"))
-            })?;
-            Ok(BoxIo::new(QuicStream {
-                _endpoint: endpoint,
-                _conn: conn,
-                send,
-                recv,
-            }))
-        })
-    }
-    fn listen<'a>(&'a self, addr: &'a str) -> BoxFuture<'a, io::Result<Listener>> {
-        Box::pin(async move {
-            let sa: SocketAddr = addr.parse().map_err(|_| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("quic listen addr: {addr}"),
-                )
-            })?;
-            let endpoint = quinn::Endpoint::server(self.server_config.clone(), sa).map_err(|e| {
-                io::Error::new(io::ErrorKind::Other, format!("quic server bind: {e}"))
-            })?;
-            Ok(Listener(Box::new(QuicL { endpoint })))
-        })
-    }
-}
-
 // ---------------------------------------------------------------- auto
 
 pub struct AutoTransport {
@@ -1059,7 +877,6 @@ pub fn build(cfg: &Config, names: &[String]) -> Result<Arc<dyn Transport>> {
             "httpupgrade" | "httpupgrade_tls" => Arc::new(HttpUpgrade::new(cfg)?),
             "ws" => Arc::new(WsTransport::new(cfg)),
             "kcp" => Arc::new(KcpTransport),
-            "quic" => Arc::new(QuicTransport::new(cfg)?),
             other => bail!("unknown transport '{other}'"),
         };
         chain.push(t);
@@ -1249,57 +1066,6 @@ mod tests {
             .expect("kcp timed out")
             .unwrap();
         assert_eq!(&got, b"hello-kcp");
-        let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
-    }
-
-    /// QUIC transport: real loopback UDP roundtrip (quinn + rustls ring).
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn quic_loopback_roundtrip() {
-        let (private, public) = crate::secure::keypair().unwrap();
-        let cfg: Config = serde_json::from_value(serde_json::json!({
-            "role": "exit", "mode": "direct", "transport": "quic",
-            "listen": "127.0.0.1:1", "peer": "",
-            "key": crate::secure::b64(&private),
-            "peer_key": crate::secure::b64(&public),
-            "sni": "localhost"
-        }))
-        .unwrap();
-        let tr = QuicTransport::new(&cfg).unwrap();
-        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        let port = probe.local_addr().unwrap().port();
-        drop(probe);
-        let addr = format!("127.0.0.1:{port}");
-        let mut listener = tr.listen(&addr).await.unwrap();
-        let server = tokio::spawn(async move {
-            let mut io = listener.accept().await.unwrap();
-            let mut buf = [0u8; 64];
-            let n = io.read(&mut buf).await.unwrap();
-            io.write_all(&buf[..n]).await.unwrap();
-            io.flush().await.unwrap();
-            // graceful FIN + keep the connection alive until the peer reads
-            let _ = io.shutdown().await;
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        });
-        let client = tokio::spawn(async move {
-            let mut io = tr.dial(&addr).await.unwrap();
-            io.write_all(b"hello-quic").await.unwrap();
-            io.flush().await.unwrap();
-            let mut got = Vec::new();
-            let mut buf = [0u8; 64];
-            while got.len() < b"hello-quic".len() {
-                let n = io.read(&mut buf).await.unwrap();
-                if n == 0 {
-                    break;
-                }
-                got.extend_from_slice(&buf[..n]);
-            }
-            got
-        });
-        let got = tokio::time::timeout(Duration::from_secs(15), client)
-            .await
-            .expect("quic timed out")
-            .unwrap();
-        assert_eq!(&got, b"hello-quic");
         let _ = tokio::time::timeout(Duration::from_secs(5), server).await;
     }
 }

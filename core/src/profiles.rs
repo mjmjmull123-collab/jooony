@@ -28,88 +28,7 @@ pub struct Profile {
     pub exit_ram_mb: u32,
 }
 
-pub const PROFILES: [Profile; 5] = [
-    Profile {
-        name: "balanced",
-        label_en: "Balanced",
-        label_fa: "عادی",
-        padding_min: 16,
-        padding_max: 96,
-        fragment: 0,
-        fragment_jitter_ms: 0,
-        chaff_min_ms: 0,
-        chaff_max_ms: 0,
-        sessions: 2,
-        frame_size: 32768,
-        stream_q: 128,
-        out_q: 512,
-        max_data: 32768,
-        iran_vcpu: 1,
-        iran_ram_mb: 512,
-        exit_vcpu: 1,
-        exit_ram_mb: 512,
-    },
-    Profile {
-        name: "gaming",
-        label_en: "Gaming",
-        label_fa: "گیمینگ / پینگ پایین",
-        // fixed minimal padding, zero jitter, no fragmentation, no chaff
-        padding_min: 8,
-        padding_max: 8,
-        fragment: 0,
-        fragment_jitter_ms: 0,
-        chaff_min_ms: 0,
-        chaff_max_ms: 0,
-        sessions: 2,
-        frame_size: 16384,
-        stream_q: 128,
-        out_q: 512,
-        max_data: 16384,
-        iran_vcpu: 1,
-        iran_ram_mb: 512,
-        exit_vcpu: 1,
-        exit_ram_mb: 512,
-    },
-    Profile {
-        name: "throughput",
-        label_en: "Throughput",
-        label_fa: "پهنای باند بالا / دانلود",
-        padding_min: 4,
-        padding_max: 16,
-        fragment: 0,
-        fragment_jitter_ms: 0,
-        chaff_min_ms: 0,
-        chaff_max_ms: 0,
-        sessions: 4,
-        frame_size: 60000,
-        stream_q: 256,
-        out_q: 1024,
-        max_data: 65536,
-        iran_vcpu: 2,
-        iran_ram_mb: 1024,
-        exit_vcpu: 2,
-        exit_ram_mb: 1024,
-    },
-    Profile {
-        name: "stealth",
-        label_en: "Stealth",
-        label_fa: "ضد-DPI سنگین",
-        padding_min: 32,
-        padding_max: 192,
-        fragment: 512,
-        fragment_jitter_ms: 5,
-        chaff_min_ms: 15000,
-        chaff_max_ms: 45000,
-        sessions: 2,
-        frame_size: 16384,
-        stream_q: 96,
-        out_q: 512,
-        max_data: 16384,
-        iran_vcpu: 2,
-        iran_ram_mb: 1024,
-        exit_vcpu: 2,
-        exit_ram_mb: 1024,
-    },
+pub const PROFILES: [Profile; 4] = [
     Profile {
         name: "adaptive",
         label_en: "Adaptive",
@@ -133,10 +52,72 @@ pub const PROFILES: [Profile; 5] = [
         exit_vcpu: 1,
         exit_ram_mb: 512,
     },
+    Profile {
+        name: "balanced",
+        label_en: "Balanced",
+        label_fa: "عادی",
+        padding_min: 16,
+        padding_max: 96,
+        fragment: 0,
+        fragment_jitter_ms: 0,
+        chaff_min_ms: 0,
+        chaff_max_ms: 0,
+        sessions: 2,
+        frame_size: 32768,
+        stream_q: 128,
+        out_q: 512,
+        max_data: 32768,
+        iran_vcpu: 1,
+        iran_ram_mb: 512,
+        exit_vcpu: 1,
+        exit_ram_mb: 512,
+    },
+    Profile {
+        name: "ultra_speed",
+        label_en: "Ultra Speed",
+        label_fa: "اولترا اسپید",
+        // Max bandwidth: larger buffers, more sessions, no padding/frag/chaff
+        padding_min: 4,
+        padding_max: 16,
+        fragment: 0,
+        fragment_jitter_ms: 0,
+        chaff_min_ms: 0,
+        chaff_max_ms: 0,
+        sessions: 4,
+        frame_size: 60000,
+        stream_q: 256,
+        out_q: 1024,
+        max_data: 65536,
+        iran_vcpu: 2,
+        iran_ram_mb: 1024,
+        exit_vcpu: 2,
+        exit_ram_mb: 1024,
+    },
+    Profile {
+        name: "gaming",
+        label_en: "Gaming",
+        label_fa: "گیمینگ / پینگ پایین",
+        // Lowest ping: fixed minimal padding, zero jitter, no fragmentation, no chaff
+        padding_min: 8,
+        padding_max: 8,
+        fragment: 0,
+        fragment_jitter_ms: 0,
+        chaff_min_ms: 0,
+        chaff_max_ms: 0,
+        sessions: 2,
+        frame_size: 16384,
+        stream_q: 128,
+        out_q: 512,
+        max_data: 16384,
+        iran_vcpu: 1,
+        iran_ram_mb: 512,
+        exit_vcpu: 1,
+        exit_ram_mb: 512,
+    },
 ];
 
 /// Legacy profile names kept as aliases so old configs never crash.
-const ALIASES: [(&str, &str); 2] = [("fast", "gaming"), ("extreme", "stealth")];
+const ALIASES: [(&str, &str); 2] = [("throughput", "ultra_speed"), ("low_latency", "gaming")];
 
 pub fn get(name: &str) -> Option<&'static Profile> {
     let n = name.trim().to_ascii_lowercase();
@@ -243,7 +224,7 @@ pub fn list_json() -> String {
     serde_json::to_string_pretty(&json!({
         "core": crate::VERSION,
         "profiles": profiles,
-        "aliases": {"fast": "gaming", "extreme": "stealth"}
+        "aliases": {"throughput": "ultra_speed", "low_latency": "gaming"}
     }))
     .unwrap_or_else(|_| "{}".to_string())
 }
@@ -256,11 +237,11 @@ mod tests {
     fn profile_metadata() {
         let j: serde_json::Value = serde_json::from_str(&list_json()).unwrap();
         let arr = j["profiles"].as_array().unwrap();
-        assert_eq!(arr.len(), 5);
+        assert_eq!(arr.len(), 4);
         let names: Vec<&str> = arr.iter().map(|p| p["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            vec!["balanced", "gaming", "throughput", "stealth", "adaptive"]
+            vec!["adaptive", "balanced", "ultra_speed", "gaming"]
         );
         assert_eq!(get("adaptive").unwrap().label_fa, "هوشمند (تطبیقی)");
         for p in arr {
@@ -274,35 +255,34 @@ mod tests {
 
     #[test]
     fn legacy_aliases_map() {
-        assert_eq!(get("fast").unwrap().name, "gaming");
-        assert_eq!(get("extreme").unwrap().name, "stealth");
-        assert_eq!(get(" Fast ").unwrap().name, "gaming");
+        assert_eq!(get("throughput").unwrap().name, "ultra_speed");
+        assert_eq!(get("low_latency").unwrap().name, "gaming");
+        assert_eq!(get(" Throughput ").unwrap().name, "ultra_speed");
     }
 
     #[test]
     fn profiles_are_distinct() {
+        let adaptive = get("adaptive").unwrap();
         let balanced = get("balanced").unwrap();
+        let ultra_speed = get("ultra_speed").unwrap();
         let gaming = get("gaming").unwrap();
-        let throughput = get("throughput").unwrap();
-        let stealth = get("stealth").unwrap();
         // gaming: fixed minimal padding, no jitter, no fragmentation, no chaff
         assert_eq!(gaming.padding_min, gaming.padding_max);
         assert!(gaming.padding_max <= balanced.padding_max);
         assert_eq!(gaming.fragment, 0);
         assert_eq!(gaming.fragment_jitter_ms, 0);
         assert_eq!(gaming.chaff_max_ms, 0);
-        // throughput: bigger pool + buffers than balanced, no frag/chaff
-        assert!(throughput.sessions > balanced.sessions);
-        assert!(throughput.stream_q > balanced.stream_q);
-        assert!(throughput.out_q > balanced.out_q);
-        assert!(throughput.max_data >= balanced.max_data);
-        assert_eq!(throughput.fragment, 0);
-        assert_eq!(throughput.chaff_max_ms, 0);
-        // stealth: random padding, jitter, fragmentation, idle chaff
-        assert!(stealth.padding_max > stealth.padding_min);
-        assert!(stealth.fragment > 0);
-        assert!(stealth.fragment_jitter_ms > 0);
-        assert!(stealth.chaff_max_ms > 0);
+        // ultra_speed: bigger pool + buffers than balanced, no frag/chaff
+        assert!(ultra_speed.sessions > balanced.sessions);
+        assert!(ultra_speed.stream_q > balanced.stream_q);
+        assert!(ultra_speed.out_q > balanced.out_q);
+        assert!(ultra_speed.max_data >= balanced.max_data);
+        assert_eq!(ultra_speed.fragment, 0);
+        assert_eq!(ultra_speed.chaff_max_ms, 0);
+        // adaptive mirrors balanced base params
+        assert_eq!(adaptive.padding_min, balanced.padding_min);
+        assert_eq!(adaptive.padding_max, balanced.padding_max);
+        assert_eq!(adaptive.sessions, balanced.sessions);
     }
 
     #[test]

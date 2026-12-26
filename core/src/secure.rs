@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn padding_strip() {
-        let d = dpi("stealth");
+        let d = dpi("adaptive");
         for len in [0usize, 1, 7, 500] {
             let data = vec![0xABu8; len];
             let rec = encode_record(KIND_DATA, 1, &data, &d);
@@ -658,7 +658,7 @@ mod tests {
             decode_record(&rec).unwrap(),
             (KIND_DATA, 9, &b"xyz"[..])
         );
-        assert_eq!(dpi("fast").padding_max, gaming.padding_max);
+        assert_eq!(dpi("low_latency").padding_max, gaming.padding_max);
         let ch = encode_record(KIND_CHAFF, 2, &[], &gaming);
         assert_eq!(decode_record(&ch).unwrap(), (KIND_CHAFF, 2, &[][..]));
         assert!(decode_record(&[KIND_DATA, 0, 0, 0, 1, 0, 9, 1, 2]).is_err());
@@ -690,7 +690,7 @@ mod tests {
     #[tokio::test]
     async fn noise_roundtrip_and_chaff() {
         let (ka, kb) = keys_pair();
-        let d = dpi("stealth");
+        let d = dpi("adaptive");
         let (x, y) = tokio::io::duplex(8192);
         let h1 = tokio::spawn(wrap(BoxIo::new(x), ka, true, d.clone()));
         let h2 = tokio::spawn(wrap(BoxIo::new(y), kb, false, d));
