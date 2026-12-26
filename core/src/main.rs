@@ -8,7 +8,7 @@ fn usage() -> ! {
            jooony-core genkey\n  \
            jooony-core version\n  \
            jooony-core --list-profiles\n\n\
-         Config (JSON): role=entry|exit, mode=direct|reverse, transport=tcp|tls|httpupgrade|ws|auto,\n\
+         Config (JSON): role=entry|exit, mode=direct|reverse, transport=tcp|tls|httpupgrade|kcp|quic|ws|auto,\n\
          profile=adaptive|balanced|gaming|throughput|stealth (aliases: fast, extreme), listen, peer, key, peer_key, psk,\n\
          fwd_ports=8080,8000-8005, fwd_listen, sni, ws_path, alpn, tls_cert, tls_key,\n\
          health_listen, chain=[tcp,tls,httpupgrade,ws], state_dir, overrides={{...}}"

@@ -1,6 +1,6 @@
 [package]
 name = "jooony-core"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 license = "GPL-3.0"
 description = "jooony-core (هسته جونی): compact chameleon tunnel core - Noise IK + multiplexed streams + layered outer transports"
@@ -31,6 +31,10 @@ tokio-tungstenite = "0.24"
 rcgen = "0.13"
 # already built via rustls; used for the RFC 6455 Sec-WebSocket-Accept sha1
 ring = "0.17"
+# pure-Rust UDP transports: KCP (ARQ, loss-resilient) + QUIC (quinn/rustls ring).
+# No C/OpenSSL system deps, so musl amd64+arm64 cross-builds stay clean.
+kcp-tokio = { version = "0.7", default-features = false, features = ["tokio"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 
 [profile.release]
 opt-level = "z"

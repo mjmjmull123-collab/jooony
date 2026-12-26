@@ -111,6 +111,12 @@ pub struct Config {
     /// httpupgrade over TLS (Cloudflare orange-cloud / CDN: SNI + Host = sni)
     #[serde(default)]
     pub httpupgrade_tls: bool,
+    /// unified TLS flag: enables TLS on transports that support it. For
+    /// httpupgrade, `tls: true` is the canonical way to turn on TLS (the old
+    /// `httpupgrade_tls` bool and the `httpupgrade_tls` transport alias are
+    /// still honored for backward compatibility).
+    #[serde(default)]
+    pub tls: bool,
     /// optional localhost HTTP health endpoint, e.g. "127.0.0.1:9100"
     #[serde(default)]
     pub health_listen: String,
@@ -232,9 +238,36 @@ impl Config {
         }
     }
 
+    /// True when httpupgrade should run over TLS: unified `tls: true`, the
+    /// legacy `httpupgrade_tls` bool, or the legacy `httpupgrade_tls` transport
+    /// alias (in `transport` or `chain`). Keeps live tunnels (tun-1, ...)
+    /// working with zero config changes.
+    pub fn is_httpupgrade_tls(&self) -> bool {
+        self.tls
+            || self.httpupgrade_tls
+            || self.transport.trim().eq_ignore_ascii_case("httpupgrade_tls")
+            || self
+                .chain
+                .iter()
+                .any(|c| c.trim().eq_ignore_ascii_case("httpupgrade_tls"))
+    }
+
     /// Resolved transport names in dial order ("auto" expands `chain`).
+    /// `httpupgrade_tls` is accepted as a legacy alias for `httpupgrade`
+    /// (with TLS implied via `is_httpupgrade_tls`).
     pub fn transport_names(&self) -> Result<Vec<String>> {
-        let t = self.transport.trim().to_ascii_lowercase();
+        fn norm(s: &str) -> String {
+            let t = s.trim().to_ascii_lowercase();
+            if t == "httpupgrade_tls" {
+                "httpupgrade".to_string()
+            } else {
+                t
+            }
+        }
+        fn allowed(n: &str) -> bool {
+            matches!(n, "tcp" | "tls" | "httpupgrade" | "ws" | "kcp" | "quic")
+        }
+        let t = norm(&self.transport);
         if t == "auto" {
             let names: Vec<String> = if self.chain.is_empty() {
                 ["tcp", "tls", "httpupgrade", "ws"]
@@ -242,25 +275,22 @@ impl Config {
                     .map(|s| s.to_string())
                     .collect()
             } else {
-                self.chain
-                    .iter()
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .collect()
+                self.chain.iter().map(|s| norm(s)).collect()
             };
             if names.is_empty() {
                 bail!("auto chain is empty");
             }
             for n in &names {
-                if !matches!(n.as_str(), "tcp" | "tls" | "httpupgrade" | "ws") {
-                    bail!("unknown transport '{n}' in chain (tcp|tls|httpupgrade|ws)");
+                if !allowed(n) {
+                    bail!("unknown transport '{n}' in chain (tcp|tls|httpupgrade|kcp|quic|ws)");
                 }
             }
             Ok(names)
-        } else if matches!(t.as_str(), "tcp" | "tls" | "httpupgrade" | "ws") {
+        } else if allowed(&t) {
             Ok(vec![t])
         } else {
             bail!(
-                "unknown transport '{}' (tcp|tls|httpupgrade|ws|auto)",
+                "unknown transport '{}' (tcp|tls|httpupgrade|kcp|quic|ws|auto)",
                 self.transport
             );
         }
@@ -532,6 +562,73 @@ mod tests {
             "key": "k", "peer_key": "p", "fwd_ports": "8080"
         }));
         assert!(badv6.validate().is_err());
+    }
+
+    #[test]
+    fn tls_flag_and_httpupgrade_tls_alias_backward_compat() {
+        // New unified form: transport=httpupgrade + tls:true
+        let new = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "httpupgrade",
+            "tls": true, "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert_eq!(new.transport_names().unwrap(), vec!["httpupgrade".to_string()]);
+        assert!(new.is_httpupgrade_tls());
+        new.validate().unwrap();
+
+        // Legacy transport alias httpupgrade_tls -> httpupgrade + tls implied
+        let alias = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "httpupgrade_tls",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert_eq!(alias.transport_names().unwrap(), vec!["httpupgrade".to_string()]);
+        assert!(alias.is_httpupgrade_tls());
+        alias.validate().unwrap();
+
+        // Legacy httpupgrade_tls bool still honored
+        let legacy_bool = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "httpupgrade",
+            "httpupgrade_tls": true, "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert!(legacy_bool.is_httpupgrade_tls());
+
+        // Plain httpupgrade stays plain (no TLS)
+        let plain = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "httpupgrade",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert!(!plain.is_httpupgrade_tls());
+
+        // kcp and quic accepted, including in an auto chain
+        let kcp = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "kcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert_eq!(kcp.transport_names().unwrap(), vec!["kcp".to_string()]);
+        kcp.validate().unwrap();
+        let quic = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "quic",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert_eq!(quic.transport_names().unwrap(), vec!["quic".to_string()]);
+        quic.validate().unwrap();
+        let chain = base_cfg(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "auto",
+            "chain": ["httpupgrade_tls", "kcp", "quic"],
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080"
+        }));
+        assert_eq!(
+            chain.transport_names().unwrap(),
+            vec!["httpupgrade".to_string(), "kcp".to_string(), "quic".to_string()]
+        );
+        assert!(chain.is_httpupgrade_tls());
+        chain.validate().unwrap();
     }
 
 }
