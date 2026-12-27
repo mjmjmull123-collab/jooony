@@ -49,6 +49,15 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · config/secrets are git-ignored.
 
+## Support (optional — no pressure)
+
+jooony-panel is free and will stay free. If it helps you and you'd like to keep development going, a small donation means a lot — starring the repo helps too.
+
+- **USDT (BEP20 / BNB Smart Chain):** `0xA4427887465Debc20534641A1F2A035C8141097b` — send on BNB Smart Chain only.
+- **USDT (TRC20 / Tron):** `TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6` — send on Tron only.
+
+Please send each asset on its matching network only; tokens sent on the wrong network can't be recovered. No obligation — using and starring already helps.
+
 ## License
 
 `core/` (jooony-core) is under the PolyForm Noncommercial License 1.0.0
