@@ -1494,30 +1494,37 @@ func apiCoreActionHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
 		return
 	}
-	// v1.8.9: remote_pair tunnels have no local unit; forward to both remote
-	// nodes via their authenticated node API.
+	// v1.8.9 / v1.9.3: remote_pair tunnels have no local unit on Mother.
+	// If this node is the Mother orchestrator (both entry and exit nodes are
+	// registered here), forward the action to both remote endpoints so each
+	// executes it as a LOCAL single-node tunnel. Otherwise this node IS one of
+	// the remote endpoints (its registry is empty of Mother's pair IDs) -- do
+	// NOT re-resolve entry_node/exit_node against the empty registry; just run
+	// the action on this node's own unit below.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		var errs []string
-		for _, np := range []struct {
-			node map[string]interface{}
-			name string
-		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
-			if np.node == nil {
-				errs = append(errs, np.name+" node not found")
-				continue
+		entryNode := findRegisteredNode(meta.EntryNode, "")
+		exitNode := findRegisteredNode(meta.ExitNode, "")
+		if entryNode != nil && exitNode != nil {
+			// Mother orchestrator: forward to both endpoints.
+			var errs []string
+			for _, np := range []struct {
+				node map[string]interface{}
+				name string
+			}{{entryNode, "entry"}, {exitNode, "exit"}} {
+				_, rerr := nodePostJSONTimeout(np.node, "/api/core/tunnels/action",
+					map[string]interface{}{"id": body.ID, "action": body.Action}, 2500*time.Millisecond)
+				if rerr != "" {
+					errs = append(errs, np.name+": "+rerr)
+				}
 			}
-			_, rerr := nodePostJSONTimeout(np.node, "/api/core/tunnels/action",
-				map[string]interface{}{"id": body.ID, "action": body.Action}, 2500*time.Millisecond)
-			if rerr != "" {
-				errs = append(errs, np.name+": "+rerr)
+			if len(errs) > 0 {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": strings.Join(errs, "; ")})
+				return
 			}
-		}
-		if len(errs) > 0 {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": strings.Join(errs, "; ")})
+			writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "action": body.Action, "remote_pair": true})
 			return
 		}
-		writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "action": body.Action, "remote_pair": true})
-		return
+		// Remote endpoint: fall through to execute locally on this node's unit.
 	}
 	unit := jcUnitName(body.ID)
 	if !jcUnitRe.MatchString(unit) {
@@ -1624,36 +1631,40 @@ func apiCoreHealthHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
 		return
 	}
-	// v1.8.9: remote_pair tunnels forward health to both remote nodes.
+	// v1.8.9 / v1.9.3: remote_pair tunnels forward health to both remote nodes
+	// when this node is the Mother orchestrator. Otherwise this node IS one of
+	// the remote endpoints -- return its own local health instead of re-resolving
+	// Mother's entry_node/exit_node IDs against an empty registry.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		var results []map[string]interface{}
-		var errs []string
-		for _, np := range []struct {
-			node map[string]interface{}
-			name string
-		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
-			if np.node == nil {
-				errs = append(errs, np.name+" node not found")
-				continue
+		entryNode := findRegisteredNode(meta.EntryNode, "")
+		exitNode := findRegisteredNode(meta.ExitNode, "")
+		if entryNode != nil && exitNode != nil {
+			var results []map[string]interface{}
+			var errs []string
+			for _, np := range []struct {
+				node map[string]interface{}
+				name string
+			}{{entryNode, "entry"}, {exitNode, "exit"}} {
+				hj, herr := nodeGetJSONTimeout(np.node, "/api/core/health?id="+id, 4*time.Second)
+				if herr != "" {
+					errs = append(errs, nodeStr(np.node, "name")+": "+herr)
+					continue
+				}
+				hj["node"] = nodeStr(np.node, "name")
+				results = append(results, hj)
 			}
-			hj, herr := nodeGetJSONTimeout(np.node, "/api/core/health?id="+id, 4*time.Second)
-			if herr != "" {
-				errs = append(errs, nodeStr(np.node, "name")+": "+herr)
-				continue
+			out := map[string]interface{}{
+				"ok": true, "id": id, "remote_pair": true,
+				"entry_node": meta.EntryNode, "exit_node": meta.ExitNode,
+				"nodes": results,
 			}
-			hj["node"] = nodeStr(np.node, "name")
-			results = append(results, hj)
+			if len(errs) > 0 {
+				out["errors"] = errs
+			}
+			writeJSON(w, out)
+			return
 		}
-		out := map[string]interface{}{
-			"ok": true, "id": id, "remote_pair": true,
-			"entry_node": meta.EntryNode, "exit_node": meta.ExitNode,
-			"nodes": results,
-		}
-		if len(errs) > 0 {
-			out["errors"] = errs
-		}
-		writeJSON(w, out)
-		return
+		// Remote endpoint: fall through to return this node's own local health.
 	}
 	active, state := jcSystemState(id)
 	out := map[string]interface{}{
@@ -1687,36 +1698,40 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
 		return
 	}
-	// v1.8.9: remote_pair tunnels forward ping to both remote nodes.
+	// v1.8.9 / v1.9.3: remote_pair tunnels forward ping to both remote nodes
+	// when this node is the Mother orchestrator. Otherwise this node IS one of
+	// the remote endpoints -- return its own local ping instead of re-resolving
+	// Mother's entry_node/exit_node IDs against an empty registry.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		var results []map[string]interface{}
-		var errs []string
-		for _, np := range []struct {
-			node map[string]interface{}
-			name string
-		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
-			if np.node == nil {
-				errs = append(errs, np.name+" node not found")
-				continue
+		entryNode := findRegisteredNode(meta.EntryNode, "")
+		exitNode := findRegisteredNode(meta.ExitNode, "")
+		if entryNode != nil && exitNode != nil {
+			var results []map[string]interface{}
+			var errs []string
+			for _, np := range []struct {
+				node map[string]interface{}
+				name string
+			}{{entryNode, "entry"}, {exitNode, "exit"}} {
+				pj, perr := nodeGetJSONTimeout(np.node, "/api/core/tunnels/ping?id="+id, 4*time.Second)
+				if perr != "" {
+					errs = append(errs, nodeStr(np.node, "name")+": "+perr)
+					continue
+				}
+				pj["node"] = nodeStr(np.node, "name")
+				results = append(results, pj)
 			}
-			pj, perr := nodeGetJSONTimeout(np.node, "/api/core/tunnels/ping?id="+id, 4*time.Second)
-			if perr != "" {
-				errs = append(errs, nodeStr(np.node, "name")+": "+perr)
-				continue
+			out := map[string]interface{}{
+				"ok": true, "id": id, "remote_pair": true,
+				"entry_node": meta.EntryNode, "exit_node": meta.ExitNode,
+				"nodes": results,
 			}
-			pj["node"] = nodeStr(np.node, "name")
-			results = append(results, pj)
+			if len(errs) > 0 {
+				out["errors"] = errs
+			}
+			writeJSON(w, out)
+			return
 		}
-		out := map[string]interface{}{
-			"ok": true, "id": id, "remote_pair": true,
-			"entry_node": meta.EntryNode, "exit_node": meta.ExitNode,
-			"nodes": results,
-		}
-		if len(errs) > 0 {
-			out["errors"] = errs
-		}
-		writeJSON(w, out)
-		return
+		// Remote endpoint: fall through to return this node's own local ping.
 	}
 	active, state := jcSystemState(id)
 	out := map[string]interface{}{

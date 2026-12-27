@@ -2,6 +2,13 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.9.3 — jooony-panel (جووونی‌پنل)
+
+- **Bugfix:** `ReferenceError: d is not defined` crash on Nodes tab ("سرورها") and Tunnels → jooony-core tab ("تانل‌ها → هسته جووونی") on live v1.9.2. Root cause: `renderKPI()` referenced `d.kpiSB`/`d.kpiJC` without declaring `var d = I18N[lang];`. Declared `d` at the top of `renderKPI()`. Both tabs now load without crashing.
+- **Bugfix:** `entry node not found` / `exit node not found` error on remote_pair tunnel actions (start/stop/restart/health/ping). Mother forwards the action to both remote endpoints so each executes it as a LOCAL single-node tunnel; a remote endpoint no longer re-resolves Mother's `entry_node`/`exit_node` IDs against its own (empty) node registry — it falls back to running the action on its own unit. Added Go integration test `TestV193RemotePairNoNodeNotFound` (Mother → Entry → Exit HTTP) verifying zero "node not found" errors.
+- **Login Donate:** Escape-key close, `aria-hidden` toggling, and `z-index: 9999` on the Donate modal so it renders above the login card; copy helper uses `execCommand('copy')` fallback on HTTP.
+- **Core tag unchanged:** core-v0.6.1 (no jooony-core changes for v1.9.3).
+
 ## panel v1.9.2 — jooony-panel (جووونی‌پنل)
 
 - **Bugfix:** `ReferenceError: d is not defined` crash on Nodes tab ("سرورها") and Tunnels → jooony-core tab ("تانل‌ها → هسته جووونی"). Root cause: `renderKPI()` referenced `d.kpiSB`/`d.kpiJC` without declaring `var d = I18N[lang];`; fixed by declaring `d` at the top of `renderKPI()`. Both tabs now load without crashing.
