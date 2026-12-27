@@ -1,4 +1,4 @@
-# jooony-panel — v1.8.10
+# jooony-panel — v1.9.0
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -29,10 +29,11 @@ Removes **only** `jooony-panel`, `sb-tunnel`, `/opt/sb-tunnel`, and `/usr/local/
 | **«هسته جووونی»** | jooony-core (Rust) paired Iran ⇄ Foreign tunnels in `jc-tun-*` · `direct` / `reverse` · always-on TCP+UDP ("both") forwarding on every tunnel — no protocol dropdown · clean transports: auto (recommended), tcp, httpupgrade (+TLS toggle, auto-enabled when SNI is set), kcp (quic removed; legacy configs stay compatible) · profiles: adaptive (default), balanced, ultra_speed, gaming (legacy aliases accepted) · TCPMux Stripe Auto (0) or 1..8 · live traffic strip · binary install from GitHub Releases |
 **v1.8.9:** remote node-to-node tunnel orchestration between any two added nodes (exit-first apply with rollback on peer failure).
 **v1.8.10:** fix — removed the extra 1-line install helper box from Add Server (restores the clean «نصب سریع (تک خطی)» auto-join flow); fix remote_pair edit/list so entry/exit servers always resolve to the selected nodes (never fall back to "this server"), remote_pair tunnel cards show both sides (e.g. شاتل ⇄ هلند) with a clean RTL "ریموت" badge, and live status is forwarded from entry_node/exit_node with a short timeout so the card never shows stale "inactive".
+**v1.9.0:** Warm-Daylight UI redesign — connected-servers grid, real-data straight tunnel roads (cars animate only on real byte-counter deltas; idle shows «آرام · 0 B/s» with zero cars, down shows قطع/خاموش), unified tunnel search/filter/list (jooony-core + sing-box + remote), Tunnels tab segmented switcher (هسته جووونی | sing-box) with install-aware core bar, Donate modal (USDT BEP20/TRC20), and all seasonal particle effects fully removed (triple calendar kept).
 
-## Upgrade to v1.8.10
+## Upgrade to v1.9.0
 
-Update in-place from Settings — never run `uninstall.sh`. When upgrading to panel v1.8.10, also update jooony-core on **both servers** to **core-v0.6.1** so always-on TCP+UDP ("both") forwarding works cleanly on every tunnel (direct & reverse) with stable per-client UDP sessions. Legacy core configs keep working; legacy meta transports (tls/ws/httpupgrade_tls/quic) are tolerated and normalized.
+Update in-place from Settings — never run `uninstall.sh`. When upgrading to panel v1.9.0, jooony-core stays on **core-v0.6.1** (no core change in this release); update the panel from Settings or re-run the one-line installer so always-on TCP+UDP ("both") forwarding works cleanly on every tunnel (direct & reverse) with stable per-client UDP sessions. Legacy core configs keep working; legacy meta transports (tls/ws/httpupgrade_tls/quic) are tolerated and normalized.
 
 ## Adding Nodes (2 methods)
 
@@ -46,7 +47,7 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 
 ## Details
 
-- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.8.10)
+- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.9.0)
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries + release notes
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · config/secrets are git-ignored.

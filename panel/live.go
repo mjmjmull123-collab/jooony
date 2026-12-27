@@ -33,6 +33,8 @@ type liveLink struct {
 	Conns      int     `json:"conns"`
 	RateBps    float64 `json:"rate_bps"` // -1 = unknown
 	RateKnown  bool    `json:"rate_known"`
+	RxBps      float64 `json:"rx_bps"` // -1 = unknown
+	TxBps      float64 `json:"tx_bps"` // -1 = unknown
 	TunnelPort string  `json:"tunnel_port"`
 	// jc-only fields (real values from the tunnel meta + loopback health)
 	Transport       string  `json:"transport,omitempty"`        // configured: tcp|tls|httpupgrade|ws|auto
@@ -197,8 +199,9 @@ func countEstablished(ports map[int]bool) int {
 	return total
 }
 
-// liveRate computes bits/sec from consecutive byte-counter samples (rx+tx).
-func liveRate(key string, rx, tx uint64, now time.Time) (float64, bool) {
+// liveRates computes separate rx/tx bits/sec from consecutive byte-counter
+// samples: Δrx/Δt and Δtx/Δt. Unknown until two samples exist.
+func liveRates(key string, rx, tx uint64, now time.Time) (float64, float64, bool) {
 	liveMu.Lock()
 	defer liveMu.Unlock()
 	for k, v := range livePrev {
@@ -209,7 +212,7 @@ func liveRate(key string, rx, tx uint64, now time.Time) (float64, bool) {
 	prev, ok := livePrev[key]
 	livePrev[key] = liveSample{rx: rx, tx: tx, at: now}
 	if !ok || !now.After(prev.at) {
-		return 0, false
+		return 0, 0, false
 	}
 	var drx, dtx uint64
 	if rx >= prev.rx {
@@ -220,9 +223,15 @@ func liveRate(key string, rx, tx uint64, now time.Time) (float64, bool) {
 	}
 	dt := now.Sub(prev.at).Seconds()
 	if dt <= 0 {
-		return 0, false
+		return 0, 0, false
 	}
-	return float64(drx+dtx) * 8 / dt, true
+	return float64(drx) * 8 / dt, float64(dtx) * 8 / dt, true
+}
+
+// liveRate keeps the combined bits/sec (rx+tx) for callers that only need one number.
+func liveRate(key string, rx, tx uint64, now time.Time) (float64, bool) {
+	rxb, txb, ok := liveRates(key, rx, tx, now)
+	return rxb + txb, ok
 }
 
 func liveTunnelPorts(port, ports string) map[int]bool {
@@ -361,11 +370,11 @@ func liveLinks() []liveLink {
 			Mode: panelMode(sc["MODE"]), Role: sc["ROLE"],
 			Entry: sc["ENTRY_IP"], Exit: sc["EXIT_IP"], Active: active,
 			State: liveState(active, conns, active), Conns: conns,
-			RateBps: -1, TunnelPort: sc["PORT"], RttMs: -1,
+			RateBps: -1, RxBps: -1, TxBps: -1, TunnelPort: sc["PORT"], RttMs: -1,
 		}
 		if ok {
-			if bps, known := liveRate("sb:legacy", rx, tx, now); known {
-				l.RateBps, l.RateKnown = bps, true
+			if rxb, txb, known := liveRates("sb:legacy", rx, tx, now); known {
+				l.RxBps, l.TxBps, l.RateBps, l.RateKnown = rxb, txb, rxb+txb, true
 			}
 		}
 		if active {
@@ -386,11 +395,11 @@ func liveLinks() []liveLink {
 			Kind: "sb", ID: m.ID, Name: m.Name, Unit: unit, Mode: m.Mode, Role: m.Role,
 			Entry: m.EntryIP, Exit: m.ExitIP, Active: active,
 			State: liveState(active, conns, active), Conns: conns,
-			RateBps: -1, TunnelPort: m.Port, RttMs: -1,
+			RateBps: -1, RxBps: -1, TxBps: -1, TunnelPort: m.Port, RttMs: -1,
 		}
 		if ok {
-			if bps, known := liveRate("sb:"+m.ID, rx, tx, now); known {
-				l.RateBps, l.RateKnown = bps, true
+			if rxb, txb, known := liveRates("sb:"+m.ID, rx, tx, now); known {
+				l.RxBps, l.TxBps, l.RateBps, l.RateKnown = rxb, txb, rxb+txb, true
 			}
 		}
 		if active {
@@ -422,19 +431,35 @@ func liveLinks() []liveLink {
 		if m.Role == "exit" {
 			entry, exit = localIP(), m.PeerIP
 		}
+		if m.RemotePair {
+			if en := findRegisteredNode(m.EntryNode, ""); en != nil {
+				if nm := nodeStr(en, "name"); nm != "" {
+					entry = nm
+				} else if ip := nodeStr(en, "ip"); ip != "" {
+					entry = ip
+				}
+			}
+			if ex := findRegisteredNode(m.ExitNode, ""); ex != nil {
+				if nm := nodeStr(ex, "name"); nm != "" {
+					exit = nm
+				} else if ip := nodeStr(ex, "ip"); ip != "" {
+					exit = ip
+				}
+			}
+		}
 		rx, tx, ok := bytesFor(unit)
 		l := liveLink{
 			Kind: "jc", ID: m.ID, Name: m.Name, Unit: unit, Mode: m.Mode, Role: m.Role,
 			Entry: entry, Exit: exit, Active: active,
 			State: liveState(active, conns, healthOK), Conns: conns,
-			RateBps: -1, TunnelPort: m.TunnelPort,
+			RateBps: -1, RxBps: -1, TxBps: -1, TunnelPort: m.TunnelPort,
 			Transport: m.Transport, ActiveTransport: activeTransport,
 			Profile: m.Profile, Sni: m.Sni, CdnIP: m.CdnIP,
 			RttMs: -1,
 		}
 		if ok {
-			if bps, known := liveRate("jc:"+m.ID, rx, tx, now); known {
-				l.RateBps, l.RateKnown = bps, true
+			if rxb, txb, known := liveRates("jc:"+m.ID, rx, tx, now); known {
+				l.RxBps, l.TxBps, l.RateBps, l.RateKnown = rxb, txb, rxb+txb, true
 			}
 		}
 		if active {

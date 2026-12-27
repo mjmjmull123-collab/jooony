@@ -2,6 +2,17 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.9.0 — jooony-panel (جووونی‌پنل)
+
+- **UI redesign (Warm Daylight, mobile-first RTL/LTR):** ivory cards/borders palette (#FAF7F2 / #FFFFFF / #E8DFD3 / #C26A27 / #059669 / #DC2626), Persian branding جووونی / هسته جووونی / جووونی‌کور.
+- **Dashboard:** replaced the old vague live animation with a Connected Servers grid (name, IP, live dot, CPU/RAM, tunnel count, tap for details), real-data straight tunnel roads («جاده‌ی زنده تانل‌ها») and a unified search/filter/list across jooony-core + sing-box + remote tunnels (badges جووونی / sing-box / ریموت).
+- **Honest live roads:** rates come from real byte-counter deltas (Δrx/Δt, Δtx/Δt via `/api/live/traffic` rx_bps/tx_bps); idle (0 B/s) shows «آرام · 0 B/s» with zero cars, down shows «قطع / خاموش» with zero cars; cars only appear on real traffic tiers (<100 KB/s = 1, 100 KB/s–2 MB/s = 2, >2 MB/s = 3) on separate green rx / amber tx lanes.
+- **Tunnels tab:** segmented switcher (هسته جووونی | sing-box); jooony-core segment shows a friendly install card («نصب هسته جووونی (core-v0.6.1)») when not installed, or a slim bar with target selector + «بروزرسانی / تغییر نسخه» when installed.
+- **Donate:** ♥ حمایت از جووونی button in Settings opens a modal with USDT BEP20/TRC20 addresses and 1-tap copy + network warning.
+- **Removed:** all seasonal particle/animation effects (CSS/JS particles + Settings toggle); the triple calendar (Jalali/Gregorian/Hijri) is kept intact.
+- **Kept:** all existing backend APIs, tunnel logic (incl. v1.8.10 remote_pair fixes and Add Server one-line auto-join), Settings accordions, Reports tab.
+- **Core tag unchanged:** core-v0.6.1 (no jooony-core changes for v1.9.0).
+
 ## panel v1.8.10 — jooony-panel (جووونی‌پنل)
 
 - **Fix:** removed the extra 1-line install helper box from Add Server; restores the clean «نصب سریع (تک خطی)» auto-join flow (type name → generate join command → auto-detect IP/arch/port → auto-connect).

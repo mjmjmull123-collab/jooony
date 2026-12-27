@@ -160,17 +160,6 @@ input::placeholder,textarea::placeholder{color:#9A9389}
   background:var(--warn-tint);color:var(--warn);border:1px solid #F1D6A8;
   border-radius:999px;cursor:pointer;
 }
-/* Seasonal ambient particles (CSS-only, respects prefers-reduced-motion) */
-.seasonal-particles{
-  position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden;
-}
-.seasonal-particle{
-  position:absolute;border-radius:50%;opacity:0.55;pointer-events:none;
-  will-change:transform,opacity;
-}
-@media (prefers-reduced-motion: reduce){
-  .seasonal-particle{animation:none !important;transition:none !important}
-}
 #langBtn{touch-action:manipulation}
 .app-shell{display:block;padding:12px 12px 88px}
 .main{min-width:0;max-width:100%;margin:0 auto;max-width:1080px}
@@ -686,6 +675,59 @@ details.acc[open] > summary{margin-bottom:10px}
   .live-strip{padding:11px 12px}
   .live-row{gap:6px;padding:6px 8px}
 }
+
+/* ---- v1.9.0: seg switcher, servers grid, live roads, unified list, donate ---- */
+.seg{display:flex;gap:6px;background:var(--bg2);border:1px solid var(--stroke);border-radius:14px;padding:4px;margin-bottom:12px}
+.seg-btn{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:700;font-size:13px;padding:10px 8px;border-radius:11px;cursor:pointer}
+.seg-btn.active{background:var(--card);color:var(--accent);box-shadow:0 1px 2px rgba(31,36,33,.08)}
+.srv-grid-mini{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.srv-mini{border:1px solid var(--stroke);border-radius:14px;padding:11px 12px;background:var(--card);cursor:pointer;position:relative}
+.srv-mini .sm-head{display:flex;align-items:center;gap:7px;min-width:0}
+.srv-mini .sm-flag{width:24px;height:24px;border-radius:8px;background:var(--accent-tint);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex:0 0 auto}
+.srv-mini .sm-name{font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srv-mini .sm-ip{font-size:11px;color:var(--muted);margin-top:5px}
+.srv-mini .sm-meta{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:6px}
+.sm-dot{width:8px;height:8px;border-radius:50%;background:var(--bad);flex:0 0 auto}
+.sm-dot.on{background:var(--ok)}
+.srv-mini .sm-detail{display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--stroke);font-size:11.5px;color:var(--muted);line-height:1.9}
+.srv-mini.open .sm-detail{display:block}
+.roads-list{display:flex;flex-direction:column;gap:10px}
+.road{border:1px solid var(--stroke);border-radius:14px;padding:11px 12px;background:var(--card);cursor:pointer}
+.road.down{border-color:rgba(220,38,38,.35);background:var(--bad-tint)}
+.road-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.road-name{font-weight:800;font-size:13px}
+.road-path{font-size:12px;color:var(--muted);margin-top:2px}
+.road-state{margin-inline-start:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.road-lanes{margin-top:9px;display:flex;flex-direction:column;gap:6px}
+.road-lane{position:relative;height:16px;border-radius:999px;background:var(--bg2);border:1px solid var(--stroke);overflow:hidden;direction:ltr}
+.road-lane .rl-fill{position:absolute;inset:0;opacity:.14}
+.road-lane.rx .rl-fill{background:var(--ok)}
+.road-lane.tx .rl-fill{background:var(--accent)}
+.road-lane .car{position:absolute;top:50%;width:16px;height:7px;border-radius:4px;transform:translateY(-50%);left:-20px;animation:roadmove linear infinite}
+.road-lane.rx .car{background:var(--ok)}
+.road-lane.tx .car{background:var(--accent)}
+@keyframes roadmove{from{left:-20px}to{left:100%}}
+@media (prefers-reduced-motion: reduce){.road-lane .car{animation:none !important}}
+.road-idle{font-size:11px;color:var(--muted)}
+.road-detail{display:none;margin-top:9px;padding-top:9px;border-top:1px solid var(--stroke);font-size:11.5px;color:var(--muted);line-height:1.95}
+.road.open .road-detail{display:block}
+.unified-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.ul-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--stroke);border-radius:12px;padding:9px 11px;background:var(--card)}
+.ul-name{font-weight:800;font-size:13px}
+.ul-path{font-size:11.5px;color:var(--muted)}
+.ul-meta{font-size:11px;color:var(--muted)}
+.ul-right{margin-inline-start:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.badge-jooony{background:var(--accent-tint);color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:3px 8px;font-size:10.5px;font-weight:800}
+.badge-sb{background:var(--bg2);color:var(--fg);border:1px solid var(--stroke2);border-radius:999px;padding:3px 8px;font-size:10.5px;font-weight:800}
+.badge-remote{background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;border-radius:999px;padding:3px 8px;font-size:10.5px;font-weight:800}
+.jc-empty{border:1px dashed var(--accent);background:var(--accent-tint);border-radius:12px;padding:12px;margin:10px 0}
+.jc-empty-txt{font-size:12.5px;line-height:1.9;color:var(--accent)}
+.donate-body{font-size:13px;line-height:2;color:var(--fg);margin:10px 0}
+.donate-addr{border:1px solid var(--stroke);border-radius:12px;padding:10px 12px;margin-top:10px;background:var(--bg2)}
+.donate-net{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.donate-addr code{font-size:11.5px;word-break:break-all;display:block;direction:ltr;text-align:left;color:var(--fg)}
+.donate-copy{margin-top:8px;width:auto;height:34px;font-size:12px}
+.donate-warn{font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6A8;border-radius:10px;padding:8px 10px;margin-top:12px}
 </style>
 </head>
 <body>
@@ -710,7 +752,6 @@ details.acc[open] > summary{margin-bottom:10px}
 
 <!-- ===== APP ===== -->
 <div id="appView" class="hidden">
-  <div id="seasonalParticles" class="seasonal-particles" aria-hidden="true"></div>
   <header class="topbar">
     <div class="hdr-left">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
@@ -720,7 +761,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.8.10</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.9.0</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -729,7 +770,7 @@ details.acc[open] > summary{margin-bottom:10px}
 
   <nav class="top-nav" role="tablist">
     <button class="tab active" data-tab="overview"><span class="icon">◉</span><span data-i18n="tabOverview">داشبورد</span></button>
-    <button class="tab" data-tab="core"><span class="icon">◈</span><span data-i18n="tabCore">هسته جووونی</span></button>
+    <button class="tab" data-tab="core"><span class="icon">◈</span><span data-i18n="tabTunnels">تانل‌ها</span></button>
     <button class="tab" data-tab="servers"><span class="icon">▤</span><span data-i18n="tabServers">سرورها</span></button>
     <button class="tab" data-tab="settings"><span class="icon">⚙</span><span data-i18n="tabSettings">تنظیمات</span></button>
     <button class="tab" data-tab="reports"><span class="icon">▦</span><span data-i18n="tabReports">گزارش‌ها</span></button>
@@ -758,55 +799,37 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="kpi-value ltr-num" id="kpiAvgPing">—</div>
         </div>
       </div>
-      <div class="card topo-card" id="topoCard">
-        <div class="topo-head">
-          <div class="card-title" data-i18n="topoTitle">توپولوژی زنده شبکه</div>
-          <span class="topo-status offline" id="topoStatus"><span class="live-dot offline" id="topoStatusDot"></span><span id="topoStatusText">—</span></span>
-          <span class="chip ltr-num" id="topoUpdated">—</span>
+      <!-- Connected servers grid -->
+      <div class="card" id="dashServersCard">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="dashServersTitle">سرورهای متصل</div>
         </div>
-        <div class="topo-stage">
-          <div class="topo-node" id="topoIranNode">
-            <div class="topo-node-role" data-i18n="topoIranLbl">ایران (ورود)</div>
-            <div class="topo-node-head"><span class="live-dot offline" id="topoIranDot"></span><span class="topo-node-name ltr-num" id="topoIranName">—</span></div>
-            <div class="topo-node-ip ltr-num" id="topoIranIp">—</div>
-            <div class="topo-meters">
-              <div class="topo-meter"><span>CPU</span><b class="ltr-num" id="topoIranCpu">—</b></div>
-              <div class="topo-meter"><span>RAM</span><b class="ltr-num" id="topoIranRam">—</b></div>
-            </div>
-          </div>
-          <div class="topo-bridge" aria-hidden="true">
-            <svg class="topo-svg" viewBox="0 0 300 118" preserveAspectRatio="none">
-              <path class="topo-lane out" d="M4 38 C 80 4, 220 4, 296 38"/>
-              <path class="topo-lane in" d="M4 80 C 80 114, 220 114, 296 80"/>
-              <circle class="topo-flow out" r="3.5"><animateMotion dur="2.6s" repeatCount="indefinite" path="M4 38 C 80 4, 220 4, 296 38"/></circle>
-              <circle class="topo-flow out o2" r="2.6"><animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite" path="M4 38 C 80 4, 220 4, 296 38"/></circle>
-              <circle class="topo-flow in" r="3.5"><animateMotion dur="2.9s" repeatCount="indefinite" path="M296 80 C 220 114, 80 114, 4 80"/></circle>
-              <circle class="topo-flow in i2" r="2.6"><animateMotion dur="2.9s" begin="1.45s" repeatCount="indefinite" path="M296 80 C 220 114, 80 114, 4 80"/></circle>
-            </svg>
-            <div class="topo-badges">
-              <span class="topo-badge rate"><b id="topoRate">—</b><small data-i18n="topoRateLbl">سرعت زنده</small></span>
-              <span class="topo-badge"><b id="topoConns">—</b><small data-i18n="topoConnsLbl">اتصال فعال</small></span>
-              <span class="topo-badge"><b id="topoRtt">—</b><small data-i18n="topoRttLbl">RTT</small></span>
-            </div>
-          </div>
-          <div class="topo-node exit-node" id="topoExitNode">
-            <div class="topo-node-role foreign" data-i18n="topoForeignLbl">خارج (خروج)</div>
-            <div class="topo-node-head"><span class="live-dot offline" id="topoExitDot"></span><span class="topo-node-name ltr-num" id="topoExitName">—</span></div>
-            <div class="topo-node-ip ltr-num" id="topoExitIp">—</div>
-            <div class="topo-meters">
-              <div class="topo-meter"><span>CPU</span><b class="ltr-num" id="topoExitCpu">—</b></div>
-              <div class="topo-meter"><span>RAM</span><b class="ltr-num" id="topoExitRam">—</b></div>
-            </div>
-          </div>
-        </div>
+        <div id="dashServersGrid" class="srv-grid-mini"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
       </div>
 
-      <div class="card live-strip" id="liveStripCard">
+      <!-- Live tunnel roads (real byte-counter deltas only) -->
+      <div class="card" id="roadsCard">
         <div class="live-head">
-          <div class="card-title" style="margin-bottom:0" data-i18n="liveTitle">ترافیک زنده لینک‌ها</div>
+          <div class="card-title" style="margin-bottom:0" data-i18n="roadsTitle">جاده‌ی زنده تانل‌ها</div>
           <span class="chip ltr-num" id="liveUpdated">—</span>
         </div>
-        <div id="liveRows" class="live-rows"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        <div id="roadsList" class="roads-list"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div>
+
+      <!-- Unified search + filter + list (jooony-core + sing-box) -->
+      <div class="card" id="dashListCard">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="unifiedTitle">همه تانل‌ها</div>
+        </div>
+        <div class="tun-filter-bar">
+          <input type="text" id="dashSearch" placeholder="جستجوی تانل (نام، IP، پورت)…" data-i18n-ph="dashSearchPh" dir="ltr" oninput="_dashFilter.q=this.value;renderUnifiedList()">
+          <div class="filter-pills" id="dashFilterPills">
+            <button class="pill active" onclick="setDashFilter('all',this)" data-i18n="tunFilterAll">همه</button>
+            <button class="pill" onclick="setDashFilter('core',this)" data-i18n="tabCore">هسته جووونی</button>
+            <button class="pill" onclick="setDashFilter('sb',this)" data-i18n="tunFilterSB">sing-box</button>
+          </div>
+        </div>
+        <div id="dashList" class="unified-list"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
       </div>
 
       <div class="grid g2 dash-grid">
@@ -874,6 +897,91 @@ details.acc[open] > summary{margin-bottom:10px}
         </select>
       </div>
 
+      <div class="grid g2 section-gap">
+        <details class="acc" style="margin-top:0">
+          <summary data-i18n="services">وضعیت سرویس‌ها</summary>
+          <div id="unitList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        </details>
+        <details class="acc" style="margin-top:0">
+          <summary data-i18n="stateSummary">خلاصه state.conf</summary>
+          <div id="stateSummary"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- jooony-core -->
+    <!-- Tunnels (jooony-core + sing-box) -->
+    <section class="panel" id="panel-core">
+      <div class="seg" role="tablist" id="tunSeg">
+        <button type="button" class="seg-btn active" id="segBtnJc" onclick="setTunSeg('jc')" data-i18n="tabCore">هسته جووونی</button>
+        <button type="button" class="seg-btn" id="segBtnSb" onclick="setTunSeg('sb')" data-i18n="tunFilterSB">sing-box</button>
+      </div>
+      <div id="tunSegJc">
+      <div class="card" id="jcBinCard">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="jcTitle">هسته جووونی (jooony-core)</div>
+          <span class="chip" id="jcBinChip">—</span>
+        </div>
+        <div id="jcEmptyState" class="jc-empty" style="display:none">
+          <p class="jc-empty-txt" data-i18n="jcEmptyHint">هسته جووونی روی این سرور نصب نیست. با یک کلیک نصبش کن تا تانل‌های جووونی‌کور فعال بشن.</p>
+        </div>
+        <div class="dash-meta" id="jcSlimMeta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
+        <div class="jc-row">
+          <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.6.1"></div>
+        </div>
+        <div class="btn-row" style="margin-top:10px;align-items:center">
+          <button class="btn" style="width:auto;height:40px;margin-top:0" id="jcInstallBtn" onclick="jcInstall(this)">نصب هسته جووونی (core-v0.6.1)</button>
+          <span id="jcInstallMsg" class="hint"></span>
+        </div>
+      </div>
+
+      <details class="card section-gap" id="jcNewCard">
+        <summary data-i18n="jcNewTitle">+ تانل هسته جووونی جدید</summary>
+        <div class="jc-form" style="margin-top:12px">
+          <div id="jcEditBar" class="jc-full hidden" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--accent);border-radius:10px">
+            <span id="jcEditName" style="font-weight:700;color:var(--accent)"></span>
+            <button class="svc-btn" type="button" onclick="jcCancelEdit()" data-i18n="jcCancelEdit">انصراف از ویرایش</button>
+          </div>
+          <div class="field"><label data-i18n="jcName">نام</label><input id="jcName" placeholder="core1"></div>
+          <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode" onchange="jcApplyTransportUI(false)"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
+          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="auto" data-i18n="jcTrAuto">auto (پیشنهادی · ۹۹٪ خودکار)</option><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="kcp" data-i18n="jcTrKcp">kcp (مقاوم در برابر پکت‌لاس · UDP)</option></select></div>
+<div class="field hidden" id="jcTlsField"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="jcTlsToggle" style="width:auto;height:auto"><span data-i18n="jcTrTls">TLS</span></label><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcTlsNote">فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)</div></div>
+          <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
+          <div class="jc-full hint hidden" id="jcAdaptNote"></div>
+          <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443" oninput="jcPortTouched=true"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
+<div class="jc-full hint hidden" id="jcPortNote" style="font-size:11.5px">پورت ۴۴۳ پیش‌فرض کلودفلر است تا نیازی به Origin Rule نباشد</div>
+          <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
+          <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
+          <div class="field hidden" id="jcWsField"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
+          <div class="field hidden" id="jcCdnIpField"><label data-i18n="jcCdnIpL">آی‌پی تمیز کلودفلر (CDN IP — اختیاری)</label>
+            <div style="display:flex;gap:6px">
+              <input id="jcCdnIp" placeholder="104.16.132.229" dir="ltr">
+              <button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcScanCdn(this)" data-i18n="jcCdnScanBtn">تست اتصال CDN</button>
+            </div>
+          </div>
+          <div class="jc-full hidden" id="jcCdnResBox"><div id="jcCdnRes" class="hint"></div></div>
+          <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443</div>
+          <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
+          <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
+          <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
+          <div class="jc-full hint" id="jcProfHint" style="white-space:pre-line"></div>
+          <div class="card adv-card">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+              <span style="font-weight:800;color:var(--accent);font-size:12.5px" data-i18n="jcAdvTitle">تنظیمات پیشرفته (اختیاری)</span>
+              <span style="font-size:11px;color:var(--muted);font-weight:600">/ Advanced (Optional)</span>
+            </div>
+            <div class="field"><label data-i18n="jcStripeLanes">TCPMux Stripe (۱..۸ یا خودکار)</label><select id="jcStripeLanes" dir="ltr"><option value="0" data-i18n="jcStripeAuto">Auto (خودکار)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcStripeLanesHint">Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)</div></div>
+          </div>
+          <div class="jc-full"><button class="btn" id="jcCreateBtn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
+        </div>
+        <div id="jcMsg" class="hint" style="margin-top:8px"></div>
+      </details>
+
+      <div id="jcList" class="section-gap"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div><!-- /tunSegJc -->
+
+      <div id="tunSegSb" style="display:none">
       <div class="card" id="tunActiveCard">
         <div class="tun-head">
           <div class="card-title" data-i18n="tunActiveTitle" style="margin-bottom:0">تانل‌های فعال</div>
@@ -1044,80 +1152,7 @@ details.acc[open] > summary{margin-bottom:10px}
           </div>
         </div>
       </div>
-
-      <div class="grid g2 section-gap">
-        <details class="acc" style="margin-top:0">
-          <summary data-i18n="services">وضعیت سرویس‌ها</summary>
-          <div id="unitList"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
-        </details>
-        <details class="acc" style="margin-top:0">
-          <summary data-i18n="stateSummary">خلاصه state.conf</summary>
-          <div id="stateSummary"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
-        </details>
-      </div>
-    </section>
-
-    <!-- jooony-core -->
-    <section class="panel" id="panel-core">
-      <div class="card" id="jcBinCard">
-        <div class="tun-head">
-          <div class="card-title" style="margin-bottom:0" data-i18n="jcTitle">هسته جووونی (jooony-core)</div>
-          <span class="chip" id="jcBinChip">—</span>
-        </div>
-        <div class="dash-meta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
-        <div class="jc-row">
-          <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.6.1"></div>
-        </div>
-        <div class="btn-row" style="margin-top:10px;align-items:center">
-          <button class="svc-btn" id="jcInstallBtn" onclick="jcInstall(this)" data-i18n="jcInstall">نصب / به‌روزرسانی</button>
-          <span id="jcInstallMsg" class="hint"></span>
-        </div>
-      </div>
-
-      <details class="card section-gap" id="jcNewCard">
-        <summary data-i18n="jcNewTitle">+ تانل هسته جووونی جدید</summary>
-        <div class="jc-form" style="margin-top:12px">
-          <div id="jcEditBar" class="jc-full hidden" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--accent);border-radius:10px">
-            <span id="jcEditName" style="font-weight:700;color:var(--accent)"></span>
-            <button class="svc-btn" type="button" onclick="jcCancelEdit()" data-i18n="jcCancelEdit">انصراف از ویرایش</button>
-          </div>
-          <div class="field"><label data-i18n="jcName">نام</label><input id="jcName" placeholder="core1"></div>
-          <div class="field"><label data-i18n="jcMode">جهت</label><select id="jcMode" onchange="jcApplyTransportUI(false)"><option value="direct" data-i18n="jcDirect">مستقیم (ایران → خارج)</option><option value="reverse" data-i18n="jcReverse">معکوس (خارج → ایران)</option></select></div>
-          <div class="field"><label data-i18n="jcTransport">ترنسپورت</label><select id="jcTransport" onchange="jcOnTransportChange()"><option value="auto" data-i18n="jcTrAuto">auto (پیشنهادی · ۹۹٪ خودکار)</option><option value="tcp" data-i18n="jcTrTcp">tcp</option><option value="httpupgrade" data-i18n="jcTrHttp">httpupgrade (پیشنهادی برای Cloudflare/CDN)</option><option value="kcp" data-i18n="jcTrKcp">kcp (مقاوم در برابر پکت‌لاس · UDP)</option></select></div>
-<div class="field hidden" id="jcTlsField"><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="jcTlsToggle" style="width:auto;height:auto"><span data-i18n="jcTrTls">TLS</span></label><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcTlsNote">فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)</div></div>
-          <div class="field"><label data-i18n="jcProfile">پروفایل</label><select id="jcProfile" onchange="jcProfHint()"></select></div>
-          <div class="jc-full hint hidden" id="jcAdaptNote"></div>
-          <div class="field"><label data-i18n="jcTunPort">پورت تانل</label><div style="display:flex;gap:6px"><input id="jcPort" placeholder="8443" oninput="jcPortTouched=true"><button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcRandomPort(this)" data-i18n="jcRandom">🎲 تصادفی</button></div></div>
-<div class="jc-full hint hidden" id="jcPortNote" style="font-size:11.5px">پورت ۴۴۳ پیش‌فرض کلودفلر است تا نیازی به Origin Rule نباشد</div>
-          <div class="field"><label data-i18n="jcPorts">پورت‌های فوروارد</label><input id="jcPorts" placeholder="443, 2083, 2000-2005"></div>
-          <div class="field hidden" id="jcSniField"><label id="jcSniLabel" data-i18n="jcSniL">SNI (اختیاری)</label><input id="jcSni" placeholder="www.microsoft.com"></div>
-          <div class="field hidden" id="jcWsField"><label data-i18n="jcWsL">ws_path (اختیاری)</label><input id="jcWsPath" placeholder="/jooony"></div>
-          <div class="field hidden" id="jcCdnIpField"><label data-i18n="jcCdnIpL">آی‌پی تمیز کلودفلر (CDN IP — اختیاری)</label>
-            <div style="display:flex;gap:6px">
-              <input id="jcCdnIp" placeholder="104.16.132.229" dir="ltr">
-              <button type="button" class="svc-btn" style="white-space:nowrap" onclick="jcScanCdn(this)" data-i18n="jcCdnScanBtn">تست اتصال CDN</button>
-            </div>
-          </div>
-          <div class="jc-full hidden" id="jcCdnResBox"><div id="jcCdnRes" class="hint"></div></div>
-          <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443</div>
-          <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
-          <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
-          <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
-          <div class="jc-full hint" id="jcProfHint" style="white-space:pre-line"></div>
-          <div class="card adv-card">
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-              <span style="font-weight:800;color:var(--accent);font-size:12.5px" data-i18n="jcAdvTitle">تنظیمات پیشرفته (اختیاری)</span>
-              <span style="font-size:11px;color:var(--muted);font-weight:600">/ Advanced (Optional)</span>
-            </div>
-            <div class="field"><label data-i18n="jcStripeLanes">TCPMux Stripe (۱..۸ یا خودکار)</label><select id="jcStripeLanes" dir="ltr"><option value="0" data-i18n="jcStripeAuto">Auto (خودکار)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcStripeLanesHint">Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)</div></div>
-          </div>
-          <div class="jc-full"><button class="btn" id="jcCreateBtn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
-        </div>
-        <div id="jcMsg" class="hint" style="margin-top:8px"></div>
-      </details>
-
-      <div id="jcList" class="section-gap"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div><!-- /tunSegSb -->
     </section>
 
     <!-- Servers -->
@@ -1196,6 +1231,9 @@ details.acc[open] > summary{margin-bottom:10px}
 
     <!-- Settings -->
     <section class="panel" id="panel-settings">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+        <button type="button" class="btn-ghost donate-open" onclick="openDonate()" data-i18n="donateBtn">♥ حمایت از جووونی</button>
+      </div>
       <!-- ۱. بروزرسانی پنل -->
       <details class="acc" open>
         <summary data-i18n="stUpdateTitle">به‌روزرسانی پنل</summary>
@@ -1310,13 +1348,6 @@ details.acc[open] > summary{margin-bottom:10px}
             <span style="font-size:12.5px;color:var(--muted)" data-i18n="stLang">زبان</span>:
             <button class="btn-ghost" onclick="toggleLang()" id="settingsLangBtn">EN</button>
           </div>
-          <div style="margin-top:10px;display:flex;align-items:center;gap:8px">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;margin:0">
-              <input type="checkbox" id="seasonalFxToggle" style="width:auto" onchange="toggleSeasonalFx()">
-              <span>Effect-e fasly (برف/برگ/نوروز)</span>
-            </label>
-            <span id="seasonalFxMsg" style="font-size:12px;color:var(--muted)"></span>
-          </div>
           <div style="font-size:12px;color:var(--muted);margin-top:6px" data-i18n="stSsl">SSL/HTTPS: <span id="stSslView" class="v">—</span></div>
         </div>
       </details>
@@ -1350,11 +1381,38 @@ details.acc[open] > summary{margin-bottom:10px}
 
   <nav class="bottom-nav" role="tablist">
     <button class="tab bottom-nav-item active" data-tab="overview"><span class="icon">◉</span><span class="label" data-i18n="tabOverview">داشبورد</span></button>
-    <button class="tab bottom-nav-item" data-tab="core"><span class="icon">◈</span><span class="label" data-i18n="tabCore">هسته جووونی</span></button>
+    <button class="tab bottom-nav-item" data-tab="core"><span class="icon">◈</span><span class="label" data-i18n="tabTunnels">تانل‌ها</span></button>
     <button class="tab bottom-nav-item" data-tab="servers"><span class="icon">▤</span><span class="label" data-i18n="tabServers">سرورها</span></button>
     <button class="tab bottom-nav-item" data-tab="settings"><span class="icon">⚙</span><span class="label" data-i18n="tabSettings">تنظیمات</span></button>
     <button class="tab bottom-nav-item" data-tab="reports"><span class="icon">▦</span><span class="label" data-i18n="tabReports">گزارش‌ها</span></button>
   </nav>
+
+
+<!-- Donate modal -->
+<div id="donateModal" class="modal-overlay" onclick="if(event.target===this)closeDonate()">
+  <div class="modal-card">
+    <div class="modal-head">
+      <div class="card-title" data-i18n="donateTitle" style="margin:0">حمایت از جووونی</div>
+      <button type="button" class="btn-ghost" onclick="closeDonate()" style="height:32px;padding:0 10px">✕</button>
+    </div>
+    <p class="donate-body" data-i18n="donateBody">جووونی رایگان و بدون تبلیغات ساخته شده و دوست داریم همین‌طور بمونه. حمایت شما کمک می‌کنه هزینه‌ی سرورهای تست تأمین بشه و قابلیت‌های جدید سریع‌تر برسن. حتی یک ستاره به ریپوی گیت‌هاب هم کلی انرژی می‌ده!</p>
+    <div class="donate-addr">
+      <div class="donate-net">
+        <span class="badge-sb">USDT · BEP20 (BNB)</span>
+        <button type="button" class="btn btn-ghost donate-copy" onclick="copyDonate('0xA4427887465Debc20534641A1F2A035C8141097b', this)" data-i18n="donateCopy">کپی</button>
+      </div>
+      <code>0xA4427887465Debc20534641A1F2A035C8141097b</code>
+    </div>
+    <div class="donate-addr">
+      <div class="donate-net">
+        <span class="badge-sb">USDT · TRC20 (Tron)</span>
+        <button type="button" class="btn btn-ghost donate-copy" onclick="copyDonate('TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6', this)" data-i18n="donateCopy">کپی</button>
+      </div>
+      <code>TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6</code>
+    </div>
+    <div class="donate-warn" data-i18n="donateWarn">فقط روی شبکه‌ی همین آدرس بفرستید.</div>
+  </div>
+</div>
 
 <script>
 
@@ -1362,8 +1420,10 @@ var I18N = {
   fa: {
     loginTitle:"ورود به پنل", loginSub:"مدیریت تانل‌ها و وضعیت سرور", password:"رمز عبور",
     loginBtn:"ورود", wrongPass:"رمز عبور اشتباه است", logout:"خروج",
-    tabOverview:"داشبورد", tabTunnels:"تونل‌ها", tabServers:"سرورها", tabSettings:"تنظیمات", tabReports:"گزارش‌ها",
+    tabOverview:"داشبورد", tabTunnels:"تانل‌ها", tabServers:"سرورها", tabSettings:"تنظیمات", tabReports:"گزارش‌ها",
     tabCore:"هسته جووونی", jcTitle:"هسته جووونی (jooony-core)", jcTarget:"هدف نصب", jcTag:"تگ انتشار (GitHub Releases)",
+    dashServersTitle:"سرورهای متصل", roadsTitle:"جاده‌ی زنده تانل‌ها", roadsIdle:"آرام · 0 B/s", roadDown:"قطع / خاموش", unifiedTitle:"همه تانل‌ها", dashSearchPh:"جستجوی تانل (نام، IP، پورت)…", badgeJooony:"جووونی", manageBtn:"مدیریت", jcInstallNow:"نصب هسته جووونی (core-v0.6.1)", jcUpdateVersion:"بروزرسانی / تغییر نسخه", jcSlimInstalled:"نصبه", jcEmptyHint:"هسته جووونی روی این سرور نصب نیست. با یک کلیک نصبش کن تا تانل‌های جووونی‌کور فعال بشن.",
+    donateBtn:"♥ حمایت از جووونی", donateTitle:"حمایت از جووونی", donateCopy:"کپی", donateCopied:"کپی شد ✓", donateBody:"جووونی رایگان و بدون تبلیغات ساخته شده و دوست داریم همین‌طور بمونه. حمایت شما کمک می‌کنه هزینه‌ی سرورهای تست تأمین بشه و قابلیت‌های جدید سریع‌تر برسن. حتی یک ستاره به ریپوی گیت‌هاب هم کلی انرژی می‌ده!", donateWarn:"فقط روی شبکه‌ی همین آدرس بفرستید.",
     jcInstall:"نصب / به‌روزرسانی", jcInstalled:"نصب‌شده", jcNotInstalled:"نصب نشده", jcInstallOk:"نصب شد ✓", jcInstalling:"در حال دانلود و نصب…",
     jcNewTitle:"+ تانل هسته جووونی جدید", jcName:"نام", jcMode:"جهت", jcDirect:"مستقیم (ایران → خارج)", jcReverse:"معکوس (خارج → ایران)",
     jcTransport:"ترنسپورت", jcProfile:"پروفایل", jcTunPort:"پورت تانل", jcPorts:"پورت‌های فوروارد", jcSniL:"SNI (اختیاری)", jcWsL:"ws_path (اختیاری)",
@@ -1549,6 +1609,8 @@ var I18N = {
     loginBtn:"Sign in", wrongPass:"Wrong password", logout:"Logout",
     tabOverview:"Overview", tabTunnels:"Tunnels", tabServers:"Servers", tabSettings:"Settings", tabReports:"Reports",
     tabCore:"Core", jcTitle:"Jooony Core (هسته جووونی)", jcTarget:"Install target", jcTag:"Release tag (GitHub Releases)",
+    dashServersTitle:"Connected servers", roadsTitle:"Live tunnel roads", roadsIdle:"Idle · 0 B/s", roadDown:"Down / off", unifiedTitle:"All tunnels", dashSearchPh:"Search tunnels (name, IP, port)…", badgeJooony:"Jooony", manageBtn:"Manage", jcInstallNow:"Install Jooony Core (core-v0.6.1)", jcUpdateVersion:"Update / change version", jcSlimInstalled:"installed", jcEmptyHint:"Jooony Core is not installed on this server yet. Install it with one click.",
+    donateBtn:"♥ Support Jooony", donateTitle:"Support Jooony", donateCopy:"Copy", donateCopied:"Copied ✓", donateBody:"Jooony is free and ad-free, and we want to keep it that way. Your support helps cover test servers and ship new features faster. A star on the GitHub repo also helps a lot!", donateWarn:"Send only on the matching network.",
     jcInstall:"Install / Update", jcInstalled:"Installed", jcNotInstalled:"Not installed", jcInstallOk:"Installed ✓", jcInstalling:"Downloading & installing…",
     jcNewTitle:"+ New jooony-core tunnel", jcName:"Name", jcMode:"Direction", jcDirect:"direct (Iran → Foreign)", jcReverse:"reverse (Foreign → Iran)",
     jcTransport:"Transport", jcProfile:"Profile", jcTunPort:"Tunnel port", jcPorts:"Forward ports", jcSniL:"SNI (optional)", jcWsL:"ws_path (optional)",
@@ -1791,9 +1853,9 @@ function showApp(){
   appView.classList.remove("hidden");
   populateLogUnits(lastData);
   startLiveTraffic();
+  if(typeof loadJCTunnels === "function"){ loadJCTunnels(); }
   setTimeout(function(){ if(typeof checkUpdate === "function") checkUpdate(); }, 600);
   if(typeof renderCal === "function"){ renderCal(); setInterval(renderCal, 60000); }
-  if(typeof initSeasonalFx === "function"){ initSeasonalFx(); }
 }
 async function logout(){
   try{ await fetch("/logout", {method:"POST", credentials:"same-origin"}); }catch(e){}
@@ -2044,6 +2106,14 @@ function loadJCInfo(){
     }
     var bp = document.getElementById("jcBinPath");
     if(bp) bp.textContent = (j.bin_path || "") + " · " + (j.arch || "");
+    _jcInfo = j;
+    var jbtn = document.getElementById("jcInstallBtn");
+    var jempty = document.getElementById("jcEmptyState");
+    var jmeta = document.getElementById("jcSlimMeta");
+    var jinstalled = j.installed === true;
+    if(jbtn) jbtn.textContent = jinstalled ? (d.jcUpdateVersion || "Update / change version") : (d.jcInstallNow || "Install Jooony Core (core-v0.6.1)");
+    if(jempty) jempty.style.display = jinstalled ? "none" : "block";
+    if(jmeta) jmeta.style.display = jinstalled ? "" : "none";
     _jcProfilesAll = Array.isArray(j.profiles) ? j.profiles : [];
     _jcProfiles = _jcProfilesAll.slice();
     jcRenderProfiles(jcVal("jcProfile") || "adaptive");
@@ -2078,6 +2148,8 @@ function loadJCTunnels(){
     if(!j || !j.ok){ el.innerHTML = '<div class="empty">' + esc((j && j.error) || "error") + '</div>'; return; }
     var ts = j.tunnels || [];
     _jcList = ts;
+    if(typeof renderUnifiedList === "function") renderUnifiedList();
+    if(typeof renderRoads === "function") renderRoads();
     if(!ts.length){ el.innerHTML = '<div class="card"><div class="empty">' + esc(d.jcNone || "No jooony-core tunnels") + '</div></div>'; return; }
     var html = '';
     ts.forEach(function(t){
@@ -2330,7 +2402,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     if(tab === "settings"){ checkUpdate(); loadTuningTargets(); }
     if(tab === "core"){ loadCore(); }
     if(tab === "servers"){ loadServers(); }
-    if(tab === "overview"){ loadDashNodes(); loadSNI(); refreshTunnel(); }
+    if(tab === "overview"){ loadDashNodes(); loadSNI(); refreshTunnel(); loadTunnels(); loadJCTunnels(); renderDashServersGrid(); renderRoads(); renderUnifiedList(); }
     if(tab === "reports"){ renderReports(); loadLogs(); loadTunnels(); loadSNI(); loadDashNodes(); }
   });
 });
@@ -2532,7 +2604,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.8.10";
+var panelVersion = "1.9.0";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -2540,7 +2612,7 @@ function updMsg(txt, bad){
   if(el){ el.textContent = txt; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
 }
 
-// ---------- 3-calendar strip + seasonal mood ----------
+// ---------- 3-calendar strip (Jalali / Gregorian / Hijri) ----------
 // Solar Hijri via Intl.DateTimeFormat fa-IR-u-ca-persian,
 // Lunar Hijri via fa-IR-u-ca-islamic, Gregorian via fa-IR.
 function renderCal(){
@@ -2580,42 +2652,6 @@ function renderCal(){
     root.style.setProperty("--cal-tint", tint);
     root.style.setProperty("--cal-accent", tint);
   }
-}
-
-// Seasonal ambient particles (CSS-only, max 5-6, localStorage toggle)
-var _seasonalFx = localStorage.getItem("jooony.seasonalFx") !== "0";
-function initSeasonalFx(){
-  var container = document.getElementById("seasonalParticles");
-  var toggle = document.getElementById("seasonalFxToggle");
-  var msg = document.getElementById("seasonalFxMsg");
-  if(!container) return;
-  if(toggle) toggle.checked = _seasonalFx;
-  container.innerHTML = "";
-  if(!_seasonalFx){ if(msg) msg.textContent = "Effect-e fasly gheir-faal shod"; return; }
-  var tint = getComputedStyle(document.documentElement).getPropertyValue("--cal-tint") || "#C26A27";
-  var count = 5;
-  for(var i=0;i<count;i++){
-    var p = document.createElement("div");
-    p.className = "seasonal-particle";
-    var size = 4 + Math.random()*6;
-    p.style.width = size + "px"; p.style.height = size + "px";
-    p.style.background = tint;
-    p.style.left = Math.random()*100 + "%";
-    p.style.top = Math.random()*100 + "%";
-    p.style.opacity = 0.3 + Math.random()*0.3;
-    p.style.animation = "float" + i + " " + (6 + Math.random()*6) + "s ease-in-out infinite alternate";
-    container.appendChild(p);
-    var keyframes = "@keyframes float" + i + "{from{transform:translate(" + (-10 + Math.random()*20) + "px," + (-10 + Math.random()*20) + "px)}to{transform:translate(" + (10 + Math.random()*20) + "px," + (10 + Math.random()*20) + "px)}}";
-    var s = document.createElement("style"); s.textContent = keyframes; document.head.appendChild(s);
-  }
-  if(msg) msg.textContent = "Effect-e fasly faal";
-}
-function toggleSeasonalFx(){
-  var toggle = document.getElementById("seasonalFxToggle");
-  if(!toggle) return;
-  _seasonalFx = toggle.checked;
-  localStorage.setItem("jooony.seasonalFx", _seasonalFx ? "1" : "0");
-  initSeasonalFx();
 }
 
 async function checkUpdate(){
@@ -4392,8 +4428,10 @@ function loadLiveTraffic(){
   .then(function(j){
     if(!j || !j.ok) return;
     _liveLastSummary = j.summary || null;
-    renderLiveTraffic(j.links);
-    renderTopology(_liveLastSummary, j.links);
+    _liveLastLinks = Array.isArray(j.links) ? j.links : [];
+    renderRoads(_liveLastLinks);
+    renderUnifiedList();
+    renderKPI();
     var up = document.getElementById("liveUpdated");
     if(up) up.textContent = (I18N[lang] && I18N[lang].liveUpdated ? I18N[lang].liveUpdated : "updated") + " " + new Date().toLocaleTimeString();
   }).catch(function(){});
@@ -4440,8 +4478,8 @@ function renderKPI(){
   var servers = _serversCache || [];
   var activeTun = tunnels.filter(function(t){ return t && t.active === true; }).length;
   var connSrv = servers.filter(function(s){ return s && s.online === true; }).length;
-  var rateEl = document.getElementById("topoRate");
-  var rate = rateEl ? rateEl.textContent : "—";
+  var rate = "—";
+  if(_liveLastSummary && _liveLastSummary.rate_known === true) rate = liveFmtRate(_liveLastSummary.total_rate_bps, true);
   var rttVals = tunnels.filter(function(t){ return t && t.rtt_ms != null && t.rtt_ms > 0; }).map(function(t){ return Number(t.rtt_ms); });
   var avgPing = rttVals.length ? Math.round(rttVals.reduce(function(a,b){ return a+b; },0)/rttVals.length) + " ms" : "—";
   var el;
@@ -4459,6 +4497,7 @@ function loadTunnels(){
     _tunnelsCache = j.tunnels || [];
     renderTunnelList(_tunnelsCache);
     renderKPI();
+    if(typeof renderUnifiedList === "function") renderUnifiedList();
   }).catch(function(){});
 }
 
@@ -4958,6 +4997,7 @@ function loadServers(){
     _serversCache = j.nodes || [];
     renderServers(_serversCache);
     renderDashNodes();
+    if(typeof renderDashServersGrid === "function") renderDashServersGrid();
     renderReports();
     renderKPI();
   }).catch(function(e){
@@ -5650,6 +5690,7 @@ function loadDashNodes(){
     if(j && j.ok){
       _serversCache = j.nodes || [];
       renderDashNodes();
+      if(typeof renderDashServersGrid === "function") renderDashServersGrid();
       renderReports();
     }
   }).catch(function(){});
@@ -5825,6 +5866,290 @@ try{
   showLogin();
 }
 if(appView && !appView.classList.contains("hidden")) refreshTunnel();
+
+/* ================= v1.9.0: dashboard servers grid, live roads, unified list, donate ================= */
+var _dashFilter = { mode: "all", q: "" };
+var _roadOpen = {};
+var _srvOpen = {};
+var _jcInfo = null;
+
+function _jsq(s){ return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
+
+function setTunSeg(seg){
+  var jc = document.getElementById("tunSegJc"), sb = document.getElementById("tunSegSb");
+  var bj = document.getElementById("segBtnJc"), bs = document.getElementById("segBtnSb");
+  if(jc) jc.style.display = (seg === "jc") ? "" : "none";
+  if(sb) sb.style.display = (seg === "sb") ? "" : "none";
+  if(bj) bj.classList.toggle("active", seg === "jc");
+  if(bs) bs.classList.toggle("active", seg === "sb");
+}
+function setDashFilter(mode, btn){
+  _dashFilter.mode = mode;
+  document.querySelectorAll("#dashFilterPills .pill").forEach(function(p){ p.classList.toggle("active", p === btn); });
+  renderUnifiedList();
+}
+function _serverNameByIp(ip){
+  var nodes = Array.isArray(_serversCache) ? _serversCache : [];
+  var hit = nodes.find(function(n){ return n && String(n.ip || "") === String(ip || ""); });
+  return hit ? (hit.name || hit.ip || ip) : (ip || "");
+}
+function _roleLabel(r, d){
+  if(r === "iran") return d.roleIran || "ایران";
+  if(r === "foreign") return d.roleForeign || "خارج";
+  return d.roleUnknown || "—";
+}
+function _tunnelCountForNode(n){
+  var ip = String((n && n.ip) || ""), id = String((n && n.id) || ""), c = 0;
+  (_tunnelsCache || []).forEach(function(t){
+    if(!t) return;
+    if(t.entry_ip && String(t.entry_ip) === ip) c++;
+    else if(t.exit_ip && String(t.exit_ip) === ip) c++;
+    else if(t.entry_node && String(t.entry_node) === id) c++;
+    else if(t.exit_node && String(t.exit_node) === id) c++;
+  });
+  (_jcList || []).forEach(function(t){
+    if(!t) return;
+    if(t.remote_pair){
+      if(String(t.entry_node || "") === id || String(t.exit_node || "") === id) c++;
+    } else if(t.peer_ip && String(t.peer_ip) === ip) c++;
+  });
+  return c;
+}
+function renderDashServersGrid(){
+  var el = document.getElementById("dashServersGrid");
+  if(!el) return;
+  var d = I18N[lang] || {};
+  var nodes = Array.isArray(_serversCache) ? _serversCache : [];
+  if(!nodes.length){ el.innerHTML = '<div class="empty">' + esc(d.srvNone || "—") + '</div>'; return; }
+  var html = "";
+  nodes.forEach(function(n){
+    if(!n) return;
+    var id = String(n.id || "");
+    var online = n.online === true;
+    var name = n.name || n.id || "—";
+    var letter = String(name).trim().charAt(0) || "?";
+    var tc = _tunnelCountForNode(n);
+    var cpu = (n.cpu_load != null) ? Number(n.cpu_load).toFixed(2) : null;
+    var ram = (n.ram_used_pct != null) ? (Number(n.ram_used_pct).toFixed(1) + "%") : null;
+    var meta = "";
+    if(cpu != null) meta += '<span class="ltr-num">CPU ' + esc(cpu) + '</span>';
+    if(ram != null) meta += '<span class="ltr-num">RAM ' + esc(ram) + '</span>';
+    meta += '<span>' + esc(d.dashTunnelsShort || "تانل") + ': ' + tc + '</span>';
+    var detail = '<div class="ltr-num">' + esc(d.srvIp || "IP") + ': ' + esc(n.ip || "—") + '</div>' +
+      (n.role ? '<div>' + esc(d.tunRole || "نقش") + ': ' + esc(_roleLabel(n.role, d)) + '</div>' : '') +
+      ((n.rtt_ms != null && n.rtt_ms > 0) ? '<div class="ltr-num">RTT: ' + esc(String(n.rtt_ms)) + ' ms</div>' : '') +
+      (n.uptime ? '<div>' + esc(d.srvUptime || "Uptime") + ': <span class="ltr-num">' + esc(n.uptime) + '</span></div>' : '') +
+      (cpu != null ? '<div class="ltr-num">CPU: ' + esc(cpu) + '</div>' : '') +
+      (ram != null ? '<div class="ltr-num">RAM: ' + esc(ram) + '</div>' : '');
+    html += '<div class="srv-mini' + (_srvOpen[id] ? ' open' : '') + '" onclick="toggleSrvDetail(\'' + esc(_jsq(id)) + '\')">' +
+      '<div class="sm-head"><span class="sm-flag">' + esc(letter) + '</span>' +
+      '<span class="sm-dot' + (online ? ' on' : '') + '"></span>' +
+      '<span class="sm-name">' + esc(name) + (n.is_self ? ' <small>(' + esc(d.jcSelfTarget || "خودم") + ')</small>' : '') + '</span></div>' +
+      '<div class="sm-ip ltr-num">' + esc(n.ip || "—") + '</div>' +
+      '<div class="sm-meta">' + meta + '</div>' +
+      '<div class="sm-detail">' + detail + '</div></div>';
+  });
+  el.innerHTML = html;
+}
+function toggleSrvDetail(id){
+  _srvOpen[id] = !_srvOpen[id];
+  renderDashServersGrid();
+}
+
+function _roadTier(bps){
+  if(!(bps > 0)) return 0;
+  if(bps < 800000) return 1;   /* < 100 KB/s */
+  if(bps < 16000000) return 2; /* 100 KB/s .. 2 MB/s */
+  return 3;                    /* > 2 MB/s */
+}
+function _carHtml(count, tier){
+  if(count <= 0) return "";
+  var dur = (tier === 1) ? 4.2 : ((tier === 2) ? 2.4 : 1.3);
+  var out = "";
+  for(var i = 0; i < count; i++){
+    var delay = -(i * dur / count);
+    out += '<span class="car" style="animation-duration:' + dur + 's;animation-delay:' + delay.toFixed(2) + 's"></span>';
+  }
+  return out;
+}
+function renderRoads(links){
+  var el = document.getElementById("roadsList");
+  if(!el) return;
+  var d = I18N[lang] || {};
+  var arr = Array.isArray(links) ? links : (_liveLastLinks || []);
+  if(!arr.length){ el.innerHTML = '<div class="empty">' + esc(d.tunNoActive || "—") + '</div>'; return; }
+  var jcById = {};
+  (_jcList || []).forEach(function(t){ if(t && t.id) jcById[String(t.id)] = t; });
+  var html = "";
+  arr.forEach(function(l){
+    if(!l) return;
+    var key = String(l.kind || "") + ":" + String(l.id || "");
+    var name = l.name || l.id || key;
+    var entry = l.entry || "", exit = l.exit || "";
+    var active = l.active === true;
+    var rateKnown = l.rate_known === true;
+    var rx = (rateKnown && Number(l.rx_bps) >= 0) ? Number(l.rx_bps) : 0;
+    var tx = (rateKnown && Number(l.tx_bps) >= 0) ? Number(l.tx_bps) : 0;
+    if(l.kind === "jc"){
+      var m = jcById[String(l.id)];
+      if(m && m.remote_pair){
+        active = (m.active === true);
+        entry = m.entry_node_name || m.entry_ip || entry;
+        exit = m.exit_node_name || m.exit_ip || exit;
+        rateKnown = false; /* no local byte counters on Mother for remote_pair */
+      }
+    }
+    if(entry && /^[0-9.]+$/.test(entry)) entry = _serverNameByIp(entry);
+    if(exit && /^[0-9.]+$/.test(exit)) exit = _serverNameByIp(exit);
+    var totalBps = rx + tx;
+    var rTier = _roadTier(rx), tTier = _roadTier(tx);
+    var carsRx = (active && rateKnown) ? _carHtml(rTier, rTier) : "";
+    var carsTx = (active && rateKnown) ? _carHtml(tTier, tTier) : "";
+    var stateChip = active
+      ? '<span class="chip ok">' + esc(d.active || "فعال") + '</span>'
+      : '<span class="chip bad">' + esc(d.roadDown || "قطع / خاموش") + '</span>';
+    var rateChip = (active && rateKnown && totalBps > 0) ? '<span class="chip ltr-num">' + esc(liveFmtRate(totalBps, true)) + '</span>' : "";
+    var idleTxt = "";
+    if(active){
+      if(!rateKnown) idleTxt = "—";
+      else if(totalBps <= 0) idleTxt = esc(d.roadsIdle || "آرام · 0 B/s");
+    }
+    var det = [];
+    det.push((d.jcTunPort || "پورت") + ": " + (l.tunnel_port || "—"));
+    det.push("transport: " + (liveTransportText(l) || "—"));
+    if(l.profile) det.push("profile: " + l.profile);
+    det.push("rx: " + liveFmtRate(rx, rateKnown) + " · tx: " + liveFmtRate(tx, rateKnown));
+    det.push("total: " + liveFmtRate(totalBps, rateKnown));
+    det.push("conns: " + (l.conns != null ? l.conns : "—"));
+    det.push("ping: " + liveFmtRtt(l.rtt_ms, l.rtt_known === true));
+    var open = !!_roadOpen[key];
+    html += '<div class="road' + (active ? '' : ' down') + (open ? ' open' : '') + '" onclick="toggleRoad(\'' + esc(_jsq(key)) + '\')">' +
+      '<div class="road-head">' +
+        '<div><div class="road-name">' + esc(name) + '</div>' +
+        '<div class="road-path" dir="auto">' + esc(entry || "—") + ' ⇄ ' + esc(exit || "—") + '</div></div>' +
+        '<div class="road-state">' + stateChip + rateChip + '</div>' +
+      '</div>' +
+      '<div class="road-lanes">' +
+        '<div class="road-lane rx" dir="ltr"><div class="rl-fill"></div>' + carsRx + '</div>' +
+        '<div class="road-lane tx" dir="ltr"><div class="rl-fill"></div>' + carsTx + '</div>' +
+      '</div>' +
+      ((idleTxt !== "") ? '<div class="road-idle">' + idleTxt + '</div>' : '') +
+      '<div class="road-detail ltr-num" dir="auto">' + esc(det.join(" · ")) + '</div>' +
+    '</div>';
+  });
+  el.innerHTML = html;
+}
+function toggleRoad(key){
+  _roadOpen[key] = !_roadOpen[key];
+  renderRoads();
+}
+
+function _unifiedItems(){
+  var items = [];
+  (_tunnelsCache || []).forEach(function(t){
+    if(!t) return;
+    var id = String(t.id || "");
+    items.push({
+      kind: "sb", id: id, name: t.name || id,
+      entry: t.entry_ip || "", exit: t.exit_ip || "",
+      active: t.active === true, port: t.port || "",
+      transports: t.mode || "", remote: false
+    });
+  });
+  (_jcList || []).forEach(function(t){
+    if(!t) return;
+    var id = String(t.id || "");
+    var e = "", x = "";
+    if(t.remote_pair){ e = t.entry_node_name || t.entry_ip || ""; x = t.exit_node_name || t.exit_ip || ""; }
+    else if(t.role === "exit"){ x = t.peer_ip || ""; }
+    else { e = t.peer_ip || ""; }
+    var tr = (t.transport || "");
+    if(t.profile) tr += (tr ? " · " : "") + t.profile;
+    items.push({
+      kind: "jc", id: id, name: t.name || id,
+      entry: e, exit: x, active: t.active === true,
+      port: t.tunnel_port || "", transports: tr, remote: t.remote_pair === true
+    });
+  });
+  return items;
+}
+function renderUnifiedList(){
+  var el = document.getElementById("dashList");
+  if(!el) return;
+  var d = I18N[lang] || {};
+  var q = String(_dashFilter.q || "").toLowerCase();
+  var mode = _dashFilter.mode;
+  var rows = _unifiedItems().filter(function(it){
+    var hay = (it.name + " " + it.entry + " " + it.exit + " " + it.port + " " + it.transports + " " + it.id).toLowerCase();
+    if(q && hay.indexOf(q) < 0) return false;
+    if(mode === "core") return it.kind === "jc";
+    if(mode === "sb") return it.kind === "sb";
+    return true;
+  });
+  if(!rows.length){ el.innerHTML = '<div class="empty">' + esc(d.tunNoActive || "—") + '</div>'; return; }
+  var html = "";
+  rows.forEach(function(it){
+    var badge = (it.kind === "jc")
+      ? '<span class="badge-jooony">' + esc(d.badgeJooony || "جووونی") + '</span>'
+      : '<span class="badge-sb">sing-box</span>';
+    if(it.kind === "jc" && it.remote) badge += '<span class="badge-remote" dir="auto">' + esc(d.jcRemoteShort || "ریموت") + '</span>';
+    var e = it.entry, x = it.exit;
+    if(e && /^[0-9.]+$/.test(e)) e = _serverNameByIp(e);
+    if(x && /^[0-9.]+$/.test(x)) x = _serverNameByIp(x);
+    var path = (e || x) ? '<span class="ul-path" dir="auto">' + esc(e || "—") + ' ⇄ ' + esc(x || "—") + '</span>' : '';
+    var meta = "";
+    if(it.port) meta += '<span class="ltr-num">:' + esc(String(it.port)) + '</span>';
+    if(it.transports) meta += '<span> ' + esc(it.transports) + '</span>';
+    var st = it.active
+      ? '<span class="chip ok">' + esc(d.active || "فعال") + '</span>'
+      : '<span class="chip bad">' + esc(d.roadDown || "خاموش") + '</span>';
+    html += '<div class="ul-row">' + badge +
+      '<span class="ul-name">' + esc(it.name) + '</span>' + path +
+      (meta ? '<span class="ul-meta">' + meta + '</span>' : '') +
+      '<span class="ul-right">' + st +
+      '<button class="svc-btn" onclick="gotoTunnel(\'' + it.kind + '\')">' + esc(d.manageBtn || "مدیریت") + '</button>' +
+      '</span></div>';
+  });
+  el.innerHTML = html;
+}
+function gotoTunnel(kind){
+  var tabBtn = document.querySelector('.top-nav .tab[data-tab="core"]');
+  if(tabBtn) tabBtn.click();
+  setTunSeg(kind === "sb" ? "sb" : "jc");
+  try{ window.scrollTo(0, 0); }catch(e){}
+}
+
+function openDonate(){
+  var m = document.getElementById("donateModal");
+  if(m) m.style.display = "flex";
+}
+function closeDonate(){
+  var m = document.getElementById("donateModal");
+  if(m) m.style.display = "none";
+}
+function _fallbackCopy(txt){
+  try{
+    var ta = document.createElement("textarea");
+    ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }catch(e){}
+}
+function copyDonate(addr, btn){
+  var d = I18N[lang] || {};
+  function done(){
+    if(!btn) return;
+    btn.textContent = d.donateCopied || "کپی شد ✓";
+    setTimeout(function(){ btn.textContent = d.donateCopy || "کپی"; }, 1600);
+  }
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(addr).then(done, function(){ _fallbackCopy(addr); done(); });
+    } else { _fallbackCopy(addr); done(); }
+  }catch(e){ _fallbackCopy(addr); done(); }
+}
+
 </script>
 </body>
 </html>
