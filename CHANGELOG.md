@@ -2,6 +2,12 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.9.2 — jooony-panel (جووونی‌پنل)
+
+- **Bugfix:** `ReferenceError: d is not defined` crash on Nodes tab ("سرورها") and Tunnels → jooony-core tab ("تانل‌ها → هسته جووونی"). Root cause: `renderKPI()` referenced `d.kpiSB`/`d.kpiJC` without declaring `var d = I18N[lang];`; fixed by declaring `d` at the top of `renderKPI()`. Both tabs now load without crashing.
+- **Bugfix:** Login-screen "♥ حمایت از جووونی" button now opens the shared Donate modal (the modal markup is outside the auth-gated `appView` container); added Escape-key close, `aria-hidden` toggling, and `z-index: 9999` so it renders above the login card. Copy helper works on HTTP via `execCommand('copy')` fallback when `navigator.clipboard` is unavailable.
+- **Core tag unchanged:** core-v0.6.1 (no jooony-core changes for v1.9.2).
+
 ## panel v1.9.1 — jooony-panel (جووونی‌پنل)
 
 - **Honest two-way road animations:** green rx lane animates right→left, amber tx lane left→right (true bidirectional), each gated on its own real rx_bps/tx_bps — zero cars at 0 B/s, cars only on real traffic tiers, down tunnels show «قطع / خاموش».

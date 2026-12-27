@@ -519,7 +519,7 @@ details.acc[open] > summary{margin-bottom:10px}
 .rep-pre{font-size:11.5px;color:var(--muted);line-height:1.8;white-space:pre-wrap;word-break:break-word}
 
 /* ---------- Modal ---------- */
-.modal-overlay{display:none;position:fixed;inset:0;background:rgba(31,36,33,.38);z-index:9998;align-items:center;justify-content:center;padding:14px}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(31,36,33,.38);z-index:9999;align-items:center;justify-content:center;padding:14px}
 .modal-card{background:#fff;border:1px solid var(--stroke);border-radius:18px;padding:16px;max-width:460px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 24px 60px rgba(31,36,33,.18)}
 .modal-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
 .srv-install-box{display:none;margin-top:12px;padding:12px;border-radius:12px;border:1px solid #BFEBD9;background:var(--ok-tint)}
@@ -677,7 +677,7 @@ details.acc[open] > summary{margin-bottom:10px}
   .live-row{gap:6px;padding:6px 8px}
 }
 
-/* ---- v1.9.1: seg switcher, servers grid, live roads, unified list, donate ---- */
+/* ---- v1.9.2: seg switcher, servers grid, live roads, unified list, donate ---- */
 .seg{display:flex;gap:6px;background:var(--bg2);border:1px solid var(--stroke);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg-btn{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:700;font-size:13px;padding:10px 8px;border-radius:11px;cursor:pointer}
 .seg-btn.active{background:var(--card);color:var(--accent);box-shadow:0 1px 2px rgba(31,36,33,.08)}
@@ -767,7 +767,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.9.1</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.9.2</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -2612,7 +2612,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.9.1";
+var panelVersion = "1.9.2";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -4482,6 +4482,7 @@ function filterTunnels(){
   if(!list.length && empty) empty.style.display = "block";
 }
 function renderKPI(){
+  var d = I18N[lang] || {};
   var tunnels = _tunnelsCache || [];
   var servers = _serversCache || [];
   var activeTun = tunnels.filter(function(t){ return t && t.active === true; }).length +
@@ -5880,7 +5881,7 @@ try{
 }
 if(appView && !appView.classList.contains("hidden")) refreshTunnel();
 
-/* ================= v1.9.1: dashboard servers grid, live roads, unified list, donate ================= */
+/* ================= v1.9.2: dashboard servers grid, live roads, unified list, donate ================= */
 var _dashFilter = { mode: "all", q: "" };
 var _roadOpen = {};
 var _srvOpen = {};
@@ -6131,14 +6132,8 @@ function gotoTunnel(kind){
   try{ window.scrollTo(0, 0); }catch(e){}
 }
 
-function openDonate(){
-  var m = document.getElementById("donateModal");
-  if(m) m.style.display = "flex";
-}
-function closeDonate(){
-  var m = document.getElementById("donateModal");
-  if(m) m.style.display = "none";
-}
+function openDonate(){ var m = document.getElementById("donateModal"); if(m){ m.style.display = "flex"; m.removeAttribute("hidden"); m.setAttribute("aria-hidden","false"); } }
+function closeDonate(){ var m = document.getElementById("donateModal"); if(m){ m.style.display = "none"; m.setAttribute("aria-hidden","true"); } }
 function _fallbackCopy(txt){
   try{
     var ta = document.createElement("textarea");
@@ -6162,6 +6157,7 @@ function copyDonate(addr, btn){
   }catch(e){ _fallbackCopy(addr); done(); }
 }
 
+document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeDonate(); });
 </script>
 </body>
 </html>
