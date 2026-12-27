@@ -910,6 +910,30 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []map[string]interface{}{}
+	serversRaw := readServers()
+	nodes, _ := serversRaw["nodes"].([]map[string]interface{})
+	nodeByID := func(id string) map[string]interface{} {
+		for _, n := range nodes {
+			if nodeStr(n, "id") == id {
+				return n
+			}
+		}
+		return nil
+	}
+	nodeName := func(id string) string {
+		n := nodeByID(id)
+		if n == nil {
+			return ""
+		}
+		return nodeStr(n, "name")
+	}
+	nodeIP := func(id string) string {
+		n := nodeByID(id)
+		if n == nil {
+			return ""
+		}
+		return nodeStr(n, "ip")
+	}
 	for _, m := range listJCMetas() {
 		active, st := jcSystemState(m.ID)
 		activeTransport, sessions := "", 0
@@ -927,6 +951,32 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 				live = jcExtractLiveExtras(hj)
 			}
 		}
+		// remote_pair tunnels have no local unit/health port; forward a short
+		// health check to both remote nodes so the card never shows stale
+		// "inactive" when the entry/exit is actually reachable and running.
+		if m.RemotePair && m.EntryNode != "" && m.ExitNode != "" {
+			entryNode := nodeByID(m.EntryNode)
+			exitNode := nodeByID(m.ExitNode)
+			for _, np := range []struct {
+				node  map[string]interface{}
+				label string
+			}{{entryNode, "entry"}, {exitNode, "exit"}} {
+				if np.node == nil {
+					continue
+				}
+				if hj, herr := nodeGetJSONTimeout(np.node, "/api/health", 1500*time.Millisecond); herr == "" {
+					if v, ok := hj["active_transport"].(string); ok && v != "" {
+						activeTransport = v
+					}
+					if v, ok := hj["sessions"].(float64); ok {
+						sessions = int(v)
+					}
+					active = true
+					st = "active"
+					break
+				}
+			}
+		}
 		row := map[string]interface{}{
 			"id": m.ID, "name": m.Name, "role": m.Role, "mode": m.Mode,
 			"transport": m.Transport, "active_transport": activeTransport, "sessions": sessions,
@@ -935,6 +985,8 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"protocol":     m.Protocol,
 			"peer_node_id": m.PeerNodeID, "peer_node_ip": m.PeerNodeIP, "peer_paired": m.PeerPaired,
 			"remote_pair": m.RemotePair, "entry_node": m.EntryNode, "exit_node": m.ExitNode,
+			"entry_node_name": nodeName(m.EntryNode), "exit_node_name": nodeName(m.ExitNode),
+			"entry_ip": nodeIP(m.EntryNode), "exit_ip": nodeIP(m.ExitNode),
 			"health_port": m.HealthPort, "unit": jcUnitName(m.ID), "active": active, "state": st,
 			"updated": m.Updated, "created": m.Created,
 			"stripe_lanes": jcMetaLanes(m), "ratio_balance": m.RatioBalance,

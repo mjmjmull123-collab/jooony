@@ -2,6 +2,14 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.8.10 — jooony-panel (جووونی‌پنل)
+
+- **Fix:** removed the extra 1-line install helper box from Add Server; restores the clean «نصب سریع (تک خطی)» auto-join flow (type name → generate join command → auto-detect IP/arch/port → auto-connect).
+- **Fix remote_pair edit/list:** entry_node and exit_node are always returned by the list API and read accurately by jcEdit — never falling back to "this server" for a remote_pair tunnel. Editing a remote_pair tunnel preserves both entry_node and exit_node and re-applies to both remote nodes with the same exit-first rollback on failure.
+- **Fix remote_pair card:** tunnel card shows both sides in RTL (e.g. شاتل ⇄ هلند) with a clean "ریموت" badge (dir="auto", not the broken "ر remote").
+- **Fix remote_pair live status:** list API forwards a short-timeout health check to entry_node and exit_node so the card never shows stale "inactive" when a remote node is reachable/running.
+- **Core tag unchanged:** core-v0.6.1 (no jooony-core changes for v1.8.10).
+
 ## panel v1.8.9 — jooony-panel (جووونی‌پنل)
 
 - **Remote node-to-node tunnel orchestration**: a user logged into any Mother panel can create and manage a jooony-core tunnel between any two other added nodes (entry + exit), reusing existing panel + NODE_TOKEN APIs. The local <-> remote path is 100% unchanged; remote-pair is an isolated branch applied exit-first then entry-first, with rollback + "peer out of sync" error on persistent peer failure, and a lightweight Mother-panel record (remote_pair, entry_node, exit_node) shown with a badge in the tunnel list.
