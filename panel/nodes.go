@@ -771,6 +771,50 @@ func nodePostJSONTimeout(node map[string]interface{}, path string, body map[stri
 	return j, ""
 }
 
+// nodeGetJSONTimeout sends a node-token-authenticated GET to a remote node
+// (used for health/ping forwarding of remote_pair tunnels).
+func nodeGetJSONTimeout(node map[string]interface{}, path string, timeout time.Duration) (map[string]interface{}, string) {
+	ip := nodeStr(node, "ip")
+	port := nodeStr(node, "port")
+	token := nodeStr(node, "token")
+	if token == "" {
+		token = nodeTokenValue()
+	}
+	if ip == "" || port == "" {
+		return nil, "node has no ip/port"
+	}
+	target := "http://" + net.JoinHostPort(ip, port) + path
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		return nil, err.Error()
+	}
+	if token != "" {
+		req.Header.Set("X-Node-Token", token)
+	}
+	client := &http.Client{Timeout: timeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			return nil, "remote node timed out (may need updating or is unreachable)"
+		}
+		return nil, "remote node unreachable: " + err.Error()
+	}
+	defer resp.Body.Close()
+	rb, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		body := strings.TrimSpace(string(rb))
+		if len(body) > 160 {
+			body = body[:160] + "..."
+		}
+		return nil, fmt.Sprintf("remote node returned %d: %s", resp.StatusCode, body)
+	}
+	var j map[string]interface{}
+	if err := json.Unmarshal(rb, &j); err != nil {
+		return nil, err.Error()
+	}
+	return j, ""
+}
+
 // deleteSide removes one tunnel from a node (local, or remote via node token).
 func deleteSide(node map[string]interface{}, id string) (bool, string) {
 	if id == "" {

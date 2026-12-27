@@ -84,6 +84,9 @@ type jcMeta struct {
 	Updated           string  `json:"updated"`
 	Version           string  `json:"version,omitempty"`
 	RemoteTunnel      string  `json:"remote_tunnel_id,omitempty"`
+	RemotePair        bool    `json:"remote_pair,omitempty"`
+	EntryNode         string  `json:"entry_node,omitempty"`
+	ExitNode          string  `json:"exit_node,omitempty"`
 }
 
 // jcConfig mirrors core/src/config.rs Config exactly (field names + defaults).
@@ -931,6 +934,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"ports": m.Ports, "sni": m.Sni, "cdn_ip": m.CdnIP, "ws_path": m.WsPath, "peer_ip": m.PeerIP,
 			"protocol":     m.Protocol,
 			"peer_node_id": m.PeerNodeID, "peer_node_ip": m.PeerNodeIP, "peer_paired": m.PeerPaired,
+			"remote_pair": m.RemotePair, "entry_node": m.EntryNode, "exit_node": m.ExitNode,
 			"health_port": m.HealthPort, "unit": jcUnitName(m.ID), "active": active, "state": st,
 			"updated": m.Updated, "created": m.Created,
 			"stripe_lanes": jcMetaLanes(m), "ratio_balance": m.RatioBalance,
@@ -1094,8 +1098,9 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entrySelf, exitSelf := isSelfNode(entry), isSelfNode(exit)
-	if entrySelf == exitSelf {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "یکی از دو سرور باید همین پنل باشد"})
+	remotePair := !entrySelf && !exitSelf
+	if entrySelf && exitSelf {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "do not select this panel as both entry and exit"})
 		return
 	}
 	entryIP, exitIP := nodeStr(entry, "ip"), nodeStr(exit, "ip")
@@ -1153,66 +1158,164 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	exitM.ID, exitM.Role, exitM.Key, exitM.PeerKey = id, "exit", exitKey, entryPub
 	exitM.PeerIP, exitM.PeerNodeID, exitM.PeerNodeIP = entryIP, entryID, entryIP
 
-	var localMeta, remoteMeta jcMeta
-	var remoteNode map[string]interface{}
-	if entrySelf {
-		localMeta, remoteMeta, remoteNode = entryM, exitM, exit
-	} else {
-		localMeta, remoteMeta, remoteNode = exitM, entryM, entry
-	}
-	if editID != "" {
-		localMeta.Created, localMeta.HealthPort = oldLocal.Created, oldLocal.HealthPort
-		if localMeta.Role != oldLocal.Role {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "نقش سرور محلی برای این تانل قابل تغییر نیست"})
+	if !remotePair {
+		// Existing local <-> remote path: exactly one side is this panel.
+		var localMeta, remoteMeta jcMeta
+		var remoteNode map[string]interface{}
+		if entrySelf {
+			localMeta, remoteMeta, remoteNode = entryM, exitM, exit
+		} else {
+			localMeta, remoteMeta, remoteNode = exitM, entryM, entry
+		}
+		if editID != "" {
+			localMeta.Created, localMeta.HealthPort = oldLocal.Created, oldLocal.HealthPort
+			if localMeta.Role != oldLocal.Role {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": "نقش سرور محلی برای این تانل قابل تغییر نیست"})
+				return
+			}
+			if !regen {
+				// Preserve keys; the remote side keeps its own keypair because the
+				// incoming Key/PeerKey are empty and apiCoreApplyHandler merges them.
+				localMeta.Key, localMeta.PeerKey, localMeta.Psk = oldLocal.Key, oldLocal.PeerKey, oldLocal.Psk
+				remoteMeta.Key, remoteMeta.PeerKey, remoteMeta.Psk = "", "", oldLocal.Psk
+			}
+		}
+		if _, err := applyJCLocal(id, localMeta); err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
-		if !regen {
-			// Preserve keys; the remote side keeps its own keypair because the
-			// incoming Key/PeerKey are empty and apiCoreApplyHandler merges them.
-			localMeta.Key, localMeta.PeerKey, localMeta.Psk = oldLocal.Key, oldLocal.PeerKey, oldLocal.Psk
-			remoteMeta.Key, remoteMeta.PeerKey, remoteMeta.Psk = "", "", oldLocal.Psk
+		var rj map[string]interface{}
+		var rerr string
+		// v1.8.8: retry the peer apply so a transient failure cannot leave entry
+		// and exit on divergent transports (e.g. auto/TCP vs kcp/UDP), which
+		// silently breaks the tunnel and UDP forwarding.
+		backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
+		for attempt := 0; attempt <= len(backoffs); attempt++ {
+			rj, rerr = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
+				map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
+			if rerr == "" {
+				break
+			}
+			if attempt < len(backoffs) {
+				time.Sleep(backoffs[attempt])
+			}
 		}
-	}
-	if _, err := applyJCLocal(id, localMeta); err != nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-		return
-	}
-	var rj map[string]interface{}
-	var rerr string
-	// v1.8.8: retry the peer apply so a transient failure cannot leave entry
-	// and exit on divergent transports (e.g. auto/TCP vs kcp/UDP), which
-	// silently breaks the tunnel and UDP forwarding.
-	backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
-	for attempt := 0; attempt <= len(backoffs); attempt++ {
-		rj, rerr = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
-			map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
-		if rerr == "" {
-			break
+		if rerr != "" {
+			if editID == "" {
+				_ = removeJCLocal(id)
+			} else {
+				_, _ = applyJCLocal(id, oldLocal)
+			}
+			writeJSON(w, map[string]interface{}{
+				"ok":          false,
+				"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
+				"id":          id,
+				"remote_node": nodeStr(remoteNode, "name"),
+			})
+			return
 		}
-		if attempt < len(backoffs) {
-			time.Sleep(backoffs[attempt])
-		}
-	}
-	if rerr != "" {
-		if editID == "" {
-			_ = removeJCLocal(id)
-		} else {
-			_, _ = applyJCLocal(id, oldLocal)
-		}
+		_ = rj
 		writeJSON(w, map[string]interface{}{
-			"ok":          false,
-			"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
-			"id":          id,
-			"remote_node": nodeStr(remoteNode, "name"),
+			"ok": true, "id": id, "unit": jcUnitName(id), "role": localMeta.Role,
+			"mode": mode, "transport": transport, "profile": profile,
+			"remote_node": nodeStr(remoteNode, "name"), "peer_ip": remoteMeta.PeerIP,
+			"edit": editID != "",
 		})
 		return
 	}
-	_ = rj
+
+	// v1.8.9: remote node-to-node orchestration. Neither entry nor exit is
+	// this panel; Mother applies each side via the remote node's own
+	// /api/core/tunnels/apply API and keeps a lightweight local record.
+	entryM.RemotePair = true
+	entryM.EntryNode = entryID
+	entryM.ExitNode = exitID
+	exitM.RemotePair = true
+	exitM.EntryNode = entryID
+	exitM.ExitNode = exitID
+
+	if editID != "" {
+		entryM.Created, entryM.HealthPort = oldLocal.Created, oldLocal.HealthPort
+		exitM.Created, exitM.HealthPort = oldLocal.Created, oldLocal.HealthPort
+		if !regen {
+			entryM.Key, entryM.PeerKey, entryM.Psk = oldLocal.Key, oldLocal.PeerKey, oldLocal.Psk
+			exitM.Key, exitM.PeerKey, exitM.Psk = "", "", oldLocal.Psk
+		}
+	}
+
+	// Pre-check reachability of both nodes before mutating either.
+	if online, _ := pingNode(entry); !online {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "remote entry node unreachable: " + nodeStr(entry, "name")})
+		return
+	}
+	if online, _ := pingNode(exit); !online {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "remote exit node unreachable: " + nodeStr(exit, "name")})
+		return
+	}
+
+	// Apply to exit (B) first, then entry (A), with the same retry helper.
+	backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
+	applied := []map[string]interface{}{}
+	rollback := func() {
+		for _, rolled := range applied {
+			_, _ = nodePostJSONTimeout(rolled, "/api/core/tunnels/delete",
+				map[string]interface{}{"id": id, "local_only": true}, 2500*time.Millisecond)
+		}
+	}
+	for _, np := range []struct {
+		node map[string]interface{}
+		meta jcMeta
+		name string
+	}{{exit, exitM, "exit"}, {entry, entryM, "entry"}} {
+		var rerr string
+		for attempt := 0; attempt <= len(backoffs); attempt++ {
+			_, rerr = nodePostJSONTimeout(np.node, "/api/core/tunnels/apply",
+				map[string]interface{}{"id": id, "meta": np.meta}, 25*time.Second)
+			if rerr == "" {
+				break
+			}
+			if attempt < len(backoffs) {
+				time.Sleep(backoffs[attempt])
+			}
+		}
+		if rerr != "" {
+			rollback()
+			if editID != "" {
+				// best-effort: restore previous meta on the node(s) already applied
+				oldExitM := oldLocal
+				oldExitM.Role = "exit"
+				oldExitM.Key = oldLocal.PeerKey
+				oldExitM.PeerKey = oldLocal.Key
+				oldExitM.PeerIP = entryIP
+				oldExitM.PeerNodeID = entryID
+				oldExitM.PeerNodeIP = entryIP
+				if np.name == "exit" {
+					_, _ = nodePostJSONTimeout(np.node, "/api/core/tunnels/apply",
+						map[string]interface{}{"id": id, "meta": oldExitM}, 25*time.Second)
+				}
+			}
+			writeJSON(w, map[string]interface{}{
+				"ok":    false,
+				"error": "peer out of sync: remote node apply failed after retries: " + rerr,
+				"id":    id,
+			})
+			return
+		}
+		applied = append(applied, np.node)
+	}
+
+	// Persist the lightweight Mother-side record (no local core unit for remote_pair).
+	if err := saveJCMeta(entryM); err != nil {
+		rollback()
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+
 	writeJSON(w, map[string]interface{}{
-		"ok": true, "id": id, "unit": jcUnitName(id), "role": localMeta.Role,
-		"mode": mode, "transport": transport, "profile": profile,
-		"remote_node": nodeStr(remoteNode, "name"), "peer_ip": remoteMeta.PeerIP,
-		"edit": editID != "",
+		"ok": true, "id": id, "role": entryM.Role, "mode": mode, "transport": transport, "profile": profile,
+		"remote_pair": true, "entry_node": entryID, "exit_node": exitID,
+		"entry_node_name": nodeStr(entry, "name"), "exit_node_name": nodeStr(exit, "name"),
+		"peer_ip": entryM.PeerIP, "edit": editID != "",
 	})
 }
 
@@ -1334,8 +1437,34 @@ func apiCoreActionHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "action must be start, stop or restart"})
 		return
 	}
-	if _, err := readJCMeta(body.ID); err != nil {
+	meta, err := readJCMeta(body.ID)
+	if err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
+		return
+	}
+	// v1.8.9: remote_pair tunnels have no local unit; forward to both remote
+	// nodes via their authenticated node API.
+	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
+		var errs []string
+		for _, np := range []struct {
+			node map[string]interface{}
+			name string
+		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
+			if np.node == nil {
+				errs = append(errs, np.name+" node not found")
+				continue
+			}
+			_, rerr := nodePostJSONTimeout(np.node, "/api/core/tunnels/action",
+				map[string]interface{}{"id": body.ID, "action": body.Action}, 2500*time.Millisecond)
+			if rerr != "" {
+				errs = append(errs, np.name+": "+rerr)
+			}
+		}
+		if len(errs) > 0 {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": strings.Join(errs, "; ")})
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "action": body.Action, "remote_pair": true})
 		return
 	}
 	unit := jcUnitName(body.ID)
@@ -1376,6 +1505,34 @@ func apiCoreDeleteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta, _ := readJCMeta(body.ID)
+	// v1.8.9: remote_pair tunnels forward delete to both remote nodes, then
+	// drop Mother's lightweight record.
+	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
+		var errs []string
+		for _, np := range []struct {
+			node map[string]interface{}
+			name string
+		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
+			if np.node == nil {
+				errs = append(errs, np.name+" node not found")
+				continue
+			}
+			if _, errStr := nodePostJSONTimeout(np.node, "/api/core/tunnels/delete",
+				map[string]interface{}{"id": body.ID, "local_only": true}, 2500*time.Millisecond); errStr != "" {
+				errs = append(errs, np.name+": "+errStr)
+			}
+		}
+		if err := removeJCLocal(body.ID); err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		if len(errs) > 0 {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": strings.Join(errs, "; "), "id": body.ID})
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "remote_pair": true})
+		return
+	}
 	if err := removeJCLocal(body.ID); err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
@@ -1415,6 +1572,37 @@ func apiCoreHealthHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
 		return
 	}
+	// v1.8.9: remote_pair tunnels forward health to both remote nodes.
+	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
+		var results []map[string]interface{}
+		var errs []string
+		for _, np := range []struct {
+			node map[string]interface{}
+			name string
+		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
+			if np.node == nil {
+				errs = append(errs, np.name+" node not found")
+				continue
+			}
+			hj, herr := nodeGetJSONTimeout(np.node, "/api/core/health?id="+id, 4*time.Second)
+			if herr != "" {
+				errs = append(errs, nodeStr(np.node, "name")+": "+herr)
+				continue
+			}
+			hj["node"] = nodeStr(np.node, "name")
+			results = append(results, hj)
+		}
+		out := map[string]interface{}{
+			"ok": true, "id": id, "remote_pair": true,
+			"entry_node": meta.EntryNode, "exit_node": meta.ExitNode,
+			"nodes": results,
+		}
+		if len(errs) > 0 {
+			out["errors"] = errs
+		}
+		writeJSON(w, out)
+		return
+	}
 	active, state := jcSystemState(id)
 	out := map[string]interface{}{
 		"ok": true, "id": id, "unit": jcUnitName(id), "active": active, "state": state,
@@ -1445,6 +1633,37 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 	meta, err := readJCMeta(id)
 	if err != nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "jooony-core tunnel not found"})
+		return
+	}
+	// v1.8.9: remote_pair tunnels forward ping to both remote nodes.
+	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
+		var results []map[string]interface{}
+		var errs []string
+		for _, np := range []struct {
+			node map[string]interface{}
+			name string
+		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
+			if np.node == nil {
+				errs = append(errs, np.name+" node not found")
+				continue
+			}
+			pj, perr := nodeGetJSONTimeout(np.node, "/api/core/tunnels/ping?id="+id, 4*time.Second)
+			if perr != "" {
+				errs = append(errs, nodeStr(np.node, "name")+": "+perr)
+				continue
+			}
+			pj["node"] = nodeStr(np.node, "name")
+			results = append(results, pj)
+		}
+		out := map[string]interface{}{
+			"ok": true, "id": id, "remote_pair": true,
+			"entry_node": meta.EntryNode, "exit_node": meta.ExitNode,
+			"nodes": results,
+		}
+		if len(errs) > 0 {
+			out["errors"] = errs
+		}
+		writeJSON(w, out)
 		return
 	}
 	active, state := jcSystemState(id)

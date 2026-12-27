@@ -2,6 +2,13 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.8.9 — jooony-panel (جووونی‌پنل)
+
+- **Remote node-to-node tunnel orchestration**: a user logged into any Mother panel can create and manage a jooony-core tunnel between any two other added nodes (entry + exit), reusing existing panel + NODE_TOKEN APIs. The local <-> remote path is 100% unchanged; remote-pair is an isolated branch applied exit-first then entry-first, with rollback + "peer out of sync" error on persistent peer failure, and a lightweight Mother-panel record (remote_pair, entry_node, exit_node) shown with a badge in the tunnel list.
+- **1-line node setup helper**: Add Server modal now shows a copy-pasteable install command for new nodes, plus a note to paste the printed panel URL + NODE_TOKEN back into the form.
+- **Frontend**: remote-pair badge in the tunnel list + en/fa i18n strings.
+- **Core tag unchanged**: core-v0.6.1 (no jooony-core changes for v1.8.9).
+
 ## panel v1.8.8 — jooony-panel v1.8.8
 
 - **Peer apply retried + honest failure**: remote `/api/core/tunnels/apply` now retries twice (2s/6s backoff) before giving up; on persistent failure the panel returns a clear "peer out of sync" error instead of silently leaving entry and exit on divergent transports (which broke tunnel handshakes and UDP forwarding).

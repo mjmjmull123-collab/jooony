@@ -1,4 +1,4 @@
-# jooony-panel — v1.8.8
+# jooony-panel — v1.8.9
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -27,10 +27,11 @@ Removes **only** `jooony-panel`, `sb-tunnel`, `/opt/sb-tunnel`, and `/usr/local/
 |---|---|---|
 | **Panel** | 5-step paired tunnel wizard with live pair probe · VLESS+Reality, Hysteria2, AnyTLS, SNI-Spoof engines · multi-port & range forwarding · SNI scanner · smart 3-mode watchdog · honest Reports tab · mobile-first fa/en UI · update check + apply |
 | **«هسته جووونی»** | jooony-core (Rust) paired Iran ⇄ Foreign tunnels in `jc-tun-*` · `direct` / `reverse` · always-on TCP+UDP ("both") forwarding on every tunnel — no protocol dropdown · clean transports: auto (recommended), tcp, httpupgrade (+TLS toggle, auto-enabled when SNI is set), kcp (quic removed; legacy configs stay compatible) · profiles: adaptive (default), balanced, ultra_speed, gaming (legacy aliases accepted) · TCPMux Stripe Auto (0) or 1..8 · live traffic strip · binary install from GitHub Releases |
+**v1.8.9:** remote node-to-node tunnel orchestration between any two added nodes (exit-first apply with rollback on peer failure) + a 1-line node setup helper in Add Server, so a new node joins with one copy-paste command.
 
-## Upgrade to v1.8.8
+## Upgrade to v1.8.9
 
-Update in-place from Settings — never run `uninstall.sh`. When upgrading to panel v1.8.8, also update jooony-core on **both servers** to **core-v0.6.1** so always-on TCP+UDP ("both") forwarding works cleanly on every tunnel (direct & reverse) with stable per-client UDP sessions. Legacy core configs keep working; legacy meta transports (tls/ws/httpupgrade_tls/quic) are tolerated and normalized.
+Update in-place from Settings — never run `uninstall.sh`. When upgrading to panel v1.8.9, also update jooony-core on **both servers** to **core-v0.6.1** so always-on TCP+UDP ("both") forwarding works cleanly on every tunnel (direct & reverse) with stable per-client UDP sessions. Legacy core configs keep working; legacy meta transports (tls/ws/httpupgrade_tls/quic) are tolerated and normalized.
 
 ## Adding Nodes (2 methods)
 
@@ -44,7 +45,7 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 
 ## Details
 
-- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.8.8)
+- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.8.9)
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries + release notes
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · config/secrets are git-ignored.
