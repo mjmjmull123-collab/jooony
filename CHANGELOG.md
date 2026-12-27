@@ -2,6 +2,11 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.9.4 — jooony-panel (جووونی‌پنل)
+
+- **Bugfix:** `entry node not found` / `exit node not found` error on remote_pair tunnel **delete**. `apiCoreDeleteHandler` now applies the same Mother-vs-remote guard already used for action/health/ping: Mother (both pair nodes registered) forwards delete to both remote endpoints then drops its record; a remote endpoint executes local `removeJCLocal` only and never re-resolves Mother's `entry_node`/`exit_node` IDs against its own (empty) node registry. Added regression tests `TestV194RemotePairDeleteRemoteEndpoint`, `TestV194RemotePairDeleteMother`, and `TestV194RemotePairCreateRollbackNoNodeNotFound` verifying zero "node not found" errors.
+- **Core tag unchanged:** core-v0.6.1 (no jooony-core changes for v1.9.4).
+
 ## panel v1.9.3 — jooony-panel (جووونی‌پنل)
 
 - **Bugfix:** `ReferenceError: d is not defined` crash on Nodes tab ("سرورها") and Tunnels → jooony-core tab ("تانل‌ها → هسته جووونی") on live v1.9.2. Root cause: `renderKPI()` referenced `d.kpiSB`/`d.kpiJC` without declaring `var d = I18N[lang];`. Declared `d` at the top of `renderKPI()`. Both tabs now load without crashing.

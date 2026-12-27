@@ -48,7 +48,7 @@ jooony uninstall            # با تأیید y/N؛ برای رد کردن پر�
 
 ## جزئیات
 
-- [تاریخچهٔ نسخه‌ها](CHANGELOG.md) — تغییرات نسخه‌به‌نسخه (v1.3.1 → v1.9.3)
+- [تاریخچهٔ نسخه‌ها](CHANGELOG.md) — تغییرات نسخه‌به‌نسخه (v1.3.1 → v1.9.4)
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — باینری‌ها و جزئیات ریلیزها
 - CLI قدیمی: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) بدون پنل وب هم کار می‌کند.
 - مدیریت: `systemctl status|restart jooony-panel` · فایل‌های محرمانه در گیت نیستند.

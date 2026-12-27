@@ -1567,26 +1567,37 @@ func apiCoreDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	// v1.8.9: remote_pair tunnels forward delete to both remote nodes, then
 	// drop Mother's lightweight record.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		var errs []string
-		for _, np := range []struct {
-			node map[string]interface{}
-			name string
-		}{{findRegisteredNode(meta.EntryNode, ""), "entry"}, {findRegisteredNode(meta.ExitNode, ""), "exit"}} {
-			if np.node == nil {
-				errs = append(errs, np.name+" node not found")
-				continue
+		entryNode := findRegisteredNode(meta.EntryNode, "")
+		exitNode := findRegisteredNode(meta.ExitNode, "")
+		if entryNode != nil && exitNode != nil {
+			// Mother orchestrator: forward delete to both remote endpoints,
+			// then drop Mother's lightweight record.
+			var errs []string
+			for _, np := range []struct {
+				node map[string]interface{}
+				name string
+			}{{entryNode, "entry"}, {exitNode, "exit"}} {
+				if _, errStr := nodePostJSONTimeout(np.node, "/api/core/tunnels/delete",
+					map[string]interface{}{"id": body.ID, "local_only": true}, 2500*time.Millisecond); errStr != "" {
+					errs = append(errs, np.name+": "+errStr)
+				}
 			}
-			if _, errStr := nodePostJSONTimeout(np.node, "/api/core/tunnels/delete",
-				map[string]interface{}{"id": body.ID, "local_only": true}, 2500*time.Millisecond); errStr != "" {
-				errs = append(errs, np.name+": "+errStr)
+			if err := removeJCLocal(body.ID); err != nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				return
 			}
-		}
-		if err := removeJCLocal(body.ID); err != nil {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			if len(errs) > 0 {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": strings.Join(errs, "; "), "id": body.ID})
+				return
+			}
+			writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "remote_pair": true})
 			return
 		}
-		if len(errs) > 0 {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": strings.Join(errs, "; "), "id": body.ID})
+		// Remote endpoint: execute local delete only. Do NOT re-resolve
+		// Mother's entry_node/exit_node IDs against this node's (empty)
+		// node registry.
+		if err := removeJCLocal(body.ID); err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 			return
 		}
 		writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "remote_pair": true})

@@ -677,7 +677,7 @@ details.acc[open] > summary{margin-bottom:10px}
   .live-row{gap:6px;padding:6px 8px}
 }
 
-/* ---- v1.9.3: seg switcher, servers grid, live roads, unified list, donate ---- */
+/* ---- v1.9.4: seg switcher, servers grid, live roads, unified list, donate ---- */
 .seg{display:flex;gap:6px;background:var(--bg2);border:1px solid var(--stroke);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg-btn{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:700;font-size:13px;padding:10px 8px;border-radius:11px;cursor:pointer}
 .seg-btn.active{background:var(--card);color:var(--accent);box-shadow:0 1px 2px rgba(31,36,33,.08)}
@@ -767,7 +767,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.9.3</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.9.4</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -2612,7 +2612,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.9.3";
+var panelVersion = "1.9.4";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -5881,7 +5881,7 @@ try{
 }
 if(appView && !appView.classList.contains("hidden")) refreshTunnel();
 
-/* ================= v1.9.3: dashboard servers grid, live roads, unified list, donate ================= */
+/* ================= v1.9.4: dashboard servers grid, live roads, unified list, donate ================= */
 var _dashFilter = { mode: "all", q: "" };
 var _roadOpen = {};
 var _srvOpen = {};
