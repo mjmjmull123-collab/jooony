@@ -120,6 +120,7 @@ input::placeholder,textarea::placeholder{color:#9A9389}
 .kpi-card{border:1px solid var(--stroke);background:#fff;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
 .kpi-label{font-size:11.5px;color:var(--muted)}
 .kpi-value{font-size:18px;font-weight:800;color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.kpi-break{font-size:10.5px;color:var(--muted);margin-top:3px}
 /* tunnel filter bar */
 .tun-filter-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 14px 4px}
 .tun-filter-bar input#tunSearch{flex:1 1 220px;min-width:140px;height:36px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);font-size:12.5px;padding:0 12px;outline:none}
@@ -676,7 +677,7 @@ details.acc[open] > summary{margin-bottom:10px}
   .live-row{gap:6px;padding:6px 8px}
 }
 
-/* ---- v1.9.0: seg switcher, servers grid, live roads, unified list, donate ---- */
+/* ---- v1.9.1: seg switcher, servers grid, live roads, unified list, donate ---- */
 .seg{display:flex;gap:6px;background:var(--bg2);border:1px solid var(--stroke);border-radius:14px;padding:4px;margin-bottom:12px}
 .seg-btn{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:700;font-size:13px;padding:10px 8px;border-radius:11px;cursor:pointer}
 .seg-btn.active{background:var(--card);color:var(--accent);box-shadow:0 1px 2px rgba(31,36,33,.08)}
@@ -703,10 +704,11 @@ details.acc[open] > summary{margin-bottom:10px}
 .road-lane .rl-fill{position:absolute;inset:0;opacity:.14}
 .road-lane.rx .rl-fill{background:var(--ok)}
 .road-lane.tx .rl-fill{background:var(--accent)}
-.road-lane .car{position:absolute;top:50%;width:16px;height:7px;border-radius:4px;transform:translateY(-50%);left:-20px;animation:roadmove linear infinite}
-.road-lane.rx .car{background:var(--ok)}
-.road-lane.tx .car{background:var(--accent)}
-@keyframes roadmove{from{left:-20px}to{left:100%}}
+.road-lane .car{position:absolute;top:50%;width:16px;height:7px;border-radius:4px;transform:translateY(-50%);left:-20px;animation-duration:2s;animation-iteration-count:infinite;animation-timing-function:linear}
+.road-lane.rx .car{background:var(--ok);animation-name:roadmoveRx}
+.road-lane.tx .car{background:var(--accent);animation-name:roadmoveTx}
+@keyframes roadmoveRx{from{left:100%}to{left:-20px}}
+@keyframes roadmoveTx{from{left:-20px}to{left:100%}}
 @media (prefers-reduced-motion: reduce){.road-lane .car{animation:none !important}}
 .road-idle{font-size:11px;color:var(--muted)}
 .road-detail{display:none;margin-top:9px;padding-top:9px;border-top:1px solid var(--stroke);font-size:11.5px;color:var(--muted);line-height:1.95}
@@ -747,6 +749,9 @@ details.acc[open] > summary{margin-bottom:10px}
     <div style="margin-top:18px;text-align:center">
       <button type="button" class="btn btn-ghost" id="loginLangBtn" onclick="toggleLang()">EN</button>
     </div>
+    <div style="margin-top:10px;text-align:center">
+      <button type="button" class="btn btn-ghost" onclick="openDonate()" title="حمایت از جووونی" data-i18n="donateBtn">♥ حمایت از جووونی</button>
+    </div>
   </form>
 </div>
 
@@ -756,12 +761,13 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="hdr-left">
       <button type="button" id="updBadge" onclick="gotoUpdate()" style="display:none">نسخه جدید اومده</button>
       <button type="button" class="btn btn-ghost" onclick="toggleLang()" id="langBtn">EN</button>
+      <button type="button" class="btn btn-ghost" onclick="openDonate()" title="حمایت از جووونی">♥</button>
       <button type="button" class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
     </div>
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.9.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.9.1</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -785,6 +791,7 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpiActiveTunnels">تانل‌های فعال</div>
           <div class="kpi-value ltr-num" id="kpiActiveTunnels">—</div>
+          <div id="kpiActiveBreak" class="kpi-break"></div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpiConnectedServers">سرورهای متصل</div>
@@ -1455,7 +1462,7 @@ var I18N = {
     repRefresh:"تازه‌سازی", repCopy:"کپی گزارش", repCopied:"گزارش کپی شد ✓", repSub:"وضعیت زنده از همان داده‌های پنل — بدون آمار ساختگی.",
     repTunnels:"وضعیت تانل‌ها", repProbe:"آخرین سنجش مسیر", repOptimizer:"آخرین وضعیت بهینه‌سازی", repSni:"وضعیت SNI",
     repNoTunnels:"تانلی ثبت نشده", repNoProbe:"هنوز مسیرسنجی اجرا نشده", repNoTuning:"هنوز وضعیت بهینه‌سازی خوانده نشده", repNoSni:"دادهٔ SNI موجود نیست", repCopiedEmpty:"چیزی برای کپی نیست",
-    hostname:"هاست", uptime:"آپ‌تایم", cpuLoad:"بار CPU", activeTunnels:"تانل‌های فعال",
+    hostname:"هاست", uptime:"آپ‌تایم", cpuLoad:"بار CPU", activeTunnels:"تانل‌های فعال", kpiSB:"sing-box", kpiJC:"هسته",
     cpu:"CPU", ram:"RAM", disk:"دیسک", bbl:"BBR", services:"وضعیت سرویس‌ها",
     stateSummary:"خلاصه state.conf", loading:"در حال بارگذاری…",
     tunCurrent:"تانل فعلی", tunPort:"پورت", tunSni:"SNI", tunCode:"کد اتصال", tunCopy:"کپی", tunCopied:"کپی شد", tunSwitch:"سوییچ به این حالت",
@@ -1642,7 +1649,7 @@ var I18N = {
     repRefresh:"Refresh", repCopy:"Copy report", repCopied:"Report copied ✓", repSub:"Live status from existing panel data — no fabricated stats.",
     repTunnels:"Tunnel health", repProbe:"Latest path probe", repOptimizer:"Latest optimizer status", repSni:"SNI status",
     repNoTunnels:"No tunnels registered", repNoProbe:"No path probe run yet", repNoTuning:"Optimizer status not loaded yet", repNoSni:"No SNI data yet", repCopiedEmpty:"Nothing to copy",
-    hostname:"Host", uptime:"Uptime", cpuLoad:"CPU Load", activeTunnels:"Active Tunnels",
+    hostname:"Host", uptime:"Uptime", cpuLoad:"CPU Load", activeTunnels:"Active Tunnels", kpiSB:"sing-box", kpiJC:"core",
     cpu:"CPU", ram:"RAM", disk:"Disk", bbl:"BBR", services:"Service Status",
     stateSummary:"state.conf Summary", loading:"Loading…",
     tunCurrent:"Active Tunnel", tunPort:"Port", tunSni:"SNI", tunCode:"Connect Code", tunCopy:"Copy", tunCopied:"Copied", tunSwitch:"Switch to this mode",
@@ -2198,6 +2205,7 @@ function loadJCTunnels(){
       html += '</div><div id="jcH_' + esc(id) + '" class="hint" style="margin-top:6px"></div></div>';
     });
     el.innerHTML = html;
+    if(typeof renderKPI === "function") renderKPI();
   }).catch(function(e){ el.innerHTML = '<div class="card"><div class="empty">' + esc((e && e.message) || "error") + '</div></div>'; });
 }
 function jcAction(id, action, btn){
@@ -2604,7 +2612,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.9.0";
+var panelVersion = "1.9.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -4476,7 +4484,8 @@ function filterTunnels(){
 function renderKPI(){
   var tunnels = _tunnelsCache || [];
   var servers = _serversCache || [];
-  var activeTun = tunnels.filter(function(t){ return t && t.active === true; }).length;
+  var activeTun = tunnels.filter(function(t){ return t && t.active === true; }).length +
+    ((_jcList || []).filter(function(t){ return t && t.active === true; }).length);
   var connSrv = servers.filter(function(s){ return s && s.online === true; }).length;
   var rate = "—";
   if(_liveLastSummary && _liveLastSummary.rate_known === true) rate = liveFmtRate(_liveLastSummary.total_rate_bps, true);
@@ -4484,6 +4493,10 @@ function renderKPI(){
   var avgPing = rttVals.length ? Math.round(rttVals.reduce(function(a,b){ return a+b; },0)/rttVals.length) + " ms" : "—";
   var el;
   el = document.getElementById("kpiActiveTunnels"); if(el) el.textContent = activeTun;
+  var sbA = tunnels.filter(function(t){ return t && t.active === true; }).length;
+  var jcA = (_jcList || []).filter(function(t){ return t && t.active === true; }).length;
+  var kb = document.getElementById("kpiActiveBreak");
+  if(kb) kb.textContent = (d.kpiSB || "sing-box") + " " + sbA + " · " + (d.kpiJC || "هسته") + " " + jcA;
   el = document.getElementById("kpiConnectedServers"); if(el) el.textContent = connSrv;
   el = document.getElementById("kpiLiveRate"); if(el) el.textContent = rate;
   el = document.getElementById("kpiAvgPing"); if(el) el.textContent = avgPing;
@@ -5867,7 +5880,7 @@ try{
 }
 if(appView && !appView.classList.contains("hidden")) refreshTunnel();
 
-/* ================= v1.9.0: dashboard servers grid, live roads, unified list, donate ================= */
+/* ================= v1.9.1: dashboard servers grid, live roads, unified list, donate ================= */
 var _dashFilter = { mode: "all", q: "" };
 var _roadOpen = {};
 var _srvOpen = {};
@@ -6002,9 +6015,8 @@ function renderRoads(links){
     if(entry && /^[0-9.]+$/.test(entry)) entry = _serverNameByIp(entry);
     if(exit && /^[0-9.]+$/.test(exit)) exit = _serverNameByIp(exit);
     var totalBps = rx + tx;
-    var rTier = _roadTier(rx), tTier = _roadTier(tx);
-    var carsRx = (active && rateKnown) ? _carHtml(rTier, rTier) : "";
-    var carsTx = (active && rateKnown) ? _carHtml(tTier, tTier) : "";
+    var carsRx = active ? _carHtml(_roadTier(rx), _roadTier(rx)) : "";
+    var carsTx = active ? _carHtml(_roadTier(tx), _roadTier(tx)) : "";
     var stateChip = active
       ? '<span class="chip ok">' + esc(d.active || "فعال") + '</span>'
       : '<span class="chip bad">' + esc(d.roadDown || "قطع / خاموش") + '</span>';

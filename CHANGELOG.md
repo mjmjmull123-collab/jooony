@@ -2,6 +2,13 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.9.1 — jooony-panel (جووونی‌پنل)
+
+- **Honest two-way road animations:** green rx lane animates right→left, amber tx lane left→right (true bidirectional), each gated on its own real rx_bps/tx_bps — zero cars at 0 B/s, cars only on real traffic tiers, down tunnels show «قطع / خاموش».
+- **Global donate button:** sleek ♥ حمایت button in the persistent top header (every tab, mobile-safe) and on the Login screen footer; both open the same Donate modal (USDT BEP20/TRC20, 1-tap copy + network warning). Settings button kept.
+- **Accurate «تانل‌های فعال» KPI:** Dashboard counts active tunnels across BOTH sing-box and jooony-core, with a sing-box/core breakdown.
+- **Core tag unchanged:** core-v0.6.1 (no jooony-core changes for v1.9.1).
+
 ## panel v1.9.0 — jooony-panel (جووونی‌پنل)
 
 - **UI redesign (Warm Daylight, mobile-first RTL/LTR):** ivory cards/borders palette (#FAF7F2 / #FFFFFF / #E8DFD3 / #C26A27 / #059669 / #DC2626), Persian branding جووونی / هسته جووونی / جووونی‌کور.
