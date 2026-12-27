@@ -767,7 +767,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v1.9.4</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v1.9.5</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -2236,6 +2236,27 @@ function jcHealth(id, btn){
     if(btn) btn.disabled = false;
     if(!h) return;
     if(!j || !j.ok){ h.textContent = (j && j.error) || "error"; h.style.color = "var(--bad)"; return; }
+    if(j.remote_pair && Array.isArray(j.nodes)){
+      /* remote_pair: Mother answers with both nodes; render each side's real
+         state instead of reading a single-node shape that does not exist. */
+      var parts = [], anyBad = false, anyWarn = false, errs = j.errors || [];
+      j.nodes.forEach(function(n){
+        if(!n) return;
+        var nm = n.node || "", hh = n.health || {};
+        if(n.active === true && hh && hh.ok){
+          var ns = (hh.sessions != null ? hh.sessions : 0);
+          if(!(ns > 0)) anyWarn = true;
+          parts.push(nm + ": core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · " + (hh.active_transport || hh.transport || "—") + (hh.active_profile ? (" · " + hh.active_profile) : "") + (hh.switch_reason ? (" [" + hh.switch_reason + "]") : "") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—"));
+        } else {
+          anyBad = true;
+          parts.push(nm + ": " + (n.state || "inactive") + (n.health_error ? (" · " + n.health_error) : "") + (n.active === true ? (" · " + (d.jcNoSess || "بدون نشست")) : ""));
+        }
+      });
+      if(errs.length){ anyBad = true; parts.push("⚠ " + errs.join("; ")); }
+      h.textContent = parts.join(" | ");
+      h.style.color = anyBad ? "var(--bad)" : (anyWarn ? "var(--warn)" : "var(--ok)");
+      return;
+    }
     var hh = j.health || {}, txt = "";
     if(hh && hh.ok){
       txt = "core " + (hh.core || "") + " · " + (hh.role || "") + "/" + (hh.mode || "") + " · transport: " + (hh.active_transport || hh.transport || "—") + (hh.active_profile ? (" · " + hh.active_profile) : "") + (hh.switch_reason ? (" [" + hh.switch_reason + "]") : "") + " · sessions: " + (hh.sessions != null ? hh.sessions : "—") + " · uptime: " + (hh.uptime_s != null ? hh.uptime_s + "s" : "—");
@@ -2278,6 +2299,24 @@ function jcPing(id, btn){
       listen_failed: jcT("jcVListenFailed", "Not listening"),
       stopped: jcT("jcVStopped", "Service stopped")
     };
+    if(j.remote_pair && Array.isArray(j.nodes)){
+      /* remote_pair: aggregate both nodes' ping instead of reading a missing
+         top-level tcp_ok/sessions pair. */
+      var parts = [], anyBad = false, anyWarn = false, errs = j.errors || [];
+      j.nodes.forEach(function(n){
+        if(!n) return;
+        var nm = n.node || "";
+        var tcp = n.tcp_ok ? "OK" : (n.tcp_error || "fail");
+        var ns = (n.sessions != null ? n.sessions : null);
+        if(n.active !== true || n.verdict === "listen_failed" || n.verdict === "unreachable") anyBad = true;
+        else if(!(ns > 0)) anyWarn = true;
+        parts.push(nm + ": sessions " + (ns != null ? ns : "—") + " · TCP " + (n.target || "") + ": " + tcp + " · " + (vmap[n.verdict] || n.verdict || "") + (n.hint ? (" · " + n.hint) : ""));
+      });
+      if(errs.length){ anyBad = true; parts.push("⚠ " + errs.join("; ")); }
+      h.textContent = parts.join(" | ");
+      h.style.color = anyBad ? "var(--bad)" : (anyWarn ? "var(--warn)" : "var(--ok)");
+      return;
+    }
     var tcp = j.tcp_ok ? "OK" : (j.tcp_error || "fail");
     h.textContent = "sessions: " + (j.sessions != null ? j.sessions : "—") + " · TCP " + (j.target || "") + ": " + tcp + " · " + (vmap[j.verdict] || j.verdict || "") + (j.hint ? (" · " + j.hint) : "");
     h.style.color = (j.sessions > 0) ? "var(--ok)" : (j.tcp_ok ? "var(--warn)" : "var(--bad)");
@@ -2612,7 +2651,7 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "1.9.4";
+var panelVersion = "1.9.5";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -5976,14 +6015,68 @@ function _roadTier(bps){
   if(bps < 16000000) return 2; /* 100 KB/s .. 2 MB/s */
   return 3;                    /* > 2 MB/s */
 }
-function _carHtml(count, tier){
-  if(count <= 0) return "";
-  var dur = (tier === 1) ? 4.2 : ((tier === 2) ? 2.4 : 1.3);
-  var out = "";
-  for(var i = 0; i < count; i++){
-    var delay = -(i * dur / count);
-    out += '<span class="car" style="animation-duration:' + dur + 's;animation-delay:' + delay.toFixed(2) + 's"></span>';
+var _roadEls = {};
+var _roadSmooth = {};
+function _roadCars(laneEl, arr, tier){
+  if(tier <= 0){
+    for(var i = 0; i < arr.length; i++){ if(arr[i].parentNode) arr[i].parentNode.removeChild(arr[i]); }
+    return [];
   }
+  if(arr.length === tier && arr[0].dataset.tier === String(tier)) return arr;
+  for(var j = 0; j < arr.length; j++){ if(arr[j].parentNode) arr[j].parentNode.removeChild(arr[j]); }
+  var dur = (tier === 1) ? 4.2 : ((tier === 2) ? 2.4 : 1.3);
+  var out = [];
+  for(var k = 0; k < tier; k++){
+    var c = document.createElement("span");
+    c.className = "car";
+    c.dataset.tier = String(tier);
+    c.style.animationDuration = dur + "s";
+    c.style.animationDelay = (-(k * dur / tier)).toFixed(2) + "s";
+    laneEl.appendChild(c);
+    out.push(c);
+  }
+  return out;
+}
+function _roadCard(key){
+  var root = document.createElement("div");
+  root.className = "road";
+  root.onclick = function(){ toggleRoad(key); };
+  root.innerHTML =
+    '<div class="road-head">' +
+      '<div><div class="road-name"></div><div class="road-path" dir="auto"></div></div>' +
+      '<div class="road-state"><span class="chip st"></span><span class="chip ltr-num rt"></span></div>' +
+    '</div>' +
+    '<div class="road-lanes">' +
+      '<div class="road-lane rx" dir="ltr"><div class="rl-fill"></div></div>' +
+      '<div class="road-lane tx" dir="ltr"><div class="rl-fill"></div></div>' +
+    '</div>' +
+    '<div class="road-idle"></div>' +
+    '<div class="road-detail ltr-num" dir="auto"></div>';
+  return {
+    key: key, root: root,
+    nm: root.querySelector(".road-name"),
+    path: root.querySelector(".road-path"),
+    st: root.querySelector(".road-state .st"),
+    rt: root.querySelector(".road-state .rt"),
+    idle: root.querySelector(".road-idle"),
+    detail: root.querySelector(".road-detail"),
+    laneRx: root.querySelector(".road-lane.rx"),
+    laneTx: root.querySelector(".road-lane.tx"),
+    carsRx: [], carsTx: []
+  };
+}
+function _roadSmoothVal(key, which, target){
+  var s = _roadSmooth[key] || (_roadSmooth[key] = { rx: null, tx: null, zrx: 0, ztx: 0 });
+  var zk = "z" + which, prev = s[which], out;
+  if(!(target > 0)){
+    /* brief 0 B/s ticks keep the cars gliding; sustained idle drops to zero */
+    s[zk] = (s[zk] || 0) + 1;
+    out = (s[zk] >= 2 || prev == null) ? 0 : prev;
+  } else {
+    s[zk] = 0;
+    out = (prev > 0) ? (prev * 0.5 + target * 0.5) : target;
+  }
+  s[which] = out;
   return out;
 }
 function renderRoads(links){
@@ -5991,13 +6084,38 @@ function renderRoads(links){
   if(!el) return;
   var d = I18N[lang] || {};
   var arr = Array.isArray(links) ? links : (_liveLastLinks || []);
-  if(!arr.length){ el.innerHTML = '<div class="empty">' + esc(d.tunNoActive || "—") + '</div>'; return; }
+  if(!arr.length){
+    if(Object.keys(_roadEls).length || el.firstChild){
+      el.innerHTML = '<div class="empty">' + esc(d.tunNoActive || "—") + '</div>';
+    }
+    _roadEls = {}; _roadSmooth = {};
+    return;
+  }
   var jcById = {};
   (_jcList || []).forEach(function(t){ if(t && t.id) jcById[String(t.id)] = t; });
-  var html = "";
+  /* Rebuild the cards only when the set of roads changed; otherwise update the
+     existing DOM in place so the CSS car animations are never restarted. */
+  var keys = arr.filter(function(l){ return !!l; }).map(function(l){ return String(l.kind || "") + ":" + String(l.id || ""); });
+  var same = keys.length === Object.keys(_roadEls).length && keys.every(function(k){ return !!_roadEls[k]; });
+  if(!same){
+    el.innerHTML = "";
+    _roadEls = {}; _roadSmooth = {};
+    var frag = document.createDocumentFragment();
+    arr.forEach(function(l){
+      if(!l) return;
+      var key = String(l.kind || "") + ":" + String(l.id || "");
+      if(_roadEls[key]) return;
+      var c = _roadCard(key);
+      _roadEls[key] = c;
+      frag.appendChild(c.root);
+    });
+    el.appendChild(frag);
+  }
   arr.forEach(function(l){
     if(!l) return;
     var key = String(l.kind || "") + ":" + String(l.id || "");
+    var c = _roadEls[key];
+    if(!c) return;
     var name = l.name || l.id || key;
     var entry = l.entry || "", exit = l.exit || "";
     var active = l.active === true;
@@ -6015,46 +6133,47 @@ function renderRoads(links){
     }
     if(entry && /^[0-9.]+$/.test(entry)) entry = _serverNameByIp(entry);
     if(exit && /^[0-9.]+$/.test(exit)) exit = _serverNameByIp(exit);
-    var totalBps = rx + tx;
-    var carsRx = active ? _carHtml(_roadTier(rx), _roadTier(rx)) : "";
-    var carsTx = active ? _carHtml(_roadTier(tx), _roadTier(tx)) : "";
-    var stateChip = active
-      ? '<span class="chip ok">' + esc(d.active || "فعال") + '</span>'
-      : '<span class="chip bad">' + esc(d.roadDown || "قطع / خاموش") + '</span>';
-    var rateChip = (active && rateKnown && totalBps > 0) ? '<span class="chip ltr-num">' + esc(liveFmtRate(totalBps, true)) + '</span>' : "";
+    if(!active){ _roadSmooth[key] = { rx: 0, tx: 0, zrx: 0, ztx: 0 }; }
+    var srx = active ? _roadSmoothVal(key, "rx", rx) : 0;
+    var stx = active ? _roadSmoothVal(key, "tx", tx) : 0;
+    var totalBps = srx + stx;
+    c.carsRx = _roadCars(c.laneRx, c.carsRx, active ? _roadTier(srx) : 0);
+    c.carsTx = _roadCars(c.laneTx, c.carsTx, active ? _roadTier(stx) : 0);
+    if(c.nm.textContent !== name) c.nm.textContent = name;
+    var ptxt = (entry || "—") + " ⇄ " + (exit || "—");
+    if(c.path.textContent !== ptxt) c.path.textContent = ptxt;
+    var upTxt = active ? (d.active || "فعال") : (d.roadDown || "قطع / خاموش");
+    if(c.st.textContent !== upTxt) c.st.textContent = upTxt;
+    c.st.className = "chip st " + (active ? "ok" : "bad");
+    var rateTxt = (active && rateKnown && totalBps > 0) ? liveFmtRate(totalBps, true) : "";
+    if(c.rt.textContent !== rateTxt) c.rt.textContent = rateTxt;
+    c.rt.style.display = rateTxt ? "" : "none";
     var idleTxt = "";
     if(active){
       if(!rateKnown) idleTxt = "—";
-      else if(totalBps <= 0) idleTxt = esc(d.roadsIdle || "آرام · 0 B/s");
+      else if(totalBps <= 0) idleTxt = d.roadsIdle || "آرام · 0 B/s";
     }
+    if(c.idle.textContent !== idleTxt) c.idle.textContent = idleTxt;
+    c.idle.style.display = idleTxt ? "" : "none";
     var det = [];
     det.push((d.jcTunPort || "پورت") + ": " + (l.tunnel_port || "—"));
     det.push("transport: " + (liveTransportText(l) || "—"));
     if(l.profile) det.push("profile: " + l.profile);
-    det.push("rx: " + liveFmtRate(rx, rateKnown) + " · tx: " + liveFmtRate(tx, rateKnown));
+    det.push("rx: " + liveFmtRate(srx, rateKnown) + " · tx: " + liveFmtRate(stx, rateKnown));
     det.push("total: " + liveFmtRate(totalBps, rateKnown));
     det.push("conns: " + (l.conns != null ? l.conns : "—"));
     det.push("ping: " + liveFmtRtt(l.rtt_ms, l.rtt_known === true));
-    var open = !!_roadOpen[key];
-    html += '<div class="road' + (active ? '' : ' down') + (open ? ' open' : '') + '" onclick="toggleRoad(\'' + esc(_jsq(key)) + '\')">' +
-      '<div class="road-head">' +
-        '<div><div class="road-name">' + esc(name) + '</div>' +
-        '<div class="road-path" dir="auto">' + esc(entry || "—") + ' ⇄ ' + esc(exit || "—") + '</div></div>' +
-        '<div class="road-state">' + stateChip + rateChip + '</div>' +
-      '</div>' +
-      '<div class="road-lanes">' +
-        '<div class="road-lane rx" dir="ltr"><div class="rl-fill"></div>' + carsRx + '</div>' +
-        '<div class="road-lane tx" dir="ltr"><div class="rl-fill"></div>' + carsTx + '</div>' +
-      '</div>' +
-      ((idleTxt !== "") ? '<div class="road-idle">' + idleTxt + '</div>' : '') +
-      '<div class="road-detail ltr-num" dir="auto">' + esc(det.join(" · ")) + '</div>' +
-    '</div>';
+    var dtxt = det.join(" · ");
+    if(c.detail.textContent !== dtxt) c.detail.textContent = dtxt;
+    c.root.classList.toggle("down", !active);
+    c.root.classList.toggle("open", !!_roadOpen[key]);
   });
-  el.innerHTML = html;
 }
 function toggleRoad(key){
   _roadOpen[key] = !_roadOpen[key];
-  renderRoads();
+  var c = _roadEls[key];
+  if(c && c.root) c.root.classList.toggle("open", !!_roadOpen[key]);
+  else renderRoads();
 }
 
 function _unifiedItems(){

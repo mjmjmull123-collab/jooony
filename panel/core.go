@@ -691,6 +691,40 @@ func jcExtractLiveExtras(hj map[string]interface{}) map[string]interface{} {
 	return out
 }
 
+// jcListenerRole returns which side LISTENS for the given mode: exit on direct
+// (entry dials), entry on reverse (exit dials).
+func jcListenerRole(mode string) string {
+	if mode == "reverse" {
+		return "entry"
+	}
+	return "exit"
+}
+
+// jcWaitListenerReady polls a remote node's tunnel ping until the listener side
+// accepts (tcp_ok, or waiting_peer/ok verdict) so the dialer is never started
+// before the listener is up. Bounded by maxWait; an unreachable or old remote
+// just burns maxWait instead of losing the wait entirely.
+func jcWaitListenerReady(node map[string]interface{}, id string, maxWait time.Duration) {
+	if node == nil {
+		return
+	}
+	deadline := time.Now().Add(maxWait)
+	for {
+		if pj, perr := nodeGetJSONTimeout(node, "/api/core/tunnels/ping?id="+id, 1500*time.Millisecond); perr == "" {
+			if ok, _ := pj["tcp_ok"].(bool); ok {
+				return
+			}
+			if v, _ := pj["verdict"].(string); v == "ok" || v == "waiting_peer" {
+				return
+			}
+		}
+		if !time.Now().Before(deadline) {
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+}
+
 func jcFetchHealth(port int) (map[string]interface{}, string) {
 	u := jcHealthURL(port)
 	if u == "" {
@@ -936,13 +970,16 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, m := range listJCMetas() {
 		active, st := jcSystemState(m.ID)
-		activeTransport, sessions := "", 0
+		activeTransport, activeProfile, sessions := "", "", 0
 		var gov, adaptive map[string]interface{}
 		var live map[string]interface{}
 		if active && m.HealthPort > 0 {
 			if hj, herr := jcFetchHealth(m.HealthPort); herr == "" {
 				if v, ok := hj["active_transport"].(string); ok {
 					activeTransport = v
+				}
+				if v, ok := hj["active_profile"].(string); ok {
+					activeProfile = v
 				}
 				if v, ok := hj["sessions"].(float64); ok {
 					sessions = int(v)
@@ -951,9 +988,9 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 				live = jcExtractLiveExtras(hj)
 			}
 		}
-		// remote_pair tunnels have no local unit/health port; forward a short
-		// health check to both remote nodes so the card never shows stale
-		// "inactive" when the entry/exit is actually reachable and running.
+		// remote_pair tunnels have no local unit/health port; aggregate the
+		// per-tunnel health of BOTH remote nodes (entry + exit) so the card
+		// reflects the real sessions/transport/profile instead of guessing.
 		if m.RemotePair && m.EntryNode != "" && m.ExitNode != "" {
 			entryNode := nodeByID(m.EntryNode)
 			exitNode := nodeByID(m.ExitNode)
@@ -964,22 +1001,40 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 				if np.node == nil {
 					continue
 				}
-				if hj, herr := nodeGetJSONTimeout(np.node, "/api/health", 1500*time.Millisecond); herr == "" {
-					if v, ok := hj["active_transport"].(string); ok && v != "" {
-						activeTransport = v
-					}
-					if v, ok := hj["sessions"].(float64); ok {
-						sessions = int(v)
-					}
+				hj, herr := nodeGetJSONTimeout(np.node, "/api/core/health?id="+m.ID, 2000*time.Millisecond)
+				if herr != "" {
+					continue
+				}
+				if ndActive, _ := hj["active"].(bool); ndActive {
 					active = true
 					st = "active"
-					break
+				}
+				if h, ok := hj["health"].(map[string]interface{}); ok {
+					if v, ok := h["active_transport"].(string); ok && v != "" && activeTransport == "" {
+						activeTransport = v
+					}
+					if v, ok := h["active_profile"].(string); ok && v != "" && activeProfile == "" {
+						activeProfile = v
+					}
+					if v, ok := h["sessions"].(float64); ok && int(v) > sessions {
+						sessions = int(v)
+					}
+					if gov == nil {
+						if g, a := jcExtractGovAdaptive(h); g != nil {
+							gov, adaptive = g, a
+						}
+					}
+					if len(live) == 0 {
+						if x := jcExtractLiveExtras(h); len(x) > 0 {
+							live = x
+						}
+					}
 				}
 			}
 		}
 		row := map[string]interface{}{
 			"id": m.ID, "name": m.Name, "role": m.Role, "mode": m.Mode,
-			"transport": m.Transport, "active_transport": activeTransport, "sessions": sessions,
+			"transport": m.Transport, "active_transport": activeTransport, "active_profile": activeProfile, "sessions": sessions,
 			"profile": m.Profile, "tunnel_port": m.TunnelPort,
 			"ports": m.Ports, "sni": m.Sni, "cdn_ip": m.CdnIP, "ws_path": m.WsPath, "peer_ip": m.PeerIP,
 			"protocol":     m.Protocol,
@@ -1232,39 +1287,77 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 				remoteMeta.Key, remoteMeta.PeerKey, remoteMeta.Psk = "", "", oldLocal.Psk
 			}
 		}
-		if _, err := applyJCLocal(id, localMeta); err != nil {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-			return
+		// Apply the LISTENER side first (exit on direct, entry on reverse),
+		// wait for it to accept, then start the dialer so the dialer never
+		// races into Connection refused.
+		localIsListener := localMeta.Role == jcListenerRole(mode)
+		applyRemote := func() (map[string]interface{}, string) {
+			backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
+			var rj map[string]interface{}
+			var rerr string
+			for attempt := 0; attempt <= len(backoffs); attempt++ {
+				rj, rerr = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
+					map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
+				if rerr == "" {
+					break
+				}
+				if attempt < len(backoffs) {
+					time.Sleep(backoffs[attempt])
+				}
+			}
+			return rj, rerr
 		}
 		var rj map[string]interface{}
 		var rerr string
-		// v1.8.8: retry the peer apply so a transient failure cannot leave entry
-		// and exit on divergent transports (e.g. auto/TCP vs kcp/UDP), which
-		// silently breaks the tunnel and UDP forwarding.
-		backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
-		for attempt := 0; attempt <= len(backoffs); attempt++ {
-			rj, rerr = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
-				map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
-			if rerr == "" {
-				break
+		if localIsListener {
+			if _, err := applyJCLocal(id, localMeta); err != nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				return
 			}
-			if attempt < len(backoffs) {
-				time.Sleep(backoffs[attempt])
+			time.Sleep(2 * time.Second) // let the local listener bind before the dialer starts
+			rj, rerr = applyRemote()
+			if rerr != "" {
+				if editID == "" {
+					_ = removeJCLocal(id)
+				} else {
+					_, _ = applyJCLocal(id, oldLocal)
+				}
+				writeJSON(w, map[string]interface{}{
+					"ok":          false,
+					"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
+					"id":          id,
+					"remote_node": nodeStr(remoteNode, "name"),
+				})
+				return
 			}
-		}
-		if rerr != "" {
-			if editID == "" {
-				_ = removeJCLocal(id)
-			} else {
-				_, _ = applyJCLocal(id, oldLocal)
+		} else {
+			rj, rerr = applyRemote()
+			if rerr != "" {
+				writeJSON(w, map[string]interface{}{
+					"ok":          false,
+					"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
+					"id":          id,
+					"remote_node": nodeStr(remoteNode, "name"),
+				})
+				return
 			}
-			writeJSON(w, map[string]interface{}{
-				"ok":          false,
-				"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
-				"id":          id,
-				"remote_node": nodeStr(remoteNode, "name"),
-			})
-			return
+			jcWaitListenerReady(remoteNode, id, 3*time.Second)
+			if _, err := applyJCLocal(id, localMeta); err != nil {
+				// best-effort: undo the remote side already applied
+				if editID == "" {
+					_, _ = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/delete",
+						map[string]interface{}{"id": id, "local_only": true}, 2500*time.Millisecond)
+				} else {
+					oldRemote := oldLocal
+					oldRemote.Role = remoteMeta.Role
+					oldRemote.Key, oldRemote.PeerKey = oldLocal.PeerKey, oldLocal.Key
+					oldRemote.PeerIP, oldRemote.PeerNodeID, oldRemote.PeerNodeIP = remoteMeta.PeerIP, remoteMeta.PeerNodeID, remoteMeta.PeerNodeIP
+					_, _ = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
+						map[string]interface{}{"id": id, "meta": oldRemote}, 25*time.Second)
+				}
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
 		}
 		_ = rj
 		writeJSON(w, map[string]interface{}{
@@ -1305,7 +1398,9 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Apply to exit (B) first, then entry (A), with the same retry helper.
+	// Apply the LISTENER side first (exit on direct, entry on reverse), wait
+	// until it accepts, then apply the dialer so a restart never races into
+	// Connection refused.
 	backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
 	applied := []map[string]interface{}{}
 	rollback := func() {
@@ -1314,11 +1409,18 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 				map[string]interface{}{"id": id, "local_only": true}, 2500*time.Millisecond)
 		}
 	}
-	for _, np := range []struct {
+	sides := []struct {
 		node map[string]interface{}
 		meta jcMeta
 		name string
-	}{{exit, exitM, "exit"}, {entry, entryM, "entry"}} {
+	}{{exit, exitM, "exit"}, {entry, entryM, "entry"}}
+	if jcListenerRole(mode) == "entry" {
+		sides[0], sides[1] = sides[1], sides[0]
+	}
+	for i, np := range sides {
+		if i == 1 {
+			jcWaitListenerReady(sides[0].node, id, 3*time.Second)
+		}
 		var rerr string
 		for attempt := 0; attempt <= len(backoffs); attempt++ {
 			_, rerr = nodePostJSONTimeout(np.node, "/api/core/tunnels/apply",
@@ -1434,14 +1536,9 @@ func apiCoreApplyHandler(w http.ResponseWriter, r *http.Request) {
 		if m.Profile == "" {
 			m.Profile = old.Profile
 		}
-		if m.StripeLanes == 0 {
-			m.StripeLanes = old.StripeLanes
-		}
-		if !m.RatioBalance && m.TargetRxRatio == 0 && m.RatioCapMBPerHour == 0 {
-			m.RatioBalance = old.RatioBalance
-			m.TargetRxRatio = old.TargetRxRatio
-			m.RatioCapMBPerHour = old.RatioCapMBPerHour
-		}
+		// stripe_lanes (0 = auto) and ratio_balance (false = off) are NOT
+		// merged from old: an explicit reset back to the default must reach
+		// the remote node instead of silently keeping the previous tuning.
 	}
 	// v1.8.7: applied configs always run TCP + UDP together.
 	m.Protocol = "both"
@@ -1505,12 +1602,23 @@ func apiCoreActionHandler(w http.ResponseWriter, r *http.Request) {
 		entryNode := findRegisteredNode(meta.EntryNode, "")
 		exitNode := findRegisteredNode(meta.ExitNode, "")
 		if entryNode != nil && exitNode != nil {
-			// Mother orchestrator: forward to both endpoints.
-			var errs []string
-			for _, np := range []struct {
+			// Mother orchestrator: forward to both endpoints. For start and
+			// restart the LISTENER side goes first (exit on direct, entry on
+			// reverse) and we wait until it accepts before starting the dialer,
+			// so the dialer never races into Connection refused.
+			sides := []struct {
 				node map[string]interface{}
 				name string
-			}{{entryNode, "entry"}, {exitNode, "exit"}} {
+			}{{entryNode, "entry"}, {exitNode, "exit"}}
+			ordered := body.Action == "start" || body.Action == "restart"
+			if ordered && jcListenerRole(meta.Mode) == "exit" {
+				sides[0], sides[1] = sides[1], sides[0]
+			}
+			var errs []string
+			for i, np := range sides {
+				if i == 1 && ordered {
+					jcWaitListenerReady(sides[0].node, body.ID, 3*time.Second)
+				}
 				_, rerr := nodePostJSONTimeout(np.node, "/api/core/tunnels/action",
 					map[string]interface{}{"id": body.ID, "action": body.Action}, 2500*time.Millisecond)
 				if rerr != "" {

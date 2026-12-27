@@ -2,6 +2,15 @@
 
 Full release notes also live on [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases).
 
+## panel v1.9.5 — jooony-panel (جووونی‌پنل)
+
+- **Bugfix:** `remote_pair` start/restart now starts the LISTENER side first (exit on `direct`, entry on `reverse`) and waits for it to accept (~2 s / poll-ready) before starting the dialer, so the dialer never races into `Connection refused` — applies to `apiCoreActionHandler`, `apiCoreCreateHandler`/`apiCoreApplyHandler` create/edit, and Mother→remote apply.
+- **Bugfix:** `apiCoreTunnelsHandler` now aggregates per-tunnel health from BOTH entry and exit nodes (`/api/core/health?id=`) instead of node-level `/api/health` on the first node only, so `sessions`, `active_profile`, `active_transport` are real and the badge never shows stale «بدون نشست» / `inactive`.
+- **Bugfix:** `jcHealth()` / `jcPing()` render `remote_pair` per-node results (`nodes[]`); `jcPing` no longer reads missing top-level `tcp_ok`/`sessions`.
+- **Feature:** `renderRoads()` updates road cards in place (text nodes + `classList`) instead of `innerHTML` rebuilds, so CSS car animations are never restarted mid-drive; 50/50 smoothing over ~2–3 ticks with one-tick hold for brief 0 B/s, zero cars on sustained idle, `قطع / خاموش` when down.
+- **Fix:** `apiCoreApplyHandler` no longer merges `stripe_lanes`/`ratio_balance` from old meta, so explicit resets to auto/off reach both remote nodes; edit now syncs profile + lanes to both entry and exit.
+- **Core tag unchanged:** core-v0.6.1 (no jooony-core changes for v1.9.5). Regression tests added: `TestV195*` (6 tests) covering listener-first ordering, profile sync to both nodes, and health/ping/status aggregation.
+
 ## panel v1.9.4 — jooony-panel (جووونی‌پنل)
 
 - **Bugfix:** `entry node not found` / `exit node not found` error on remote_pair tunnel **delete**. `apiCoreDeleteHandler` now applies the same Mother-vs-remote guard already used for action/health/ping: Mother (both pair nodes registered) forwards delete to both remote endpoints then drops its record; a remote endpoint executes local `removeJCLocal` only and never re-resolves Mother's `entry_node`/`exit_node` IDs against its own (empty) node registry. Added regression tests `TestV194RemotePairDeleteRemoteEndpoint`, `TestV194RemotePairDeleteMother`, and `TestV194RemotePairCreateRollbackNoNodeNotFound` verifying zero "node not found" errors.
