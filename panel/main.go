@@ -2703,6 +2703,17 @@ func filterPrivateIPv6(ip net.IP) bool {
 }
 
 func main() {
+	// Node v2 agent mode: `jooony-panel agent --mother ... --token ...`.
+	// Runs before any panel password/config bootstrap so a node can run the
+	// same binary purely as an agent.
+	if len(os.Args) > 1 && os.Args[1] == "agent" {
+		if err := runAgentV2Flags(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "agent:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	// SB_DIR: if set, use it instead of /opt/sb-tunnel for all data files
 	if env := os.Getenv("SB_DIR"); env != "" {
 		sbDirOverride = env
@@ -2818,6 +2829,13 @@ func main() {
 	mux.HandleFunc("/api/update/check", apiUpdateCheckHandler)
 	mux.HandleFunc("/api/update/apply", apiUpdateApplyHandler)
 	mux.HandleFunc("/logout", logoutHandler)
+
+	// Node v2 control plane (reverse WebSocket agent transport).
+	nodeV2Srv := newNodeV2Server(filepath.Join(sbDir(), "nodev2"))
+	mux.HandleFunc("/node/v2/ws", nodeV2Srv.wsHandler)
+	mux.HandleFunc("/api/nodes/v2/bootstrap", nodeV2Srv.bootstrapHandler)
+	mux.HandleFunc("/api/nodes/v2/list", nodeV2Srv.listHandler)
+	mux.HandleFunc("/api/nodes/v2/pairs", nodeV2Srv.pairHandler)
 
 	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
 	pp := os.Getenv("PANEL_PATH")
