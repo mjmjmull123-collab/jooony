@@ -173,6 +173,7 @@ type nodeV2Record struct {
 	Secret    string `json:"secret"`
 	Arch      string `json:"arch,omitempty"`
 	Version   string `json:"version,omitempty"`
+	CoreVer   string `json:"core_version,omitempty"`
 	IP        string `json:"ip,omitempty"`
 	CreatedAt string `json:"created_at"`
 	LastSeen  string `json:"last_seen,omitempty"`
@@ -191,6 +192,7 @@ type nodeV2HelloMsg struct {
 	Name    string `json:"name,omitempty"`
 	Arch    string `json:"arch,omitempty"`
 	Version string `json:"version,omitempty"`
+	CoreVer string `json:"core_version,omitempty"`
 }
 
 type nodeV2HelloAck struct {
@@ -329,6 +331,7 @@ func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2R
 			Secret:    randToken(32),
 			Arch:      hello.Arch,
 			Version:   hello.Version,
+			CoreVer:   hello.CoreVer,
 			IP:        remoteIP,
 			CreatedAt: now.UTC().Format(time.RFC3339),
 		}
@@ -345,6 +348,9 @@ func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2R
 			}
 			if hello.Version != "" {
 				rec.Version = hello.Version
+			}
+			if hello.CoreVer != "" {
+				rec.CoreVer = hello.CoreVer
 			}
 			if remoteIP != "" {
 				rec.IP = remoteIP
@@ -492,7 +498,7 @@ func (h *nodeV2Hub) List() []map[string]interface{} {
 		_, online := h.conns[r.ID]
 		out = append(out, map[string]interface{}{
 			"id": r.ID, "name": r.Name, "online": online,
-			"arch": r.Arch, "version": r.Version, "ip": r.IP,
+			"arch": r.Arch, "version": r.Version, "core_version": r.CoreVer, "ip": r.IP,
 			"created_at": r.CreatedAt, "last_seen": r.LastSeen,
 		})
 	}
@@ -500,6 +506,29 @@ func (h *nodeV2Hub) List() []map[string]interface{} {
 		return out[i]["created_at"].(string) < out[j]["created_at"].(string)
 	})
 	return out
+}
+
+// record returns a node record by id, or nil.
+func (h *nodeV2Hub) record(id string) *nodeV2Record {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.nodes[id]
+}
+
+// byIP returns a node record matching ip, or nil.
+func (h *nodeV2Hub) byIP(ip string) *nodeV2Record {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.nodes {
+		if r.IP == ip {
+			return r
+		}
+	}
+	return nil
 }
 
 // nodeHandle resolves a node id into a callable endpoint for the orchestrator.
@@ -531,7 +560,7 @@ type nodeV2Server struct {
 
 func newNodeV2Server(dir string) *nodeV2Server {
 	h := newNodeV2Hub(dir)
-	return &nodeV2Server{hub: h, orch: newOrchestrator(h.handle, filepath.Join(dir, "pairs.json"))}
+	return &nodeV2Server{hub: h, orch: newOrchestrator(h.orbResolve, filepath.Join(dir, "pairs.json"))}
 }
 
 func (s *nodeV2Server) wsHandler(w http.ResponseWriter, r *http.Request) {

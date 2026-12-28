@@ -62,12 +62,15 @@ var (
 	sessions = map[string]time.Time{}
 	// sbDirOverride: set via SB_DIR env, empty = default /opt/sb-tunnel
 	sbDirOverride string
+	// globalNodeV2 is the live Node v2 server, used by probe/sing-box helpers
+	// to resolve v2 agents. Nil before boot (and in isolated unit tests).
+	globalNodeV2 *nodeV2Server
 )
 
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "2.0.0"
+const panelVersion = "2.1.0"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -976,11 +979,12 @@ func apiUpdateCheckHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// validUpdateTag accepts only the current v1.x line; legacy v2.x/v3.0.x tags
-// from earlier history are never offered as an update.
+// validUpdateTag accepts any vN.x.y (N >= 1): v1, v2, v3, v5+ releases are all
+// valid update targets forever. Only stale pre-1.0.0 history tags (v0.x) are
+// rejected.
 func validUpdateTag(tag string) bool {
 	m, _, _, ok := parseVer(tag)
-	return ok && m == 1
+	return ok && m >= 1
 }
 
 // parseVer parses "1.2.3" / "v1.2.3-beta.1" into numeric parts (pre-release
@@ -2832,6 +2836,7 @@ func main() {
 
 	// Node v2 control plane (reverse WebSocket agent transport).
 	nodeV2Srv := newNodeV2Server(filepath.Join(sbDir(), "nodev2"))
+	globalNodeV2 = nodeV2Srv
 	mux.HandleFunc("/node/v2/ws", nodeV2Srv.wsHandler)
 	mux.HandleFunc("/api/nodes/v2/bootstrap", nodeV2Srv.bootstrapHandler)
 	mux.HandleFunc("/api/nodes/v2/list", nodeV2Srv.listHandler)

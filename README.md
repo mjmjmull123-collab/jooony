@@ -1,4 +1,4 @@
-# jooony-panel — v2.0.0
+# jooony-panel — v2.1.0
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (`core-v0.6.1`, Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -15,11 +15,20 @@ Prints three lines when done: Web Panel URL, password, `NODE_TOKEN`. Defaults: `
 
 ## Upgrade (in place)
 
-Update from **Settings → Update** in the panel, or re-run the one-line installer above.
+Update from **Settings → Update** in the panel, from the terminal with `jooony update` (updates ONLY the panel binary — never jooony-core), or re-run the one-line installer above (safe on v2.1.0+: it refuses to overwrite a live panel unless you pass `--reinstall`, which preserves port, `panel.conf` and credentials).
 
-**Never run `uninstall.sh` to upgrade** — it removes `/opt/sb-tunnel`, which holds your nodes, tunnels and config. An in-place update keeps every existing node, tunnel and unit (`jc-tun-*`, `sb-tunnel`, `jooony-panel.service`) untouched. v2.0.0 stays on **core-v0.6.1** (no core change).
+**Never run `uninstall.sh` to upgrade** — it removes `/opt/sb-tunnel`, which holds your nodes, tunnels and config. An in-place update keeps every existing node, tunnel and unit (`jc-tun-*`, `sb-tunnel`, `jooony-panel.service`) untouched. v2.1.0 stays on **core-v0.6.1** (no core change).
 
-## What's new in v2.0.0 — Node v2
+## What's new in v2.1.0 — fixes, terminal update & uninstall
+
+- **Mother ⇄ Node v2 pairing:** pairs with this server as one side (entry or exit) now work for both jooony-core and sing-box — `self ⇄ v2` and `v2 ⇄ self`. A node can no longer be paired with itself (self-loop rejected in UI and backend), and edits map stored node ids correctly so both sides never show the same name.
+- **Wizard + port probe resolve Node v2 and Mother:** the 5-step sing-box wizard, port probe and paired creation understand legacy nodes, Node v2 agents (via the v2 hub `probe_listen` RPC) and this server — no more "node not registered (id/ip not found)".
+- **Deleted-node labels:** legacy tunnels that reference a deleted node id (e.g. `n1798035894526593453`) show the peer IP if known, otherwise «نود حذف‌شده» — never a raw internal id.
+- **Update checker fixed for good:** `validUpdateTag` now accepts every `vN.x.y` with N ≥ 1 (v2, v3, v5 … forever), and the Settings tab shows the real backend error text instead of always "سرور به‌روزرسانی گیت‌هاب در دسترس نیست".
+- **Node v2 metadata:** the agent hello now reports the installed jooony-core version (`core_version`), so node cards show panel + core version instead of a blank.
+- **Installer safety:** `install.sh` detects an existing jooony-panel first, never treats the live panel's own port as "busy", never switches a live panel to a random port and never regenerates credentials. It exits with "run jooony update" unless `--reinstall` is given (which preserves port, `panel.conf`, nodes and tunnels).
+
+### Node v2 in brief
 
 Node v2 replaces the legacy node HTTP bridge with a single outbound **WebSocket from each node to the mother panel** (`/node/v2/ws`):
 
@@ -28,6 +37,26 @@ Node v2 replaces the legacy node HTTP bridge with a single outbound **WebSocket 
 - **Node list:** connected v2 nodes show an online/offline badge, panel version, last seen and a safe remove action (drops the connection and prunes pairs referencing that node; tunnels on the server itself are untouched). Legacy nodes stay visible and compatible — nothing you already added disappears.
 - **Unified orchestrator (jooony-core + sing-box):** Remote⇄Remote pairs are created, applied, started, stopped, restarted, pinged and deleted through `/api/nodes/v2/pairs`. One lifecycle for both engines: listener side first → wait until ready → dialer side → automatic rollback of the listener if the dialer fails. jooony-core pairs use a mother-minted shared keypair; sing-box pairs let the exit side mint the `connect_code` and hand it to the entry side. Status and ping return one normalized schema (active, sessions, tcp_ok, active profile, active transport, per-side entry/exit lines), so the UI never shows a fake «بدون نشست» / inactive on a healthy tunnel.
 - **Installer safety:** the one-liner only installs and restarts `jooony-agent.service`. It never references or restarts `jooony-core`, `sing-box` or any tunnel unit.
+
+## Terminal commands (update / uninstall)
+
+```bash
+# update ONLY the panel binary (never jooony-core, config, password, NODE_TOKEN or tunnels)
+jooony update
+# or one-liner:
+curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash
+```
+
+`update` reads `/releases/latest` from the GitHub API, downloads the matching arch binary (amd64/arm64), verifies it is a non-empty ELF, backs up the current binary to `jooony-panel.bak`, swaps atomically, and restarts only `jooony-panel.service`.
+
+```bash
+# uninstall — lists what will be removed and asks [y/N] (default NO)
+jooony uninstall
+# or one-liner:
+curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash
+```
+
+Removes only jooony-owned items: `jooony-panel.service`, `jooony-agent.service`, legacy `sb-tunnel-panel.service` / `sb-tunnel.service`, `jc-tun-*` and `sb-tun-*` units, `/usr/local/bin/jooony*` and panel/agent binaries, `/opt/sb-tunnel`, and `/var/log/jooony-*.log`. 3x-ui, Marzban, Docker, gre-panel, SSH, nginx and other services are never touched. Pass `-y` to skip the prompt.
 
 ## Features
 
@@ -54,7 +83,7 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 
 ## Details
 
-- [Changelog](CHANGELOG.md) — full per-version history (v1.3.1 → v2.0.0) and core releases
+- [Changelog](CHANGELOG.md) — full per-version history (v1.3.1 → v2.1.0) and core releases
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries (`jooony-panel-linux-amd64|arm64`, `jooony-core-linux-amd64|arm64`) + notes
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · `systemctl status jooony-agent` (Node v2 agents) · config/secrets are git-ignored.

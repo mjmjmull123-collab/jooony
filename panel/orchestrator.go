@@ -29,11 +29,21 @@ import (
 // pair can reference the local node ("self") without a WebSocket hop.
 func localOrchNode() *orchNode {
 	return &orchNode{
-		ID:     "self",
-		Name:   "mother",
+		ID:     selfNodeID,
+		Name:   getHostname(),
+		IP:     localOrchIP(),
 		Online: func() bool { return true },
 		Exec:   agentDefaultExec,
 	}
+}
+
+// localOrchIP returns this Mother's primary IPv4 (interface-based, no network).
+func localOrchIP() string {
+	v4, _ := detectLocalIPs()
+	if v4 != "" {
+		return v4
+	}
+	return "127.0.0.1"
 }
 
 // orchNode is a callable node endpoint (a local self node or a remote agent).
@@ -161,6 +171,12 @@ func validatePairSpec(spec pairSpec) error {
 	if spec.EntryNode == "" || spec.ExitNode == "" {
 		return fmt.Errorf("entry_node and exit_node are required")
 	}
+	if spec.EntryNode == spec.ExitNode {
+		return fmt.Errorf("entry and exit must be different nodes (self-loop rejected)")
+	}
+	if spec.Engine == "singbox" && spec.Mode != "direct" {
+		return fmt.Errorf("sing-box pairs are direct-only (got mode %q)", spec.Mode)
+	}
 	return nil
 }
 
@@ -191,6 +207,15 @@ func (o *orchestrator) savePairs() {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
 	_ = writeFile0600(o.storePath, mustJSON(list))
+}
+
+// orbResolve resolves "self" to the local Mother node and everything else to
+// the Node v2 hub. Shared by pairHandler and probe/sing-box helpers.
+func (h *nodeV2Hub) orbResolve(nodeID string) (*orchNode, error) {
+	if nodeID == selfNodeID {
+		return localOrchNode(), nil
+	}
+	return h.handle(nodeID)
 }
 
 // sides splits a pair into listener/dialer nodes + roles per the mode.

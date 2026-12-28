@@ -167,10 +167,10 @@ func TestV110LocalTCPPingNoFakeRTT(t *testing.T) {
 
 // Embedded UI and Go constant must agree on the panel version.
 func TestV110VersionConsistent(t *testing.T) {
-	if panelVersion != "2.0.0" {
+	if panelVersion != "2.1.0" {
 		t.Fatalf("panelVersion = %q", panelVersion)
 	}
-	for _, want := range []string{`var panelVersion = "2.0.0"`, `id="updBadge"`, `/api/probe/random-port`, `/api/probe/exit-ports`, `/api/tuning/`, `/api/tunnels/watchdog`, `tuningAction`} {
+	for _, want := range []string{`var panelVersion = "2.1.0"`, `id="updBadge"`, `/api/probe/random-port`, `/api/probe/exit-ports`, `/api/tuning/`, `/api/tunnels/watchdog`, `tuningAction`} {
 		if !strings.Contains(pageHTML, want) {
 			t.Fatalf("index.html missing %q", want)
 		}
@@ -256,8 +256,8 @@ func TestV111UpdateSemver(t *testing.T) {
 	if isNewerVersion("garbage", "1.1.1") || isNewerVersion("1.1.1", "garbage") {
 		t.Fatal("invalid version must not offer update")
 	}
-	if validUpdateTag("3.0.6") || validUpdateTag("v2.0.0") || !validUpdateTag("v1.1.1") {
-		t.Fatal("3.x legacy tags must be rejected; 1.x accepted")
+	if !validUpdateTag("3.0.6") || !validUpdateTag("v2.1.0") || !validUpdateTag("v5.0.1") || !validUpdateTag("v1.1.1") || validUpdateTag("v0.9.0") || validUpdateTag("garbage") {
+		t.Fatal("v1/v2/v3/v5 tags accepted, v0/invalid rejected")
 	}
 }
 

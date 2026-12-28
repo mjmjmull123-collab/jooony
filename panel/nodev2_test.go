@@ -117,12 +117,21 @@ func (r *v2RecExec) Exec(cmd string, payload map[string]interface{}) (map[string
 
 func startV2Agent(t *testing.T, ctx context.Context, motherURL, token, name, stateDir string, exec NodeExec) {
 	t.Helper()
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		_ = runAgent(agentOptions{
 			Ctx: ctx, Mother: motherURL, Bootstrap: token, Name: name,
 			StateDir: stateDir, Exec: exec,
 		})
 	}()
+	// Wait for the agent loop to exit before TempDir cleanup deletes its state.
+	t.Cleanup(func() {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	})
 }
 
 func waitV2Nodes(t *testing.T, hub *nodeV2Hub, want int) map[string]string {

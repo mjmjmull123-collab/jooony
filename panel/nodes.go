@@ -923,6 +923,9 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	if exitIP == "" {
 		exitIP = req.ExitIP
 	}
+	if eid, xid := nodeID(entryNode), nodeID(exitNode); (eid != "" && eid == xid) || (eid == "" && xid == "" && entryIP != "" && entryIP == exitIP) {
+		return map[string]interface{}{"ok": false, "error": "entry and exit must be different nodes (self-loop rejected)"}, 400, nil
+	}
 
 	out := map[string]interface{}{
 		"ok":       true,

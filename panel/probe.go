@@ -333,9 +333,15 @@ func apiProbeListenHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
 		return
 	}
+	res := probeListenResults(body.Ports, probeExcludeSet(body.Exclude, body.ExcludeID))
+	writeJSON(w, map[string]interface{}{"ok": true, "results": res})
+}
+
+// probeListenResults reports whether each port is already bound locally.
+// Shared by the local endpoint and the Node v2 `probe_listen` agent cmd.
+func probeListenResults(ports []string, excl map[int]bool) []map[string]interface{} {
 	res := []map[string]interface{}{}
-	excl := probeExcludeSet(body.Exclude, body.ExcludeID)
-	for _, raw := range body.Ports {
+	for _, raw := range ports {
 		p := strings.TrimSpace(strings.SplitN(raw, "/", 2)[0])
 		if !validPortNum(p) {
 			continue
@@ -354,7 +360,18 @@ func apiProbeListenHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		res = append(res, map[string]interface{}{"port": p, "listening": listening})
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "results": res})
+	return res
+}
+
+// probeExclFromAny converts a JSON-decoded []interface{} (RPC payloads) into
+// the exclude string list expected by probeExcludeSet.
+func probeExclFromAny(v interface{}) []string {
+	raw, _ := v.([]interface{})
+	out := make([]string, 0, len(raw))
+	for _, x := range raw {
+		out = append(out, asStr(x))
+	}
+	return out
 }
 
 // POST /api/probe/exit-ports {exit_ip, ports:[...]} — ask the Exit node whether
@@ -403,6 +420,33 @@ func apiProbeExitPortsHandler(w http.ResponseWriter, r *http.Request) {
 	if target == nil {
 		if n, ok := findNode(nodes, "", strings.TrimSpace(body.ExitIP)); ok {
 			target = n
+		}
+	}
+	nid := strings.TrimSpace(body.NodeID)
+	nid = strings.TrimPrefix(nid, "v2:")
+	ipTrim := strings.TrimSpace(body.ExitIP)
+	// Mother itself: id "self" or its own IP → local bind check (no HTTP hop).
+	if nid == selfNodeID || (ipTrim != "" && (ipTrim == localOrchIP() || ipTrim == "127.0.0.1")) {
+		writeJSON(w, map[string]interface{}{"ok": true, "via": "self",
+			"results": probeListenResults(ports, probeExcludeSet(body.Exclude, ""))})
+		return
+	}
+	// Node v2 agent: resolve by id or by registered IP and run probe_listen RPC.
+	if target == nil && globalNodeV2 != nil {
+		hub := globalNodeV2.hub
+		rec := hub.record(nid)
+		if rec == nil {
+			rec = hub.byIP(ipTrim)
+		}
+		if rec != nil {
+			j, err := hub.Send(rec.ID, "probe_listen", map[string]interface{}{"ports": ports, "exclude": body.Exclude})
+			if err != nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			j["via"] = "v2"
+			writeJSON(w, j)
+			return
 		}
 	}
 	if target == nil {

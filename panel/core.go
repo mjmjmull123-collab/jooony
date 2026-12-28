@@ -955,18 +955,32 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}
 	nodeName := func(id string) string {
-		n := nodeByID(id)
-		if n == nil {
-			return ""
+		if n := nodeByID(id); n != nil {
+			return nodeStr(n, "name")
 		}
-		return nodeStr(n, "name")
+		if id == selfNodeID {
+			return getHostname()
+		}
+		if globalNodeV2 != nil {
+			if r := globalNodeV2.hub.record(id); r != nil {
+				return r.Name
+			}
+		}
+		return ""
 	}
 	nodeIP := func(id string) string {
-		n := nodeByID(id)
-		if n == nil {
-			return ""
+		if n := nodeByID(id); n != nil {
+			return nodeStr(n, "ip")
 		}
-		return nodeStr(n, "ip")
+		if id == selfNodeID {
+			return localOrchIP()
+		}
+		if globalNodeV2 != nil {
+			if r := globalNodeV2.hub.record(id); r != nil {
+				return r.IP
+			}
+		}
+		return ""
 	}
 	for _, m := range listJCMetas() {
 		active, st := jcSystemState(m.ID)

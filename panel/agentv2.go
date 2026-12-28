@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -148,7 +149,7 @@ func agentSession(opts agentOptions, state *agentSecret) error {
 	if tok == "" {
 		tok = opts.Bootstrap
 	}
-	hello := nodeV2HelloMsg{Token: tok, Name: opts.Name, Arch: runtime.GOARCH, Version: panelVersion}
+	hello := nodeV2HelloMsg{Token: tok, Name: opts.Name, Arch: runtime.GOARCH, Version: panelVersion, CoreVer: agentCoreVersion()}
 	if err := ws.writeJSON(hello); err != nil {
 		return err
 	}
@@ -271,8 +272,41 @@ func agentDefaultExec(cmd string, payload map[string]interface{}) (map[string]in
 		return agentAction(engine, id, cmd)
 	case "update":
 		return map[string]interface{}{"version": panelVersion, "updated": false}, nil
+	case "probe_listen":
+		ports, _ := payload["ports"].([]interface{})
+		var list []string
+		for _, p := range ports {
+			list = append(list, asStr(p))
+		}
+		var excl []string
+		if raw, ok := payload["exclude"].([]interface{}); ok {
+			for _, e := range raw {
+				excl = append(excl, asStr(e))
+			}
+		}
+		return map[string]interface{}{"ok": true, "results": probeListenResults(list, probeExcludeSet(excl, ""))}, nil
 	}
 	return nil, fmt.Errorf("unknown command %q", cmd)
+}
+
+// agentCoreVersion reports the installed jooony-core version, or "" if the
+// binary is absent (never blank in UI — the UI renders "—" for empty).
+func agentCoreVersion() string {
+	if !fileExists(jcBin()) {
+		return ""
+	}
+	out, err := jcBinCmd("version")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+func jcBinCmd(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, jcBin(), args...).CombinedOutput()
+	return string(out), err
 }
 
 func agentApply(engine, id string, payload map[string]interface{}) (map[string]interface{}, error) {
