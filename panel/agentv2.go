@@ -1,0 +1,393 @@
+package main
+
+// Node v2 agent — runs the same binary in `agent` mode on a remote node.
+//
+// It opens ONE outbound WebSocket to Mother, completes the one-time join (or
+// re-authenticates with its saved per-node secret), sends heartbeats and
+// executes local commands only for itself. It never knows about other nodes
+// or Mother's registry.
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// NodeExec is the pluggable local executor. Tests inject a deterministic
+// executor; production uses agentDefaultExec.
+type NodeExec func(cmd string, payload map[string]interface{}) (map[string]interface{}, error)
+
+type agentSecret struct {
+	NodeID string `json:"node_id"`
+	Secret string `json:"secret"`
+	Mother string `json:"mother,omitempty"`
+}
+
+type agentOptions struct {
+	Mother    string
+	Bootstrap string
+	Name      string
+	StateDir  string
+	Exec      NodeExec
+	Ctx       context.Context
+	OnError   func(error)
+}
+
+func agentSecretPath(dir string) string { return filepath.Join(dir, "agent_secret.json") }
+
+func loadAgentSecret(dir string) agentSecret {
+	var s agentSecret
+	if b, err := os.ReadFile(agentSecretPath(dir)); err == nil {
+		_ = json.Unmarshal(b, &s)
+	}
+	return s
+}
+
+func saveAgentSecret(dir string, s agentSecret) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(agentSecretPath(dir), mustJSON(s), 0600); err != nil {
+		return err
+	}
+	return os.Chmod(agentSecretPath(dir), 0600)
+}
+
+// runAgentV2Flags parses `jooony-panel agent --mother ... --token ...` and runs
+// the agent loop until interrupted.
+func runAgentV2Flags(args []string) error {
+	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
+	mother := fs.String("mother", "", "Mother URL (http(s)://host:port or ws(s)://...)")
+	token := fs.String("token", "", "one-time bootstrap token (first join)")
+	name := fs.String("name", "", "node name")
+	state := fs.String("state", "", "state dir (default: SB_DIR)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *mother == "" {
+		return fmt.Errorf("agent: --mother is required")
+	}
+	return runAgent(agentOptions{
+		Mother: *mother, Bootstrap: *token, Name: *name, StateDir: *state,
+		Ctx: context.Background(),
+	})
+}
+
+// runAgent keeps the node connected forever (until ctx is cancelled).
+func runAgent(opts agentOptions) error {
+	if opts.Ctx == nil {
+		opts.Ctx = context.Background()
+	}
+	if opts.Exec == nil {
+		opts.Exec = agentDefaultExec
+	}
+	if opts.StateDir == "" {
+		opts.StateDir = sbDir()
+	}
+	if opts.Name == "" {
+		if hn, err := os.Hostname(); err == nil {
+			opts.Name = hn
+		}
+	}
+	state := loadAgentSecret(opts.StateDir)
+	backoff := 300 * time.Millisecond
+	for {
+		if opts.Ctx.Err() != nil {
+			return nil
+		}
+		start := time.Now()
+		err := agentSession(opts, &state)
+		if err != nil && opts.OnError != nil {
+			opts.OnError(err)
+		}
+		if time.Since(start) > 2*time.Second {
+			backoff = 300 * time.Millisecond
+		}
+		select {
+		case <-opts.Ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		if backoff < 3*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+func agentSession(opts agentOptions, state *agentSecret) error {
+	wsURL := agentWSURL(opts.Mother)
+	if wsURL == "" {
+		return fmt.Errorf("bad mother url %q", opts.Mother)
+	}
+	c, _, err := websocket.DefaultDialer.DialContext(opts.Ctx, wsURL, nil)
+	if err != nil {
+		return err
+	}
+	ws := &wsConn{c: c}
+	defer c.Close()
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		select {
+		case <-opts.Ctx.Done():
+			_ = c.Close()
+		case <-stop:
+		}
+	}()
+
+	// 1) hello (bootstrap token on first join, saved secret on reconnect)
+	tok := state.Secret
+	if tok == "" {
+		tok = opts.Bootstrap
+	}
+	hello := nodeV2HelloMsg{Token: tok, Name: opts.Name, Arch: runtime.GOARCH, Version: panelVersion}
+	if err := ws.writeJSON(hello); err != nil {
+		return err
+	}
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	var ack nodeV2HelloAck
+	if err := c.ReadJSON(&ack); err != nil {
+		return err
+	}
+	if !ack.OK {
+		return fmt.Errorf("join rejected: %s", ack.Error)
+	}
+	if ack.Secret != "" {
+		state.NodeID = ack.NodeID
+		state.Secret = ack.Secret
+		state.Mother = opts.Mother
+		if err := saveAgentSecret(opts.StateDir, *state); err != nil {
+			return err
+		}
+	} else if state.NodeID == "" {
+		state.NodeID = ack.NodeID
+	}
+
+	// 2) heartbeat: send WS ping so both sides keep the connection alive
+	pingDone := make(chan struct{})
+	defer close(pingDone)
+	go func() {
+		t := time.NewTicker(nodeV2Heartbeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-pingDone:
+				return
+			case <-opts.Ctx.Done():
+				return
+			case <-t.C:
+				_ = ws.writePing()
+			}
+		}
+	}()
+	_ = c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
+	c.SetPongHandler(func(string) error {
+		return c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
+	})
+
+	// 3) serve signed request envelopes, reply with the same id
+	seen := &seenSet{}
+	for {
+		_, msg, err := c.ReadMessage()
+		if err != nil {
+			return err
+		}
+		_ = c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
+		var env rpcEnvelope
+		if json.Unmarshal(msg, &env) != nil {
+			continue
+		}
+		if env.Cmd == "" || env.Cmd == "reply" {
+			continue
+		}
+		if !nodeV2Verify(state.Secret, &env) {
+			continue
+		}
+		if !seen.check(env.ID, env.TS) {
+			continue
+		}
+		var pl map[string]interface{}
+		if len(env.Payload) > 0 {
+			_ = json.Unmarshal(env.Payload, &pl)
+		}
+		data, execErr := opts.Exec(env.Cmd, pl)
+		rep := rpcReply{OK: execErr == nil, Error: errString(execErr)}
+		if data != nil {
+			rep.Data = mustJSON(data)
+		}
+		renv := makeEnv(state.Secret, env.ID, "reply", mustJSON(rep))
+		if err := ws.writeJSON(renv); err != nil {
+			return err
+		}
+	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func mapToStruct(v interface{}, out interface{}) error {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}
+
+// ---------- default local executor (live) ----------
+
+func agentDefaultExec(cmd string, payload map[string]interface{}) (map[string]interface{}, error) {
+	engine := asStr(payload["engine"])
+	id := asStr(payload["id"])
+	switch cmd {
+	case "apply":
+		return agentApply(engine, id, payload)
+	case "delete":
+		return agentDelete(engine, id)
+	case "health", "status":
+		return agentHealth(engine, id)
+	case "ping":
+		d, err := agentHealth(engine, id)
+		if err != nil {
+			return nil, err
+		}
+		d["ready"] = asBool(d["active"])
+		return d, nil
+	case "start", "stop", "restart":
+		return agentAction(engine, id, cmd)
+	case "update":
+		return map[string]interface{}{"version": panelVersion, "updated": false}, nil
+	}
+	return nil, fmt.Errorf("unknown command %q", cmd)
+}
+
+func agentApply(engine, id string, payload map[string]interface{}) (map[string]interface{}, error) {
+	cfg := payload["config"]
+	switch engine {
+	case "core":
+		var m jcMeta
+		if err := mapToStruct(cfg, &m); err != nil {
+			return nil, err
+		}
+		if m.ID == "" {
+			m.ID = id
+		}
+		hp, err := applyJCLocal(m.ID, m)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]interface{}{"ok": true, "id": m.ID, "health_port": hp}, nil
+	case "singbox":
+		var req tunnelReq
+		if err := mapToStruct(cfg, &req); err != nil {
+			return nil, err
+		}
+		if req.ID == "" {
+			req.ID = id
+		}
+		res, code, err := applyTunnel(&req)
+		if err != nil {
+			return nil, fmt.Errorf("sing-box apply (%d): %w", code, err)
+		}
+		return res, nil
+	}
+	return nil, fmt.Errorf("unknown engine %q", engine)
+}
+
+func agentDelete(engine, id string) (map[string]interface{}, error) {
+	if !tunIDRe.MatchString(id) {
+		return nil, fmt.Errorf("invalid tunnel id %q", id)
+	}
+	switch engine {
+	case "core":
+		return map[string]interface{}{"ok": true}, removeJCLocal(id)
+	case "singbox":
+		return map[string]interface{}{"ok": true}, removeTunnel(id)
+	}
+	return nil, fmt.Errorf("unknown engine %q", engine)
+}
+
+func agentHealth(engine, id string) (map[string]interface{}, error) {
+	if !tunIDRe.MatchString(id) {
+		return nil, fmt.Errorf("invalid tunnel id %q", id)
+	}
+	switch engine {
+	case "core":
+		m, err := readJCMeta(id)
+		if err != nil {
+			return nil, err
+		}
+		active, state := jcSystemState(id)
+		out := map[string]interface{}{
+			"active":    active,
+			"state":     state,
+			"profile":   m.Profile,
+			"transport": m.Transport,
+		}
+		if m.HealthPort > 0 {
+			if hj, herr := jcFetchHealth(m.HealthPort); herr == "" && hj != nil {
+				out["sessions"] = asInt(hj["sessions"])
+				if p := asStr(hj["active_profile"]); p != "" {
+					out["profile"] = p
+				}
+				if t := asStr(hj["active_transport"]); t != "" {
+					out["transport"] = t
+				}
+				out["health"] = hj
+				if asBool(hj["ok"]) || asStr(hj["state"]) == "active" {
+					out["active"] = true
+					out["state"] = "active"
+				}
+			}
+		}
+		return out, nil
+	case "singbox":
+		m, err := readTunnelMeta(id)
+		if err != nil {
+			return nil, err
+		}
+		st := tunnelActive(m)
+		return map[string]interface{}{
+			"active":    st == "active",
+			"state":     st,
+			"transport": m.Mode,
+			"profile":   "",
+		}, nil
+	}
+	return nil, fmt.Errorf("unknown engine %q", engine)
+}
+
+func agentAction(engine, id, action string) (map[string]interface{}, error) {
+	if !tunIDRe.MatchString(id) {
+		return nil, fmt.Errorf("invalid tunnel id %q", id)
+	}
+	unit := ""
+	switch engine {
+	case "core":
+		unit = jcUnitName(id)
+	case "singbox":
+		unit = tunUnit(id)
+	default:
+		return nil, fmt.Errorf("unknown engine %q", engine)
+	}
+	if isLiveServer() {
+		if out, err := systemctlWithTimeout(20*time.Second, action, unit); err != nil {
+			return nil, fmt.Errorf("systemctl %s %s failed: %s", action, unit, strings.TrimSpace(string(out)))
+		}
+	}
+	return agentHealth(engine, id)
+}

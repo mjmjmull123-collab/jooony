@@ -344,8 +344,13 @@ func systemctlWithTimeout(timeout time.Duration, args ...string) ([]byte, error)
 }
 
 // journalTail returns the last few journal lines for a unit, or "" if none.
+// NOTE: journalctl takes -u (systemctl does NOT — passing "journalctl" via
+// systemctlWithTimeout ran `systemctl journalctl -u ...` and failed with
+// "systemctl: invalid option -- 'u'"). Exec journalctl directly.
 func journalTail(unit string) string {
-	out, _ := systemctlWithTimeout(5*time.Second, "journalctl", "-u", unit, "-n", "10", "--no-pager")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, _ := exec.CommandContext(ctx, "journalctl", "-u", unit, "-n", "10", "--no-pager").CombinedOutput()
 	if len(out) == 0 {
 		return ""
 	}

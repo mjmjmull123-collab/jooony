@@ -1,0 +1,833 @@
+package main
+
+// Node v2 control plane — reverse WebSocket transport.
+//
+// Design (deliberately small, no gRPC/proto/mTLS):
+//   - A remote node runs the SAME binary in `agent` mode. It opens ONE
+//     persistent outbound WebSocket to Mother (/node/v2/ws) and reconnects
+//     automatically with backoff + heartbeat.
+//   - Messages are a minimal JSON RPC envelope {id,cmd,payload,ts,mac}.
+//     Every post-join message is HMAC-SHA256 signed with the per-node secret
+//     and carries a timestamp; the receiver rejects clock skew and replays.
+//   - Joining: the user creates a 15-minute one-time bootstrap token (Add
+//     Server). The first hello carrying that token makes Mother mint a
+//     per-node secret and invalidate the token. The node stores the secret
+//     chmod 600 and uses it for every reconnect.
+//   - Ownership boundary: nodes only execute local commands for themselves;
+//     they never learn about other nodes or Mother's registry.
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+const (
+	nodeV2BootstrapTTL = 15 * time.Minute
+	nodeV2RPCTimeout   = 12 * time.Second
+	nodeV2Heartbeat    = 15 * time.Second
+	nodeV2ReadWait     = 45 * time.Second
+	nodeV2ClockSkew    = 90 * time.Second
+)
+
+// ---------- envelope + HMAC ----------
+
+type rpcEnvelope struct {
+	ID      string          `json:"id"`
+	Cmd     string          `json:"cmd"`
+	Payload json.RawMessage `json:"payload,omitempty"`
+	TS      int64           `json:"ts"`
+	MAC     string          `json:"mac"`
+}
+
+// rpcReply is the payload carried by a reply envelope (cmd == "reply").
+type rpcReply struct {
+	OK    bool            `json:"ok"`
+	Data  json.RawMessage `json:"data,omitempty"`
+	Error string          `json:"error,omitempty"`
+}
+
+func mustJSON(v interface{}) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func nodeV2Sign(secret, id, cmd string, ts int64, payload []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	fmt.Fprintf(mac, "%s\n%s\n%d\n", id, cmd, ts)
+	mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func nodeV2Verify(secret string, e *rpcEnvelope) bool {
+	if secret == "" || e == nil || e.ID == "" {
+		return false
+	}
+	want := nodeV2Sign(secret, e.ID, e.Cmd, e.TS, e.Payload)
+	return subtle.ConstantTimeCompare([]byte(want), []byte(e.MAC)) == 1
+}
+
+func makeEnv(secret, id, cmd string, payload []byte) rpcEnvelope {
+	if payload == nil {
+		payload = []byte("{}")
+	}
+	ts := time.Now().Unix()
+	return rpcEnvelope{
+		ID: id, Cmd: cmd, Payload: json.RawMessage(payload), TS: ts,
+		MAC: nodeV2Sign(secret, id, cmd, ts, payload),
+	}
+}
+
+func randToken(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		// crypto/rand failure is fatal for secrets; fall back to time so we
+		// never hand back an empty credential.
+		return fmt.Sprintf("t%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+func newReqID() string  { return randToken(12) }
+func newNodeID() string { return "n" + randToken(12) }
+
+// seenSet rejects replayed request ids and stale timestamps.
+type seenSet struct {
+	mu sync.Mutex
+	m  map[string]int64
+}
+
+func (s *seenSet) check(id string, ts int64) bool {
+	if id == "" {
+		return false
+	}
+	now := time.Now().Unix()
+	skew := int64(nodeV2ClockSkew.Seconds())
+	if ts < now-skew || ts > now+skew {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m == nil {
+		s.m = map[string]int64{}
+	}
+	if _, dup := s.m[id]; dup {
+		return false
+	}
+	s.m[id] = ts
+	if len(s.m) > 512 {
+		for k, v := range s.m {
+			if v < now-2*skew {
+				delete(s.m, k)
+			}
+		}
+	}
+	return true
+}
+
+// ---------- websocket write helper (one concurrent writer) ----------
+
+type wsConn struct {
+	c   *websocket.Conn
+	wmu sync.Mutex
+}
+
+func (w *wsConn) writeJSON(v interface{}) error {
+	w.wmu.Lock()
+	defer w.wmu.Unlock()
+	_ = w.c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return w.c.WriteJSON(v)
+}
+
+func (w *wsConn) writePing() error {
+	w.wmu.Lock()
+	defer w.wmu.Unlock()
+	return w.c.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
+}
+
+func (w *wsConn) writePong(data []byte) error {
+	w.wmu.Lock()
+	defer w.wmu.Unlock()
+	return w.c.WriteControl(websocket.PongMessage, data, time.Now().Add(5*time.Second))
+}
+
+// ---------- registry ----------
+
+type nodeV2Record struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Secret    string `json:"secret"`
+	Arch      string `json:"arch,omitempty"`
+	Version   string `json:"version,omitempty"`
+	IP        string `json:"ip,omitempty"`
+	CreatedAt string `json:"created_at"`
+	LastSeen  string `json:"last_seen,omitempty"`
+}
+
+type nodeV2Bootstrap struct {
+	Token     string `json:"token"`
+	Name      string `json:"name"`
+	ExpiresAt int64  `json:"expires_at"`
+	Used      bool   `json:"used,omitempty"`
+	NodeID    string `json:"node_id,omitempty"`
+}
+
+type nodeV2HelloMsg struct {
+	Token   string `json:"token"`
+	Name    string `json:"name,omitempty"`
+	Arch    string `json:"arch,omitempty"`
+	Version string `json:"version,omitempty"`
+}
+
+type nodeV2HelloAck struct {
+	OK          bool   `json:"ok"`
+	Error       string `json:"error,omitempty"`
+	NodeID      string `json:"node_id,omitempty"`
+	Secret      string `json:"secret,omitempty"`
+	Reconnected bool   `json:"reconnected,omitempty"`
+}
+
+type nodeV2Conn struct {
+	ws     *wsConn
+	nodeID string
+	secret string
+	seen   *seenSet
+	done   chan struct{}
+}
+
+// nodeV2Hub owns the server registry, the bootstrap tokens and the live
+// WebSocket connections. Mother is the single source of truth.
+type nodeV2Hub struct {
+	mu      sync.Mutex
+	dir     string
+	nodes   map[string]*nodeV2Record
+	boot    map[string]*nodeV2Bootstrap
+	conns   map[string]*nodeV2Conn
+	pending map[string]chan *rpcReply
+	gen     map[string]int
+}
+
+func newNodeV2Hub(dir string) *nodeV2Hub {
+	h := &nodeV2Hub{
+		dir:     dir,
+		nodes:   map[string]*nodeV2Record{},
+		boot:    map[string]*nodeV2Bootstrap{},
+		conns:   map[string]*nodeV2Conn{},
+		pending: map[string]chan *rpcReply{},
+		gen:     map[string]int{},
+	}
+	h.load()
+	return h
+}
+
+func (h *nodeV2Hub) nodesFile() string { return filepath.Join(h.dir, "nodes.json") }
+func (h *nodeV2Hub) bootFile() string  { return filepath.Join(h.dir, "bootstrap.json") }
+
+func (h *nodeV2Hub) load() {
+	if b, err := os.ReadFile(h.nodesFile()); err == nil {
+		var recs []nodeV2Record
+		if json.Unmarshal(b, &recs) == nil {
+			for i := range recs {
+				r := recs[i]
+				h.nodes[r.ID] = &r
+			}
+		}
+	}
+	if b, err := os.ReadFile(h.bootFile()); err == nil {
+		var toks []nodeV2Bootstrap
+		if json.Unmarshal(b, &toks) == nil {
+			for i := range toks {
+				t := toks[i]
+				h.boot[t.Token] = &t
+			}
+		}
+	}
+}
+
+func (h *nodeV2Hub) saveLocked() {
+	if err := os.MkdirAll(h.dir, 0700); err != nil {
+		return
+	}
+	recs := make([]nodeV2Record, 0, len(h.nodes))
+	for _, r := range h.nodes {
+		recs = append(recs, *r)
+	}
+	sort.Slice(recs, func(i, j int) bool { return recs[i].CreatedAt < recs[j].CreatedAt })
+	_ = writeFile0600(h.nodesFile(), mustJSON(recs))
+	toks := make([]nodeV2Bootstrap, 0, len(h.boot))
+	for _, t := range h.boot {
+		toks = append(toks, *t)
+	}
+	_ = writeFile0600(h.bootFile(), mustJSON(toks))
+}
+
+func writeFile0600(path string, b []byte) error {
+	tmp := path + ".part"
+	if err := os.WriteFile(tmp, b, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// NewBootstrap mints a one-time 15-minute bootstrap token for a new node.
+func (h *nodeV2Hub) NewBootstrap(name string) nodeV2Bootstrap {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = "node"
+	}
+	tok := randToken(16)
+	b := nodeV2Bootstrap{
+		Token:     tok,
+		Name:      name,
+		ExpiresAt: time.Now().Add(nodeV2BootstrapTTL).Unix(),
+	}
+	h.mu.Lock()
+	h.boot[tok] = &b
+	h.saveLocked()
+	h.mu.Unlock()
+	return b
+}
+
+// acceptHello authenticates a joining/reconnecting node. On a valid bootstrap
+// token it mints the per-node secret and immediately invalidates the token.
+func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2Record, string, error) {
+	tok := strings.TrimSpace(hello.Token)
+	if tok == "" {
+		return nil, "", fmt.Errorf("missing token")
+	}
+	now := time.Now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if b := h.boot[tok]; b != nil {
+		if b.Used {
+			return nil, "", fmt.Errorf("bootstrap token already used")
+		}
+		if now.Unix() > b.ExpiresAt {
+			return nil, "", fmt.Errorf("bootstrap token expired")
+		}
+		name := strings.TrimSpace(hello.Name)
+		if name == "" {
+			name = b.Name
+		}
+		rec := &nodeV2Record{
+			ID:        newNodeID(),
+			Name:      name,
+			Secret:    randToken(32),
+			Arch:      hello.Arch,
+			Version:   hello.Version,
+			IP:        remoteIP,
+			CreatedAt: now.UTC().Format(time.RFC3339),
+		}
+		b.Used = true
+		b.NodeID = rec.ID
+		h.nodes[rec.ID] = rec
+		h.saveLocked()
+		return rec, rec.Secret, nil
+	}
+	for _, rec := range h.nodes {
+		if subtle.ConstantTimeCompare([]byte(rec.Secret), []byte(tok)) == 1 {
+			if hello.Arch != "" {
+				rec.Arch = hello.Arch
+			}
+			if hello.Version != "" {
+				rec.Version = hello.Version
+			}
+			if remoteIP != "" {
+				rec.IP = remoteIP
+			}
+			rec.LastSeen = now.UTC().Format(time.RFC3339)
+			h.saveLocked()
+			return rec, "", nil
+		}
+	}
+	return nil, "", fmt.Errorf("invalid token")
+}
+
+func (h *nodeV2Hub) registerConn(rec *nodeV2Record, secret string, ws *wsConn) *nodeV2Conn {
+	c := &nodeV2Conn{ws: ws, nodeID: rec.ID, secret: secret, seen: &seenSet{}, done: make(chan struct{})}
+	h.mu.Lock()
+	old := h.conns[rec.ID]
+	h.conns[rec.ID] = c
+	h.gen[rec.ID]++
+	h.mu.Unlock()
+	if old != nil {
+		close(old.done)
+		_ = old.ws.c.Close()
+	}
+	return c
+}
+
+// ConnGen returns how many times a node has connected (reconnect detector).
+func (h *nodeV2Hub) ConnGen(nodeID string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.gen[nodeID]
+}
+
+func (h *nodeV2Hub) dropConn(c *nodeV2Conn) {
+	h.mu.Lock()
+	if cur := h.conns[c.nodeID]; cur == c {
+		delete(h.conns, c.nodeID)
+		if rec := h.nodes[c.nodeID]; rec != nil {
+			rec.LastSeen = time.Now().UTC().Format(time.RFC3339)
+		}
+		h.saveLocked()
+	}
+	h.mu.Unlock()
+	select {
+	case <-c.done:
+	default:
+		close(c.done)
+	}
+}
+
+// Remove drops a node from the registry and closes any live connection.
+func (h *nodeV2Hub) Remove(nodeID string) bool {
+	h.mu.Lock()
+	if _, ok := h.nodes[nodeID]; !ok {
+		h.mu.Unlock()
+		return false
+	}
+	c := h.conns[nodeID]
+	delete(h.nodes, nodeID)
+	delete(h.conns, nodeID)
+	h.saveLocked()
+	h.mu.Unlock()
+	if c != nil {
+		select {
+		case <-c.done:
+		default:
+			close(c.done)
+		}
+		_ = c.ws.c.Close()
+	}
+	return true
+}
+
+// Kick force-closes a node's live connection (used by tests / ops).
+func (h *nodeV2Hub) Kick(nodeID string) bool {
+	h.mu.Lock()
+	c := h.conns[nodeID]
+	h.mu.Unlock()
+	if c == nil {
+		return false
+	}
+	_ = c.ws.c.Close()
+	return true
+}
+
+func (h *nodeV2Hub) isOnline(nodeID string) bool {
+	h.mu.Lock()
+	_, ok := h.conns[nodeID]
+	h.mu.Unlock()
+	return ok
+}
+
+// Send performs one request/response RPC to a node with a hard timeout.
+func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (map[string]interface{}, error) {
+	h.mu.Lock()
+	c := h.conns[nodeID]
+	h.mu.Unlock()
+	if c == nil {
+		return nil, fmt.Errorf("node %s offline", nodeID)
+	}
+	id := newReqID()
+	raw := mustJSON(payload)
+	if payload == nil {
+		raw = []byte("{}")
+	}
+	env := makeEnv(c.secret, id, cmd, raw)
+	ch := make(chan *rpcReply, 1)
+	h.mu.Lock()
+	h.pending[id] = ch
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.pending, id)
+		h.mu.Unlock()
+	}()
+	if err := c.ws.writeJSON(env); err != nil {
+		return nil, err
+	}
+	select {
+	case r := <-ch:
+		if !r.OK {
+			return nil, fmt.Errorf("%s", r.Error)
+		}
+		var out map[string]interface{}
+		if len(r.Data) > 0 {
+			_ = json.Unmarshal(r.Data, &out)
+		}
+		if out == nil {
+			out = map[string]interface{}{}
+		}
+		return out, nil
+	case <-time.After(nodeV2RPCTimeout):
+		return nil, fmt.Errorf("timeout waiting for %s on node %s", cmd, nodeID)
+	case <-c.done:
+		return nil, fmt.Errorf("node %s disconnected", nodeID)
+	}
+}
+
+// List returns the registry with live online status (for the API).
+func (h *nodeV2Hub) List() []map[string]interface{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]map[string]interface{}, 0, len(h.nodes))
+	for _, r := range h.nodes {
+		_, online := h.conns[r.ID]
+		out = append(out, map[string]interface{}{
+			"id": r.ID, "name": r.Name, "online": online,
+			"arch": r.Arch, "version": r.Version, "ip": r.IP,
+			"created_at": r.CreatedAt, "last_seen": r.LastSeen,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i]["created_at"].(string) < out[j]["created_at"].(string)
+	})
+	return out
+}
+
+// nodeHandle resolves a node id into a callable endpoint for the orchestrator.
+func (h *nodeV2Hub) handle(nodeID string) (*orchNode, error) {
+	h.mu.Lock()
+	rec := h.nodes[nodeID]
+	h.mu.Unlock()
+	if rec == nil {
+		return nil, fmt.Errorf("unknown node %q", nodeID)
+	}
+	id, name, ip := rec.ID, rec.Name, rec.IP
+	return &orchNode{
+		ID:     id,
+		Name:   name,
+		IP:     ip,
+		Online: func() bool { return h.isOnline(id) },
+		Exec: func(cmd string, payload map[string]interface{}) (map[string]interface{}, error) {
+			return h.Send(id, cmd, payload)
+		},
+	}, nil
+}
+
+// ---------- HTTP handlers ----------
+
+type nodeV2Server struct {
+	hub  *nodeV2Hub
+	orch *orchestrator
+}
+
+func newNodeV2Server(dir string) *nodeV2Server {
+	h := newNodeV2Hub(dir)
+	return &nodeV2Server{hub: h, orch: newOrchestrator(h.handle, filepath.Join(dir, "pairs.json"))}
+}
+
+func (s *nodeV2Server) wsHandler(w http.ResponseWriter, r *http.Request) {
+	up := websocket.Upgrader{
+		ReadBufferSize:  1024,
+		WriteBufferSize: 1024,
+		// Machine-to-machine endpoint; auth is the token in the hello frame.
+		CheckOrigin: func(*http.Request) bool { return true },
+	}
+	c, err := up.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	ws := &wsConn{c: c}
+	_ = c.SetReadDeadline(time.Now().Add(15 * time.Second))
+	var hello nodeV2HelloMsg
+	if err := c.ReadJSON(&hello); err != nil {
+		_ = c.Close()
+		return
+	}
+	ip := r.RemoteAddr
+	if h, _, e := splitHostPort(ip); e == nil {
+		ip = h
+	}
+	rec, secret, err := s.hub.acceptHello(hello, ip)
+	if err != nil {
+		_ = ws.writeJSON(nodeV2HelloAck{OK: false, Error: err.Error()})
+		_ = c.Close()
+		return
+	}
+	ack := nodeV2HelloAck{OK: true, NodeID: rec.ID, Secret: secret, Reconnected: secret == ""}
+	if secret == "" {
+		secret = rec.Secret
+	}
+	if err := ws.writeJSON(ack); err != nil {
+		_ = c.Close()
+		return
+	}
+	conn := s.hub.registerConn(rec, secret, ws)
+	defer s.hub.dropConn(conn)
+	s.hub.readLoop(conn)
+}
+
+func (s *nodeV2Hub) readLoop(c *nodeV2Conn) {
+	c.ws.c.SetPingHandler(func(data string) error {
+		_ = c.ws.c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
+		return c.ws.writePong([]byte(data))
+	})
+	_ = c.ws.c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
+	for {
+		_, msg, err := c.ws.c.ReadMessage()
+		if err != nil {
+			return
+		}
+		_ = c.ws.c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
+		var env rpcEnvelope
+		if json.Unmarshal(msg, &env) != nil {
+			continue
+		}
+		if env.Cmd != "reply" {
+			continue
+		}
+		if !nodeV2Verify(c.secret, &env) {
+			continue
+		}
+		if !c.seen.check(env.ID, env.TS) {
+			continue
+		}
+		var rep rpcReply
+		if json.Unmarshal(env.Payload, &rep) != nil {
+			continue
+		}
+		s.mu.Lock()
+		ch := s.pending[env.ID]
+		s.mu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- &rep:
+			default:
+			}
+		}
+	}
+}
+
+// POST /api/nodes/v2/bootstrap {name} -> {token, command, ws_url, expires_in}
+func (s *nodeV2Server) bootstrapHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	b := s.hub.NewBootstrap(body.Name)
+	mother := publicHost(r)
+	if !strings.Contains(mother, "://") {
+		mother = "http://" + mother
+	}
+	mother = strings.TrimRight(mother, "/")
+	if pp := strings.TrimRight(os.Getenv("PANEL_PATH"), "/"); pp != "" {
+		mother += pp
+	}
+	writeJSON(w, map[string]interface{}{
+		"ok":         true,
+		"token":      b.Token,
+		"command":    buildAgentOneLiner(mother, b.Token, b.Name),
+		"ws_url":     agentWSURL(mother),
+		"name":       b.Name,
+		"expires_in": int(nodeV2BootstrapTTL.Seconds()),
+	})
+}
+
+// GET /api/nodes/v2/list -> registered nodes with live online status
+func (s *nodeV2Server) listHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "nodes": s.hub.List()})
+}
+
+// POST /api/nodes/v2/remove {id} — unregister a node (kicks live conn) and
+// drop any stored pairs that reference it.
+func (s *nodeV2Server) removeHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "id is required"})
+		return
+	}
+	if !s.hub.Remove(strings.TrimSpace(body.ID)) {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		return
+	}
+	removed := s.orch.DeletePairsForNode(strings.TrimSpace(body.ID))
+	writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "removed_pairs": removed})
+}
+
+// POST /api/nodes/v2/pairs — drive the unified orchestrator for a
+// Mother-owned pair. op = create|apply|status|ping|action|delete.
+func (s *nodeV2Server) pairHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var req struct {
+		Op             string                            `json:"op"`
+		ID             string                            `json:"id"`
+		Engine         string                            `json:"engine"`
+		Mode           string                            `json:"mode"`
+		EntryNode      string                            `json:"entry_node"`
+		ExitNode       string                            `json:"exit_node"`
+		Action         string                            `json:"action"`
+		Sides          map[string]map[string]interface{} `json:"sides"`
+		ReadyTimeoutMs int                               `json:"ready_timeout_ms"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad json"})
+		return
+	}
+	spec := pairSpec{
+		ID: req.ID, Engine: req.Engine, Mode: req.Mode,
+		EntryNode: req.EntryNode, ExitNode: req.ExitNode, Sides: req.Sides,
+	}
+	if req.ReadyTimeoutMs > 0 {
+		spec.ReadyTimeout = time.Duration(req.ReadyTimeoutMs) * time.Millisecond
+	}
+	if stored, ok := s.orch.Pair(req.ID); ok {
+		if spec.Engine == "" {
+			spec.Engine = stored.Engine
+		}
+		if spec.Mode == "" {
+			spec.Mode = stored.Mode
+		}
+		if spec.EntryNode == "" {
+			spec.EntryNode = stored.EntryNode
+		}
+		if spec.ExitNode == "" {
+			spec.ExitNode = stored.ExitNode
+		}
+		if spec.Sides == nil {
+			spec.Sides = stored.Sides
+		}
+	}
+	switch req.Op {
+	case "list":
+		ps := s.orch.ListPairs()
+		out := make([]map[string]interface{}, 0, len(ps))
+		for _, p := range ps {
+			out = append(out, map[string]interface{}{
+				"id": p.ID, "engine": p.Engine, "mode": p.Mode,
+				"entry_node": p.EntryNode, "exit_node": p.ExitNode,
+			})
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "pairs": out})
+	case "create":
+		if err := s.orch.Create(spec); err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "pair": spec})
+	case "apply":
+		res, err := s.orch.Apply(spec)
+		if err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, res)
+	case "status":
+		writeJSON(w, map[string]interface{}{"ok": true, "status": s.orch.Status(spec)})
+	case "ping":
+		writeJSON(w, s.orch.Ping(spec))
+	case "action":
+		if err := s.orch.Action(spec, req.Action); err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": true})
+	case "delete":
+		if err := s.orch.Delete(spec); err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": true})
+	default:
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown op " + req.Op})
+	}
+}
+
+// agentWSURL derives ws:// (or wss:// when Mother is HTTPS) from a Mother URL.
+func agentWSURL(mother string) string {
+	m := strings.TrimSpace(mother)
+	if m == "" {
+		return ""
+	}
+	if !strings.Contains(m, "://") {
+		m = "http://" + m
+	}
+	u, err := url.Parse(m)
+	if err != nil {
+		return ""
+	}
+	scheme := "ws"
+	if u.Scheme == "https" || u.Scheme == "wss" {
+		scheme = "wss"
+	}
+	host := u.Host
+	if host == "" {
+		host = u.Path
+	}
+	prefix := strings.TrimRight(u.Path, "/")
+	if host == u.Path {
+		prefix = ""
+	}
+	return scheme + "://" + host + prefix + "/node/v2/ws"
+}
+
+// buildAgentOneLiner returns the copy-paste command for a new node. It pulls
+// the same binary from Mother's own /download/ endpoint, installs a dedicated
+// jooony-agent.service unit (touches no tunnel units) and starts it; falls
+// back to nohup when systemd is unavailable.
+func buildAgentOneLiner(mother, token, name string) string {
+	m := strings.TrimSpace(mother)
+	if !strings.Contains(m, "://") {
+		m = "http://" + m
+	}
+	m = strings.TrimRight(m, "/")
+	bin := "/usr/local/bin/jooony-panel"
+	dl := m + `/download/jooony-panel-linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')`
+	unitFmt := `[Unit]\nDescription=Jooony Node v2 Agent\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=%s agent --mother "%s" --token "%s" --name "%s"\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n`
+	return fmt.Sprintf(
+		`( set -e; M=%s; T=%s; N=%s; B=%s; U=%s; curl -fsSL "%s" -o "$B"; chmod 755 "$B"; printf "$U" "$B" "$M" "$T" "$N" > /etc/systemd/system/jooony-agent.service; if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload && systemctl enable jooony-agent.service && systemctl restart jooony-agent.service; else nohup "$B" agent --mother "$M" --token "$T" --name "$N" > /var/log/jooony-agent.log 2>&1 & fi )`,
+		shQuote(m), shQuote(token), shQuote(name), bin, shQuote(unitFmt), dl)
+}
+
+func splitHostPort(addr string) (string, string, error) {
+	if i := strings.LastIndex(addr, ":"); i >= 0 {
+		return strings.Trim(addr[:i], "[]"), addr[i+1:], nil
+	}
+	return addr, "", nil
+}
