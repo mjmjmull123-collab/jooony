@@ -1,9 +1,9 @@
-# jooony-panel — v1.9.5
+# jooony-panel — v2.0.0
 
-Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (Rust).
+Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (`core-v0.6.1`, Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
-نسخهٔ فارسی: [README_FA.md](README_FA.md) · تاریخچهٔ نسخه‌ها: [CHANGELOG.md](CHANGELOG.md)
+نسخهٔ فارسی: [README_FA.md](README_FA.md) · تاریخچهٔ نسخه‌ها: [CHANGELOG.md](CHANGELOG.md) · [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases)
 
 ## Install
 
@@ -13,47 +13,51 @@ curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/pane
 
 Prints three lines when done: Web Panel URL, password, `NODE_TOKEN`. Defaults: `SB_DIR=/opt/sb-tunnel`, port `7788` (auto-picks a free port, skips 7777/8443). Override with `PANEL_PORT=... SB_DIR=... bash -`.
 
-## Uninstall
+## Upgrade (in place)
 
-```bash
-jooony uninstall            # asks y/N; add -y to skip
-```
+Update from **Settings → Update** in the panel, or re-run the one-line installer above.
 
-Removes **only** `jooony-panel`, `sb-tunnel`, `/opt/sb-tunnel`, and `/usr/local/bin/jooony` — 3x-ui, Marzban, gre-panel, Docker and everything else stay untouched.
+**Never run `uninstall.sh` to upgrade** — it removes `/opt/sb-tunnel`, which holds your nodes, tunnels and config. An in-place update keeps every existing node, tunnel and unit (`jc-tun-*`, `sb-tunnel`, `jooony-panel.service`) untouched. v2.0.0 stays on **core-v0.6.1** (no core change).
+
+## What's new in v2.0.0 — Node v2
+
+Node v2 replaces the legacy node HTTP bridge with a single outbound **WebSocket from each node to the mother panel** (`/node/v2/ws`):
+
+- **Reverse agent:** the node dials out to the mother panel — no inbound port to open on the node. Every frame after `hello` is HMAC-SHA256 signed with a per-node secret; replays and clock skew are rejected.
+- **15-minute one-time token:** **Servers → Add Server** calls `/api/nodes/v2/bootstrap` and prints one exact command. Run it on the fresh server; it downloads the panel binary from the mother panel, installs `jooony-agent.service` (systemd, `Restart=always`, nohup fallback) and joins. The token is single-use, valid for 15 minutes, and burned by the first `hello` — the node then keeps its own `agent_secret.json` (chmod 600) and reconnects with it.
+- **Node list:** connected v2 nodes show an online/offline badge, panel version, last seen and a safe remove action (drops the connection and prunes pairs referencing that node; tunnels on the server itself are untouched). Legacy nodes stay visible and compatible — nothing you already added disappears.
+- **Unified orchestrator (jooony-core + sing-box):** Remote⇄Remote pairs are created, applied, started, stopped, restarted, pinged and deleted through `/api/nodes/v2/pairs`. One lifecycle for both engines: listener side first → wait until ready → dialer side → automatic rollback of the listener if the dialer fails. jooony-core pairs use a mother-minted shared keypair; sing-box pairs let the exit side mint the `connect_code` and hand it to the entry side. Status and ping return one normalized schema (active, sessions, tcp_ok, active profile, active transport, per-side entry/exit lines), so the UI never shows a fake «بدون نشست» / inactive on a healthy tunnel.
+- **Installer safety:** the one-liner only installs and restarts `jooony-agent.service`. It never references or restarts `jooony-core`, `sing-box` or any tunnel unit.
 
 ## Features
 
-|| | |
-|---|---|---|
-| **Panel** | 5-step paired tunnel wizard with live pair probe · VLESS+Reality, Hysteria2, AnyTLS, SNI-Spoof engines · multi-port & range forwarding · SNI scanner · smart 3-mode watchdog · honest Reports tab · mobile-first fa/en UI · update check + apply |
-| **«هسته جووونی»** | jooony-core (Rust) paired Iran ⇄ Foreign tunnels in `jc-tun-*` · `direct` / `reverse` · always-on TCP+UDP ("both") forwarding on every tunnel — no protocol dropdown · clean transports: auto (recommended), tcp, httpupgrade (+TLS toggle, auto-enabled when SNI is set), kcp (quic removed; legacy configs stay compatible) · profiles: adaptive (default), balanced, ultra_speed, gaming (legacy aliases accepted) · TCPMux Stripe Auto (0) or 1..8 · live traffic strip · binary install from GitHub Releases |
-**v1.8.9:** remote node-to-node tunnel orchestration between any two added nodes (exit-first apply with rollback on peer failure).
-**v1.8.10:** fix — removed the extra 1-line install helper box from Add Server (restores the clean «نصب سریع (تک خطی)» auto-join flow); fix remote_pair edit/list so entry/exit servers always resolve to the selected nodes (never fall back to "this server"), remote_pair tunnel cards show both sides (e.g. شاتل ⇄ هلند) with a clean RTL "ریموت" badge, and live status is forwarded from entry_node/exit_node with a short timeout so the card never shows stale "inactive".
-**v1.9.0:** Warm-Daylight UI redesign — connected-servers grid, real-data straight tunnel roads (cars animate only on real byte-counter deltas; idle shows «آرام · 0 B/s» with zero cars, down shows قطع/خاموش), unified tunnel search/filter/list (jooony-core + sing-box + remote), Tunnels tab segmented switcher (هسته جووونی | sing-box) with install-aware core bar, Donate modal (USDT BEP20/TRC20), and all seasonal particle effects fully removed (triple calendar kept).
-**v1.9.1:** UI polish — true two-way road animations (green rx right→left, amber tx left→right, each lane gated on its own real rx_bps/tx_bps; zero cars at 0 B/s), persistent ♥ حمایت donate button in the top header + login-screen footer opening the same Donate modal, and an accurate Dashboard «تانل‌های فعال» KPI counting both sing-box and jooony-core tunnels with a sing-box/core breakdown.
-**v1.9.5:** remote_pair listener-first start/restart with a listener-ready wait so the dialer never races into Connection refused; accurate health/ping/badge aggregating both entry and exit nodes (sessions, transport, profile); in-place smooth road animations with 2–3s idle smoothing and zero cars at 0 B/s; profile/config sync (including explicit lane/ratio resets) to both remote nodes on edit/apply.
-**v1.9.2 / v1.9.3 / v1.9.4:** stability fixes — Nodes tab and jooony-core tab no longer crash on `d is not defined`; Donate modal opens above the login card (Esc + z-index); remote_pair tunnel actions, health, ping and delete no longer fail with «entry/exit node not found» when the remote endpoint has an empty node registry.
+- **Panel:** 5-step paired tunnel wizard with live pair probe · VLESS+Reality, Hysteria2, AnyTLS, SNI-Spoof engines · multi-port & range forwarding · SNI scanner · smart 3-mode watchdog · honest Reports tab · mobile-first fa/en RTL UI · Warm Daylight theme, triple calendar (Solar Hijri / Lunar Hijri / Gregorian), live tunnel roads · one-click update check + apply.
+- **«هسته جووونی» / جووونی‌کور (`core-v0.6.1`):** a small Rust core for paired Iran ⇄ Foreign tunnels in `jc-tun-*` units — `direct` and `reverse` modes, always-on TCP+UDP ("both") forwarding, transports auto / tcp / httpupgrade (+TLS, auto-enabled when SNI is set) / kcp, profiles adaptive (default) / balanced / ultra_speed / gaming, TCPMux stripe auto (0) or 1–8, live traffic strip, binary install straight from GitHub Releases. Optional: sing-box tunnels work without it.
+- **Nodes:** Node v2 reverse-WebSocket agents (above) plus the legacy node registry (quick-join command or manual connect by IP / port / `NODE_TOKEN`), node ping / restart / update / clean actions.
+- **Donate:** global ♥ حمایت button in the header and on the login screen.
 
-## Upgrade to v1.9.5
+## When to use it
 
-Update in-place from Settings — never run `uninstall.sh`. Panel v1.9.5 stays on **core-v0.6.1** (no core change); update the panel from Settings or re-run the one-line installer.
+- You run one or more **foreign VPS** and an **Iran VPS** and want paired tunnels without editing configs by hand.
+- You want the panel to sit **next to** 3x-ui / Marzban / Hashem Panel without touching them.
+- You want honest status (real sessions, real active transport/profile) instead of guessing why a tunnel is down.
+- You want a Rust core (`jooony-core`) for lean paired tunnels, or plain sing-box protocols — both are managed from the same panel.
 
-## Adding Nodes (2 methods)
+## Adding nodes (2 methods)
 
-Servers tab → “Add Server” → pick one:
+Servers tab → **Add Server** → pick one:
 
-**Method 1 — Quick Join (default):** Enter a name only. The panel generates a one-line join command; run it on the new server. Public IP, arch, and free port are detected automatically.
-
-**Method 2 — Manual Connect:** For servers where `install.sh` was already run. Enter Address/IP, Port, NODE_TOKEN, and optional Name. Click “Connect Server” to verify connectivity and add the node directly.
+- **Node v2 (recommended):** enter a name → the panel calls `/api/nodes/v2/bootstrap` and shows the exact one-line command with a one-tap copy button and a 15-minute expiry note. Run it on the new server; the node joins over a reverse WebSocket and appears in the v2 nodes card.
+- **Manual connect (legacy):** for servers where `install.sh` was already run. Enter Address/IP, Port, `NODE_TOKEN` and an optional name; the panel verifies connectivity and adds the node. Legacy nodes stay fully visible.
 
 The node downloads its binary **from the mother panel first**, then GitHub — so joining works even when GitHub is blocked.
 
 ## Details
 
-- [Changelog](CHANGELOG.md) — per-version history (v1.3.1 → v1.9.5)
-- [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries + release notes
+- [Changelog](CHANGELOG.md) — full per-version history (v1.3.1 → v2.0.0) and core releases
+- [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries (`jooony-panel-linux-amd64|arm64`, `jooony-core-linux-amd64|arm64`) + notes
 - Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
-- Management: `systemctl status|restart jooony-panel` · config/secrets are git-ignored.
+- Management: `systemctl status|restart jooony-panel` · `systemctl status jooony-agent` (Node v2 agents) · config/secrets are git-ignored.
 
 ## Support (optional — no pressure)
 

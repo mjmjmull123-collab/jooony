@@ -94,10 +94,10 @@ func TestV151CoreTabUIPolish(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(b)
-	if panelVersion != "1.9.5" {
-		t.Fatalf("panelVersion = %q, want 1.9.5", panelVersion)
+	if panelVersion != "2.0.0" {
+		t.Fatalf("panelVersion = %q, want 2.0.0", panelVersion)
 	}
-	if !strings.Contains(html, `var panelVersion = "1.9.5"`) || !strings.Contains(html, `id="hdrVer">v1.9.5<`) {
+	if !strings.Contains(html, `var panelVersion = "2.0.0"`) || !strings.Contains(html, `id="hdrVer">v2.0.0<`) {
 		t.Fatal("UI version not bumped to 1.9.0")
 	}
 	if !strings.Contains(html, `id="jcTag" value="core-v0.6.1"`) {

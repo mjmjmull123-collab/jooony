@@ -50,7 +50,7 @@ type mockCoreNode struct {
 	log        *eventLog
 }
 
-// eventLog records cross-node ordering (apply/action/ping) for v1.9.5 tests.
+// eventLog records cross-node ordering (apply/action/ping) for v2.0.0 tests.
 type eventLog struct {
 	mu sync.Mutex
 	ev []string
@@ -117,7 +117,7 @@ func (m *mockCoreNode) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCoreHealth answers /api/core/health?id= with a per-tunnel payload so
-// the v1.9.5 list aggregation can be exercised (sessions/profile/transport).
+// the v2.0.0 list aggregation can be exercised (sessions/profile/transport).
 func (m *mockCoreNode) handleCoreHealth(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	act, sess, prof, tr := m.hActive, m.hSessions, m.hProfile, m.hTransport

@@ -420,11 +420,11 @@ func TestV150CoreProfilesFallbackAndRecs(t *testing.T) {
 }
 
 func TestV150UIVersionAndCoreTab(t *testing.T) {
-	if panelVersion != "1.9.5" {
+	if panelVersion != "2.0.0" {
 		t.Fatalf("panelVersion=%q", panelVersion)
 	}
 	wants := []string{
-		`var panelVersion = "1.9.5"`, `id="hdrVer">v1.9.5<`,
+		`var panelVersion = "2.0.0"`, `id="hdrVer">v2.0.0<`,
 		`data-tab="core"`, `id="panel-core"`, `هسته جووونی`,
 		`id="jcTarget"`, `id="jcMode"`, `id="jcTransport"`, `id="jcProfile"`, `id="jcPort"`, `id="jcPorts"`, `id="jcEntry"`, `id="jcExit"`,
 		`/api/core/install`, `/api/core/tunnels/create`, `/api/core/tunnels/action`, `/api/core/tunnels/delete`, `/api/core/health`,

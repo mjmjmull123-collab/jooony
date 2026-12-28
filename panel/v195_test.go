@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// v1.9.5 self-checks: listener-first ordering, profile/config sync to BOTH
+// v2.0.0 self-checks: listener-first ordering, profile/config sync to BOTH
 // remote nodes, and accurate remote_pair health/ping/status aggregation.
 
 func fakeCoreV195(t *testing.T, tmp string) {
