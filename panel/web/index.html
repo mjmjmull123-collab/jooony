@@ -923,6 +923,14 @@ details.acc[open] > summary{margin-bottom:10px}
         <button type="button" class="seg-btn active" id="segBtnJc" onclick="setTunSeg('jc')" data-i18n="tabCore">هسته جووونی</button>
         <button type="button" class="seg-btn" id="segBtnSb" onclick="setTunSeg('sb')" data-i18n="tunFilterSB">sing-box</button>
       </div>
+      <div class="card" id="v2PairsCard" style="margin-bottom:12px">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0">جفت‌های Node v2 (ریموت⇄ریموت)</div>
+          <button type="button" class="btn btn-ghost" style="width:auto;height:34px;margin:0" onclick="loadV2Pairs()">↻</button>
+        </div>
+        <p class="hint" style="margin:6px 0 8px">برای ساخت جفت، دو سرور Node v2 را در فرم ساخت تانل (هسته جووونی یا sing-box) به‌عنوان ورودی و خروجی انتخاب کنید؛ ساخت، اعمال و همهٔ اکشن‌ها از مسیر Node v2 انجام می‌شود.</p>
+        <div id="v2PairsList" class="grid"><div class="empty">هنوز جفت v2 ثبت نشده</div></div>
+      </div>
       <div id="tunSegJc">
       <div class="card" id="jcBinCard">
         <div class="tun-head">
@@ -1164,6 +1172,14 @@ details.acc[open] > summary{margin-bottom:10px}
 
     <!-- Servers -->
     <section class="panel" id="panel-servers">
+      <div class="card" id="v2NodesCard">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0">نودهای Node v2 (اتصال معکوس)</div>
+          <button type="button" class="btn btn-ghost" style="width:auto;height:34px;margin:0" onclick="loadV2Nodes()">↻</button>
+        </div>
+        <p class="hint" style="margin:6px 0 10px">نودهای متصل با WebSocket معکوس. نودهای قدیمی پایین‌تر و سازگار باقی می‌مانند.</p>
+        <div id="v2NodesList"><div class="empty">در حال بارگذاری…</div></div>
+      </div>
       <div class="card">
         <div class="tun-head">
           <div class="card-title" data-i18n="srvTitle" style="margin-bottom:0">مدیریت سرورها</div>
@@ -1206,6 +1222,7 @@ details.acc[open] > summary{margin-bottom:10px}
             <div id="srvCmdBox" style="display:none;margin-top:10px;padding:10px;border-radius:10px;border:1px solid #BFEBD9;background:var(--ok-tint)">
               <div style="font-size:12px;font-weight:800;color:var(--ok);margin-bottom:6px" data-i18n="srvCmdTitle">دستور عضویت یک‌خطی</div>
               <div id="srvCmdText" class="cmd" dir="ltr"></div>
+              <div id="srvCmdExpiry" style="font-size:11.5px;color:var(--muted);margin-top:6px"></div>
               <button type="button" class="btn" style="width:auto;margin-top:8px" onclick="copySrvInstallCmd(this)" data-i18n="srvCopyCmd">کپی دستور</button>
             </div>
             <div id="srvMsgQuick" style="font-size:12px;margin-top:8px"></div>
@@ -2086,17 +2103,25 @@ function jcCancelEdit(){ jcResetForm(); jcMsg("", false); }
 function loadCore(){
   loadJCInfo();
   loadJCTunnels();
-  fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
-  .then(function(r){ return r.json(); })
-  .then(function(j){
+  loadV2Nodes();
+  loadV2Pairs();
+  var jget = function(u){ return fetch(u, {credentials:"same-origin", cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return {}; }); };
+  Promise.all([jget("/api/servers"), jget("/api/nodes/v2/list")]).then(function(res){
+    var j = res[0] || {}, v2 = res[1] || {};
     var d = I18N[lang];
     _serversCache = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
-    var opts = _serversCache.filter(function(n){ return n && n.ip; }).map(function(n){
+    v2SetNodes((v2 && v2.ok && Array.isArray(v2.nodes)) ? v2.nodes : []);
+    var legacyOpts = _serversCache.filter(function(n){ return n && n.ip; }).map(function(n){
       return {v: n.id, t: (n.name || n.ip) + " (" + (n.ip || "") + ")" + (n.is_self ? " · " + (d.jcSelfTarget || "") : "")};
+    });
+    var opts = legacyOpts.slice();
+    (_v2Nodes || []).forEach(function(n){
+      if(!n || !n.id) return;
+      opts.push({v: "v2:" + n.id, t: (n.name || n.id) + " (" + (n.ip || "") + ") · Node v2" + (n.online === true ? "" : v2T(" · آفلاین", " · offline"))});
     });
     jcFillSelect("jcEntry", opts);
     jcFillSelect("jcExit", opts);
-    jcFillSelect("jcTarget", [{v:"", t: d.jcSelfTarget || "This server"}].concat(opts));
+    jcFillSelect("jcTarget", [{v:"", t: d.jcSelfTarget || "This server"}].concat(legacyOpts));
     if(!opts.length) jcMsg(d.jcNoServers || "", true);
   }).catch(function(){});
 }
@@ -2408,6 +2433,16 @@ function jcCreate(btn){
   };
   if(btn) btn.disabled = true;
   jcMsg("…", false);
+  var v2e = String(body.entry_id || ""), v2x = String(body.exit_id || "");
+  if(v2e.indexOf("v2:") === 0 || v2x.indexOf("v2:") === 0){
+    if(!(v2e.indexOf("v2:") === 0 && v2x.indexOf("v2:") === 0)){
+      if(btn) btn.disabled = false;
+      jcMsg(jcT("jcV2Both", v2T("برای جفت Node v2 باید هم ورودی و هم خروجی نود v2 باشند", "Both entry and exit must be Node v2 for a v2 pair")), true);
+      return;
+    }
+    jcCreateV2(body, v2e.slice(3), v2x.slice(3), btn);
+    return;
+  }
   var url = _jcEdit ? "/api/core/tunnels/update" : "/api/core/tunnels/create";
   fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify(body)})
   .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
@@ -2421,6 +2456,36 @@ function jcCreate(btn){
       jcMsg((j && j.error) || "error", true);
     }
   }).catch(function(e){ if(btn) btn.disabled = false; jcMsg((e && e.message) || "error", true); });
+}
+function jcCreateV2(body, entryNode, exitNode, btn){
+  var pid = (_jcEdit && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(_jcEdit)) ? _jcEdit : ("jc-" + Date.now().toString(36));
+  var cfg = function(role){
+    return {
+      id: pid, name: body.name || pid, role: role, mode: body.mode,
+      transport: body.transport, profile: body.profile,
+      tunnel_port: String(body.tunnel_port || ""), ports: body.ports || "",
+      sni: body.sni || "", ws_path: body.ws_path || "", cdn_ip: body.cdn_ip || "",
+      tls: body.tls === true, stripe_lanes: parseInt(body.stripe_lanes, 10) || 0
+    };
+  };
+  var req = {op:"create", id: pid, engine:"core", mode: body.mode, entry_node: entryNode, exit_node: exitNode, sides:{entry: cfg("entry"), exit: cfg("exit")}};
+  v2PairCall(req).then(function(c){
+    if(!c || !c.ok) throw new Error((c && c.error) || "create failed");
+    return v2PairCall(Object.assign({}, req, {op:"apply"}));
+  }).then(function(a){
+    if(btn) btn.disabled = false;
+    if(!a || !a.ok){
+      jcMsg((a && a.error) || "apply failed", true);
+      loadV2Pairs();
+      return;
+    }
+    jcMsg(v2T("جفت Node v2 ساخته و اعمال شد — ", "Node v2 pair created and applied — ") + (a.listener || "") + " ⇄ " + (a.dialer || ""), false);
+    jcResetForm();
+    loadV2Pairs();
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    jcMsg(String((e && e.message) || e), true);
+  });
 }
 function jcDelete(id){
   var d = I18N[lang];
@@ -3073,7 +3138,7 @@ function openSetup5(){
 }
 
 function s5Reset(){
-  s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = "";
+  s5.step = 1; s5.entryIp = ""; s5.exitIp = ""; s5.entrySrv = ""; s5.exitSrv = ""; s5.v2EntryId = ""; s5.v2ExitId = "";
   s5.engine = ""; s5.sni = ""; s5.port = "8443"; s5.fwdPorts = ""; s5.tunName = "";
   s5.obfs = ""; s5.password = ""; s5.bw = ""; s5.tls = ""; s5.padding = ""; s5.fakeSni = ""; s5.spoofPort = ""; s5.connectIp = ""; s5.editId = ""; s5.editOwnPorts = [];
   s5.sniList = ""; s5.fragment = "";
@@ -3148,11 +3213,15 @@ function loadServersSelects(){
   var e2 = document.getElementById("s5ExitSrv");
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   var tm = ac ? setTimeout(function(){ ac.abort(); }, 20000) : null;
-  return fetch("/api/servers", {credentials:"same-origin", cache:"no-store", signal: ac ? ac.signal : undefined})
-  .then(function(r){ return r.json(); })
-  .then(function(j){
+  var opts = {credentials:"same-origin", cache:"no-store", signal: ac ? ac.signal : undefined};
+  var jget = function(u){ return fetch(u, opts).then(function(r){ return r.json(); }); };
+  return Promise.all([jget("/api/servers"), jget("/api/nodes/v2/list").catch(function(){ return {}; })])
+  .then(function(res){
     if(tm) clearTimeout(tm);
+    var j = res[0] || {}, v2 = res[1] || {};
     s5Servers = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
+    var v2Nodes = (v2 && v2.ok && Array.isArray(v2.nodes)) ? v2.nodes : [];
+    v2SetNodes(v2Nodes);
     var opt1 = '<option value="">' + esc(d.s5PickSrv) + '</option>';
     var opt2 = opt1;
     s5Servers.forEach(function(s){
@@ -3162,14 +3231,23 @@ function loadServersSelects(){
       var o = '<option value="' + esc(ip) + '">' + esc(name) + " (" + esc(ip) + ")</option>";
       opt1 += o; opt2 += o;
     });
-    if(e1){ e1.innerHTML = opt1; e1.disabled = (s5Servers.length === 0); }
-    if(e2){ e2.innerHTML = opt2; e2.disabled = (s5Servers.length === 0); }
+    v2Nodes.forEach(function(n){
+      var ip = (n && n.ip) || "";
+      if(!ip) return;
+      var name = (n && (n.name || n.id)) || ip;
+      var o = '<option value="' + esc(ip) + '" data-v2="' + esc(n.id) + '">' + esc(name) + " (" + esc(ip) + ') · Node v2' + (n.online === true ? "" : " · " + esc(v2T("آفلاین", "offline"))) + '</option>';
+      opt1 += o; opt2 += o;
+    });
+    var total = s5Servers.length + v2Nodes.length;
+    if(e1){ e1.innerHTML = opt1; e1.disabled = (total === 0); }
+    if(e2){ e2.innerHTML = opt2; e2.disabled = (total === 0); }
     // Preserve current Entry/Exit (edit prefill may land while this fetch resolves).
     var curEntry = (document.getElementById("s5EntryIp") || {}).value || s5.entryIp || "";
     var curExit = (document.getElementById("s5ExitIp") || {}).value || s5.exitIp || "";
     s5SetSelect("s5EntrySrv", curEntry);
     s5SetSelect("s5ExitSrv", curExit);
-    if(!s5Servers.length) s5Msg("s5Msg1", (j && j.error) || d.srvNone, true);
+    s5SyncV2();
+    if(!total) s5Msg("s5Msg1", (j && j.error) || d.srvNone, true);
     return j;
   }).catch(function(e){
     if(tm) clearTimeout(tm);
@@ -3177,14 +3255,23 @@ function loadServersSelects(){
     s5Msg("s5Msg1", msg, true);
   });
 }
+function s5SyncV2(){
+  var e1 = document.getElementById("s5EntrySrv"), e2 = document.getElementById("s5ExitSrv");
+  var o1 = (e1 && e1.selectedIndex >= 0) ? e1.options[e1.selectedIndex] : null;
+  var o2 = (e2 && e2.selectedIndex >= 0) ? e2.options[e2.selectedIndex] : null;
+  s5.v2EntryId = (o1 && o1.getAttribute("data-v2")) || "";
+  s5.v2ExitId = (o2 && o2.getAttribute("data-v2")) || "";
+}
 
 function valS5(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
 
 document.getElementById("s5EntrySrv").addEventListener("change", function(){
   document.getElementById("s5EntryIp").value = this.value || "";
+  s5SyncV2();
 });
 document.getElementById("s5ExitSrv").addEventListener("change", function(){
   document.getElementById("s5ExitIp").value = this.value || "";
+  s5SyncV2();
 });
 document.getElementById("s5CloseBtn").addEventListener("click", function(){
   document.getElementById("tunSetupForm").style.display = "none";
@@ -3984,6 +4071,51 @@ document.getElementById("s5Next4").addEventListener("click", function(){
   s5Go(5);
 });
 
+async function s5CreateV2(body, entryNode, exitNode){
+  var d = I18N[lang];
+  var msg = document.getElementById("s5CreateMsg");
+  var sideBox = document.getElementById("s5SideStatus");
+  var btn = document.getElementById("s5CreateBtn");
+  var pid = (s5.editId && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(s5.editId)) ? s5.editId : ("sb-" + Date.now().toString(36));
+  var mk = function(role){
+    var c = {};
+    for(var k in body){ c[k] = body[k]; }
+    delete c.id;
+    c.id = pid; c.role = role;
+    c.entry_ip = s5.entryIp; c.exit_ip = s5.exitIp;
+    return c;
+  };
+  var req = {op:"create", id: pid, engine:"singbox", mode:"direct", entry_node: entryNode, exit_node: exitNode, sides:{entry: mk("iran"), exit: mk("foreign")}};
+  if(sideBox) sideBox.innerHTML = '<div style="font-size:12px;color:var(--muted)">' + esc(d.s5SideStatus || "وضعیت طرفین") + '</div>';
+  if(btn) btn.disabled = true;
+  msg.textContent = d.s5Creating || v2T("در حال ساخت تانل…", "Creating tunnel…");
+  msg.style.color = "var(--muted)";
+  try{
+    var c = await v2PairCall(req);
+    if(!c || !c.ok) throw new Error((c && c.error) || "create failed");
+    var a = await v2PairCall(Object.assign({}, req, {op:"apply"}));
+    if(!a || !a.ok){
+      msg.textContent = (a && a.error) || "apply failed";
+      msg.style.color = "var(--bad)";
+      loadV2Pairs();
+      return;
+    }
+    if(sideBox) sideBox.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:6px">' + esc(d.s5SideStatus || "وضعیت طرفین") + '</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+      '<span data-side="1" style="padding:2px 8px;border-radius:8px;background:rgba(52,211,153,.15);color:var(--ok);font-size:12px">' + esc(v2NodeName(entryNode)) + ': ✓ ok</span>' +
+      '<span data-side="2" style="padding:2px 8px;border-radius:8px;background:rgba(52,211,153,.15);color:var(--ok);font-size:12px">' + esc(v2NodeName(exitNode)) + ': ✓ ok</span>' +
+      '</div>';
+    msg.textContent = v2T("جفت sing-box v2 ساخته و اعمال شد — ", "sing-box v2 pair created and applied — ") + (a.listener || "") + " ⇄ " + (a.dialer || "");
+    msg.style.color = "var(--ok)";
+    loadV2Pairs();
+  }catch(e){
+    msg.textContent = String((e && e.message) || e);
+    msg.style.color = "var(--bad)";
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
 async function s5Create(){
   var d = I18N[lang];
   var msg = document.getElementById("s5CreateMsg");
@@ -4011,6 +4143,12 @@ async function s5Create(){
   };
   if(manualCode) body.connect_code = manualCode;
   if(s5.editId) body.id = s5.editId;
+  s5SyncV2();
+  if(s5.v2EntryId && s5.v2ExitId){
+    if(btn) btn.disabled = true;
+    await s5CreateV2(body, s5.v2EntryId, s5.v2ExitId);
+    return;
+  }
   var ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   var tm = ac ? setTimeout(function(){ ac.abort(); }, 45000) : null;
   if(btn) btn.disabled = true;
@@ -5037,6 +5175,7 @@ function gval(id){
 
 function loadServers(){
   var el = document.getElementById("serversList");
+  if(typeof loadV2Nodes === "function") loadV2Nodes();
   if(_srvLoading) return;
   _srvLoading = true;
   fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
@@ -5454,21 +5593,42 @@ function srvGenerateJoinCmd(){
   var btn = document.getElementById("srvBtnGenCmd");
   var box = document.getElementById("srvCmdBox");
   var txt = document.getElementById("srvCmdText");
+  var exp = document.getElementById("srvCmdExpiry");
   if(!box || !txt) return;
   msg.textContent = "";
   if(btn) btn.disabled = true;
   msg.textContent = (lang === "fa" ? "در حال ساخت دستور…" : "Generating…"); msg.style.color = "var(--muted)";
-  fetch("/api/servers/provision", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({name: gval("srvName")})})
-  .then(function(r){ return r.json(); })
+  var name = gval("srvName");
+  fetch("/api/nodes/v2/bootstrap", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({name: name})})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
   .then(function(j){
-    if(btn) btn.disabled = false;
-    if(j && j.ok && j.install_command){
-      txt.textContent = j.install_command;
+    if(j && j.ok && j.command){
+      if(btn) btn.disabled = false;
+      txt.textContent = j.command;
       box.style.display = "block";
-      msg.textContent = (lang === "fa" ? "دستور ساخته شد — را روی سرور جدید اجرا کنید" : "Join command ready — run it on the new server"); msg.style.color = "var(--ok)";
-    } else {
-      msg.textContent = (j && j.error) || d.srvJoinErr || "error"; msg.style.color = "var(--bad)";
+      if(exp) exp.textContent = v2T(
+        "این توکن یک‌بارمصرف است و تا ۱۵ دقیقه اعتبار دارد؛ پس از اتصال، نود خودش با کلید ذخیره‌شده وصل می‌ماند. سرویس jooony-agent.service نصب و اجرا می‌شود و تانل‌های موجود دست نمی‌خورند.",
+        "One-time token, valid for 15 minutes; after joining, the node reconnects with its saved key. jooony-agent.service is installed and started; existing tunnels are untouched."
+      );
+      msg.textContent = v2T("دستور Node v2 ساخته شد — روی سرور جدید اجرا کنید", "Node v2 command ready — run it on the new server");
+      msg.style.color = "var(--ok)";
+      loadV2Nodes();
+      return;
     }
+    // Fallback: legacy join flow so older panels keep working.
+    return fetch("/api/servers/provision", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({name: name})})
+    .then(function(r){ return r.json(); })
+    .then(function(lj){
+      if(btn) btn.disabled = false;
+      if(lj && lj.ok && lj.install_command){
+        txt.textContent = lj.install_command;
+        box.style.display = "block";
+        if(exp) exp.textContent = v2T("دستور قدیمی (سازگار) — سرور به‌صورت نود کلاسیک اضافه می‌شود.", "Legacy (compatible) command — server joins as a classic node.");
+        msg.textContent = (lang === "fa" ? "دستور ساخته شد — را روی سرور جدید اجرا کنید" : "Join command ready — run it on the new server"); msg.style.color = "var(--ok)";
+      } else {
+        msg.textContent = (j && j.error) || (lj && lj.error) || d.srvJoinErr || "error"; msg.style.color = "var(--bad)";
+      }
+    });
   })
   .catch(function(e){ if(btn) btn.disabled = false; msg.textContent = "error: " + e; msg.style.color = "var(--bad)"; });
 }
@@ -5568,17 +5728,11 @@ function serverPing(id, btn){
 }
 
 function copySrvInstallCmd(btn){
-  var txt = document.getElementById("srvInstallCmdText");
-  var text = txt ? txt.textContent.trim() : "";
+  var a = document.getElementById("srvCmdText");
+  var b = document.getElementById("srvInstallCmdText");
+  var text = ((a && a.textContent) || (b && b.textContent) || "").trim();
   if(!text) return;
-  var d = I18N[lang] || {};
-  var done = d.srvCopyDone || "کپی شد ✓";
-  function fb(){ if(btn){ btn.textContent = done; setTimeout(function(){ btn.textContent = d.srvCopyCmd || "کپی دستور"; }, 1600); } }
-  // navigator.clipboard.writeText is blocked on plain http:// in many mobile
-  // browsers unless in a secure context — fall back to <textarea>+execCommand.
-  if(navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext){
-    navigator.clipboard.writeText(text).then(fb).catch(function(){ copyText(text, btn); });
-  } else { copyText(text, btn); }
+  copyText(text, btn);
 }
 
 function deleteServer(id){
@@ -5678,6 +5832,236 @@ function copyJoinCmd(btn){
   }
   msg.textContent = "";
   copyText(text, btn);
+}
+
+/* ---- Node v2 (reverse-WebSocket nodes + orchestrator pairs) ---- */
+var _v2Nodes = [];
+var _v2ByIp = {};
+var _v2Pairs = [];
+function v2T(fa, en){ return lang === "fa" ? fa : en; }
+function v2Safe(s){ return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
+function v2NodeName(id){
+  var n = (_v2Nodes || []).filter(function(x){ return x && x.id === id; })[0];
+  return (n && (n.name || n.id)) || id || "—";
+}
+function v2SetNodes(list){
+  _v2Nodes = Array.isArray(list) ? list : [];
+  _v2ByIp = {};
+  _v2Nodes.forEach(function(n){ if(n && n.ip) _v2ByIp[String(n.ip)] = String(n.id); });
+  renderV2Nodes();
+}
+function v2NodeCardHtml(n){
+  var d = I18N[lang] || {};
+  var id = String((n && n.id) || "");
+  var online = !!(n && n.online === true);
+  var ver = (n && n.version) ? ("v" + n.version) : "—";
+  var core = (n && (n.core_version || n.core)) ? ("v" + (n.core_version || n.core)) : "—";
+  var h = '<div class="card srv-card" data-v2node="' + esc(id) + '" dir="rtl">';
+  h += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:16px">' + esc((n && n.name) || id) + '</div>';
+  h += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (online ? "ok" : "") + '">' + esc(online ? v2T("آنلاین", "online") : v2T("آفلاین", "offline")) + '</span><span class="chip accent">Node v2</span></div></div></div>';
+  h += '<div class="kv">';
+  h += '<div class="row"><span class="k">' + esc(v2T("آی‌پی", "IP")) + '</span><span class="v ltr-num">' + esc((n && n.ip) || "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("نسخه پنل", "Panel version")) + '</span><span class="v ltr-num">' + esc(ver) + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("نسخه هسته", "Core version")) + '</span><span class="v ltr-num">' + esc(core) + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(d.srvHLast || v2T("آخرین اتصال", "Last seen")) + '</span><span class="v ltr-num" dir="auto">' + esc((n && n.last_seen) || "—") + '</span></div>';
+  if(n && n.arch) h += '<div class="row"><span class="k">Arch</span><span class="v ltr-num">' + esc(n.arch) + '</span></div>';
+  h += '</div>';
+  h += '<div class="srv-actions"><button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--bad);color:var(--bad)" onclick="v2RemoveNode(\'' + v2Safe(id) + '\',\'' + v2Safe((n && n.name) || id) + '\')">' + esc(v2T("حذف ایمن", "Safe remove")) + '</button></div>';
+  h += '<div id="v2Msg_' + esc(id) + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div>';
+  h += '</div>';
+  return h;
+}
+function renderV2Nodes(){
+  var el = document.getElementById("v2NodesList");
+  if(!el) return;
+  var nodes = Array.isArray(_v2Nodes) ? _v2Nodes : [];
+  if(!nodes.length){
+    el.innerHTML = '<div class="empty">' + esc(v2T("هنوز نود v2 متصل نیست — از «افزودن سرور» دستور نصب را بگیرید.", "No v2 nodes yet — use Add Server to get the install command.")) + '</div>';
+    return;
+  }
+  el.innerHTML = '<div class="grid g4 srv-grid">' + nodes.map(v2NodeCardHtml).join("") + '</div>';
+}
+function loadV2Nodes(){
+  var el = document.getElementById("v2NodesList");
+  return fetch("/api/nodes/v2/list", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j || !j.ok){
+      v2SetNodes([]);
+      if(el) el.innerHTML = '<div class="empty" style="color:var(--bad)">' + esc((j && j.error) || v2T("خطا در دریافت نودهای v2", "Failed to load v2 nodes")) + '</div>';
+      return j;
+    }
+    v2SetNodes(j.nodes || []);
+    return j;
+  }).catch(function(e){
+    v2SetNodes([]);
+    if(el) el.innerHTML = '<div class="empty" style="color:var(--bad)">' + esc(v2T("خطا در اتصال به سرور", "Connection error")) + ': ' + esc(String((e && e.message) || e)) + '</div>';
+  });
+}
+function v2RemoveNode(id, name){
+  var fa = lang === "fa";
+  confirmDialog(fa ? ("نود v2 «" + (name || id) + "» حذف شود؟ اتصال قطع و جفت‌های مرتبط پاک می‌شوند (تانل‌های روی سرور دست نمی‌خورند).") : ("Remove v2 node \"" + (name || id) + "\"? Its connection is dropped and referencing pairs are pruned (server tunnels are untouched)."), function(){
+    fetch("/api/nodes/v2/remove", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({id: id})})
+    .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); })
+    .then(function(j){
+      if(j && j.ok){
+        var rp = (j.removed_pairs && j.removed_pairs.length) ? (" · " + v2T("جفت‌های حذف‌شده: ", "Removed pairs: ") + j.removed_pairs.join(", ")) : "";
+        alert(v2T("نود حذف شد", "Node removed") + rp);
+        loadV2Nodes(); loadServers(); loadV2Pairs();
+      } else {
+        alert((j && j.error) || v2T("حذف نود ناموفق بود", "Remove failed"));
+      }
+    }).catch(function(e){ alert((e && e.message) || "error"); });
+  });
+}
+function v2PairCall(body){
+  return fetch("/api/nodes/v2/pairs", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", cache:"no-store", body: JSON.stringify(body)})
+  .then(function(r){ return r.json().catch(function(){ return {ok:false, error:"HTTP " + r.status}; }); });
+}
+function v2PairBody(id, html){
+  var el = document.getElementById("v2PairBody_" + id);
+  if(el) el.innerHTML = html;
+}
+function v2PairSideHtml(side){
+  if(!side || typeof side !== "object") return "";
+  var role = String(side.role || "");
+  var active = side.active === true;
+  var online = side.online !== false;
+  var sess = (side.sessions != null ? Number(side.sessions) : 0);
+  var chipCls = !online ? "bad" : (active ? (sess > 0 ? "ok" : "warn") : "");
+  var stateTxt = !online ? v2T("آفلاین", "offline") : (active ? (sess > 0 ? v2T("فعال", "active") : v2T("فعال — بدون نشست", "active — no sessions")) : (side.state || v2T("غیرفعال", "inactive")));
+  var h = '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--stroke)">';
+  h += '<div class="dash-meta"><span class="chip ' + chipCls + '">' + esc(stateTxt) + '</span>';
+  if(role) h += '<span class="chip accent">' + esc(role === "entry" ? v2T("ورودی", "entry") : (role === "exit" ? v2T("خروجی", "exit") : role)) + '</span>';
+  h += '<span class="ltr-num" dir="auto">' + esc(side.node_name || side.node_id || "—") + '</span></div>';
+  var bits = [];
+  if(side.sessions != null) bits.push(v2T("نشست‌ها", "sessions") + ": " + esc(String(side.sessions)));
+  if(side.profile) bits.push(v2T("پروفایل فعال", "active profile") + ": " + esc(side.profile));
+  if(side.transport) bits.push(v2T("ترنسپورت فعال", "active transport") + ": " + esc(side.transport));
+  if(side.listen_port) bits.push(v2T("پورت شنود", "listen port") + ": " + esc(String(side.listen_port)));
+  if(bits.length) h += '<div class="ltr-num" style="font-size:11.5px;color:var(--muted);margin-top:4px">' + bits.join(" · ") + '</div>';
+  if(side.error) h += '<div style="font-size:11.5px;color:var(--bad);margin-top:4px" dir="auto">' + esc(side.error) + '</div>';
+  h += '</div>';
+  return h;
+}
+function v2NormHtml(st, isPing){
+  if(!st || typeof st !== "object") return '<div class="hint">' + esc(v2T("پاسخ نامعتبر", "Invalid response")) + '</div>';
+  var active = st.active === true;
+  var sess = (st.sessions != null ? Number(st.sessions) : 0);
+  var online = st.online !== false;
+  var overall = !online ? v2T("آفلاین", "offline") : (active ? (sess > 0 ? v2T("فعال", "active") : v2T("فعال — بدون نشست", "active — no sessions")) : v2T("غیرفعال", "inactive"));
+  var cls = !online ? "bad" : (active ? (sess > 0 ? "ok" : "warn") : "");
+  var h = '<div dir="rtl" style="margin-top:8px;padding:10px;border:1px solid var(--stroke);border-radius:10px">';
+  h += '<div class="dash-meta"><span class="chip ' + cls + '">' + esc(overall) + '</span>';
+  if(isPing) h += '<span class="chip ' + (st.tcp_ok === true ? "ok" : "warn") + '">TCP: ' + esc(st.tcp_ok === true ? "OK" : (st.verdict || "—")) + '</span>';
+  h += '<span class="chip">' + esc(v2T("نشست‌ها", "sessions") + ": " + sess) + '</span>';
+  if(st.profile) h += '<span class="chip">' + esc(v2T("پروفایل فعال", "active profile") + ": " + st.profile) + '</span>';
+  if(st.transport) h += '<span class="chip">' + esc(v2T("ترنسپورت فعال", "active transport") + ": " + st.transport) + '</span>';
+  h += '</div>';
+  h += v2PairSideHtml(st.listener);
+  h += v2PairSideHtml(st.dialer);
+  h += '</div>';
+  return h;
+}
+function v2PairCardHtml(p){
+  var id = String((p && p.id) || "");
+  var engineLbl = p && p.engine === "core" ? "jooony-core" : "sing-box";
+  var modeLbl = p && p.mode === "reverse" ? v2T("معکوس (reverse)", "reverse") : v2T("مستقیم (direct)", "direct");
+  var safe = v2Safe(id);
+  var h = '<div class="card srv-card" data-v2pair="' + esc(id) + '" dir="rtl">';
+  h += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:15px">' + esc(id) + '</div>';
+  h += '<div class="dash-meta" style="margin-top:4px"><span class="chip accent">' + esc(engineLbl) + '</span><span class="chip">' + esc(modeLbl) + '</span>';
+  h += '<span class="ltr-num" dir="auto">' + esc(v2NodeName(p && p.entry_node) + " ⇄ " + v2NodeName(p && p.exit_node)) + '</span></div></div></div>';
+  h += '<div class="btn-row" style="margin-top:8px;gap:4px;flex-wrap:wrap">';
+  h += '<button class="svc-btn" onclick="v2PairOp(\'' + safe + '\',\'apply\',this)">' + esc(v2T("اعمال", "Apply")) + '</button>';
+  h += '<button class="svc-btn" onclick="v2PairOp(\'' + safe + '\',\'action\',this,\'start\')">' + esc((I18N[lang] || {}).tunStart || "شروع") + '</button>';
+  h += '<button class="svc-btn" onclick="v2PairOp(\'' + safe + '\',\'action\',this,\'stop\')">' + esc((I18N[lang] || {}).tunStop || "توقف") + '</button>';
+  h += '<button class="svc-btn" onclick="v2PairOp(\'' + safe + '\',\'action\',this,\'restart\')">' + esc((I18N[lang] || {}).tunRestart || "ری‌استارت") + '</button>';
+  h += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent)" onclick="v2PairStatus(\'' + safe + '\',this)">' + esc(v2T("وضعیت", "Status")) + '</button>';
+  h += '<button class="svc-btn" style="border-color:var(--accent);color:var(--accent)" onclick="v2PairPing(\'' + safe + '\',this)">' + esc((I18N[lang] || {}).jcPingBtn || "پینگ") + '</button>';
+  h += '<button class="svc-btn" style="border-color:var(--bad);color:var(--bad)" onclick="v2PairDelete(\'' + safe + '\')">' + esc((I18N[lang] || {}).tunDeleteCard || "حذف") + '</button>';
+  h += '</div>';
+  h += '<div id="v2PairBody_' + esc(id) + '" style="margin-top:4px"></div>';
+  h += '</div>';
+  return h;
+}
+function loadV2Pairs(){
+  var el = document.getElementById("v2PairsList");
+  if(!el) return Promise.resolve();
+  return v2PairCall({op:"list"}).then(function(j){
+    if(!j || !j.ok || !Array.isArray(j.pairs)){
+      el.innerHTML = '<div class="empty" style="color:var(--bad)">' + esc((j && j.error) || v2T("خطا در دریافت جفت‌ها", "Failed to load pairs")) + '</div>';
+      return j;
+    }
+    _v2Pairs = j.pairs;
+    if(!_v2Pairs.length){ el.innerHTML = '<div class="empty">' + esc(v2T("هنوز جفت v2 ثبت نشده", "No v2 pairs yet")) + '</div>'; return j; }
+    el.innerHTML = _v2Pairs.map(v2PairCardHtml).join("");
+    /* ponytail: auto-status the first 20 pairs; move to a batched status op if lists grow */
+    _v2Pairs.slice(0, 20).forEach(function(p){ if(p && p.id) v2PairStatus(p.id); });
+    return j;
+  }).catch(function(e){
+    el.innerHTML = '<div class="empty" style="color:var(--bad)">' + esc(v2T("خطای اتصال", "Connection error")) + ': ' + esc(String((e && e.message) || e)) + '</div>';
+  });
+}
+function v2PairStatus(id, btn){
+  if(btn) btn.disabled = true;
+  v2PairBody(id, '<div class="hint">' + esc(v2T("در حال گرفتن وضعیت…", "Loading status…")) + '</div>');
+  return v2PairCall({op:"status", id:id}).then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || !j.ok){ v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc((j && j.error) || v2T("خطا", "error")) + '</div>'); return j; }
+    v2PairBody(id, v2NormHtml(j.status, false));
+    return j;
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc(String((e && e.message) || e)) + '</div>');
+  });
+}
+function v2PairPing(id, btn){
+  if(btn) btn.disabled = true;
+  v2PairBody(id, '<div class="hint">' + esc(v2T("در حال پینگ…", "Pinging…")) + '</div>');
+  return v2PairCall({op:"ping", id:id}).then(function(j){
+    if(btn) btn.disabled = false;
+    if(!j || (j.ok === false && j.listener === undefined && j.dialer === undefined)){
+      v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc((j && j.error) || v2T("خطا", "error")) + '</div>');
+      return j;
+    }
+    v2PairBody(id, v2NormHtml(j, true));
+    return j;
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc(String((e && e.message) || e)) + '</div>');
+  });
+}
+function v2PairOp(id, op, btn, action){
+  if(btn) btn.disabled = true;
+  var body = {op: op, id: id};
+  if(action) body.action = action;
+  v2PairBody(id, '<div class="hint">' + esc(v2T("در حال اجرا…", "Working…")) + '</div>');
+  return v2PairCall(body).then(function(j){
+    if(btn) btn.disabled = false;
+    if(j && j.ok){
+      v2PairBody(id, '<div class="hint" style="color:var(--ok)">' + esc(v2T("انجام شد", "Done")) + '</div>');
+      if(op !== "delete") v2PairStatus(id);
+      return j;
+    }
+    v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc((j && j.error) || v2T("خطا", "error")) + '</div>');
+    return j;
+  }).catch(function(e){
+    if(btn) btn.disabled = false;
+    v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc(String((e && e.message) || e)) + '</div>');
+  });
+}
+function v2PairDelete(id){
+  var fa = lang === "fa";
+  confirmDialog(fa ? ("جفت «" + id + "» حذف شود؟ (حذف روی هر دو نود انجام می‌شود)") : ("Delete pair \"" + id + "\"? (removed on both nodes)"), function(){
+    v2PairBody(id, '<div class="hint">' + esc(v2T("در حال حذف…", "Deleting…")) + '</div>');
+    v2PairCall({op:"delete", id:id}).then(function(j){
+      if(j && j.ok){ loadV2Pairs(); }
+      else { v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc((j && j.error) || v2T("حذف ناموفق", "Delete failed")) + '</div>'); }
+    }).catch(function(e){
+      v2PairBody(id, '<div class="hint" style="color:var(--bad)" dir="auto">' + esc(String((e && e.message) || e)) + '</div>');
+    });
+  });
 }
 
 /* ---- Dashboard summary cards (live data only) ---- */

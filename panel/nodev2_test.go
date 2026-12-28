@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ func startV2Mother(t *testing.T) (*nodeV2Server, *nodeV2Hub, *httptest.Server) {
 	mux.HandleFunc("/api/nodes/v2/bootstrap", srv.bootstrapHandler)
 	mux.HandleFunc("/api/nodes/v2/list", srv.listHandler)
 	mux.HandleFunc("/api/nodes/v2/pairs", srv.pairHandler)
+	mux.HandleFunc("/api/nodes/v2/remove", srv.removeHandler)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 	return srv, srv.hub, ts
@@ -59,6 +61,7 @@ func (r *v2RecExec) isApplied(id string) bool {
 
 func (r *v2RecExec) Exec(cmd string, payload map[string]interface{}) (map[string]interface{}, error) {
 	id := asStr(payload["id"])
+	role := asStr(payload["role"])
 	r.ev.add(r.node + ":" + cmd)
 	switch cmd {
 	case "apply":
@@ -74,6 +77,9 @@ func (r *v2RecExec) Exec(cmd string, payload map[string]interface{}) (map[string
 		}
 		r.applied[id] = true
 		r.mu.Unlock()
+		if role == "foreign" {
+			return map[string]interface{}{"ok": true, "id": id, "connect_code": "sb2://test@127.0.0.1:8443"}, nil
+		}
 		return map[string]interface{}{"ok": true, "id": id}, nil
 	case "delete":
 		r.mu.Lock()
@@ -436,5 +442,125 @@ func TestNodeV2EnvelopeAndBootstrapAuth(t *testing.T) {
 	resp2.Body.Close()
 	if resp2.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("pairs without auth: got HTTP %d, want 401", resp2.StatusCode)
+	}
+}
+
+//  5. The bootstrap one-liner installs a dedicated jooony-agent.service unit
+//     (touches no tunnel units) and parses as valid bash on one line.
+func TestNodeV2OneLinerInstallsAgentUnit(t *testing.T) {
+	cmd := buildAgentOneLiner("http://203.0.113.10:7788", "tok_abc123", "node one")
+	for _, want := range []string{
+		"curl -fsSL", "http://203.0.113.10:7788/download/jooony-panel-linux-",
+		"/usr/local/bin/jooony-panel", "/etc/systemd/system/jooony-agent.service",
+		"Description=Jooony Node v2 Agent", `agent --mother "$M" --token "$T" --name "$N"`,
+		"systemctl enable jooony-agent.service", "systemctl restart jooony-agent.service",
+		"nohup", "'node one'",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("one-liner missing %q:\n%s", want, cmd)
+		}
+	}
+	for _, bad := range []string{"jooony-core", "sing-box", "jooony-panel.service"} {
+		if strings.Contains(cmd, bad) {
+			t.Fatalf("one-liner must not touch %q:\n%s", bad, cmd)
+		}
+	}
+	if strings.Contains(cmd, "\n") {
+		t.Fatalf("one-liner must be a single line")
+	}
+	if out, err := exec.Command("bash", "-n", "-c", cmd).CombinedOutput(); err != nil {
+		t.Fatalf("bash syntax error: %v: %s", err, out)
+	}
+	// Execute a path-redirected copy with stub curl/systemctl and check that
+	// the rendered jooony-agent.service is valid systemd unit text.
+	sb := t.TempDir()
+	rep := strings.NewReplacer(
+		"/usr/local/bin/jooony-panel", sb+"/jooony-panel",
+		"/etc/systemd/system/jooony-agent.service", sb+"/jooony-agent.service",
+		"/var/log/jooony-agent.log", sb+"/agent.log",
+	)
+	cmd2 := rep.Replace(cmd)
+	_ = os.WriteFile(sb+"/curl", []byte("#!/bin/sh\necho '#!/bin/sh' > \"$4\"\n"), 0755)
+	_ = os.WriteFile(sb+"/systemctl", []byte("#!/bin/sh\necho \"$@\" >> "+sb+"/systemctl.log\n"), 0755)
+	run := exec.Command("bash", "-c", cmd2)
+	run.Env = append(os.Environ(), "PATH="+sb+":"+os.Getenv("PATH"))
+	if out, err := run.CombinedOutput(); err != nil {
+		t.Fatalf("one-liner run failed: %v: %s\ncmd=%s", err, out, cmd2)
+	}
+	unit, err := os.ReadFile(sb + "/jooony-agent.service")
+	if err != nil {
+		t.Fatalf("agent unit not written: %v", err)
+	}
+	us := string(unit)
+	for _, want := range []string{
+		"[Unit]", "Description=Jooony Node v2 Agent", "[Service]", "Type=simple",
+		`ExecStart=` + sb + `/jooony-panel agent --mother "http://203.0.113.10:7788" --token "tok_abc123" --name "node one"`,
+		"Restart=always", "[Install]", "WantedBy=multi-user.target",
+	} {
+		if !strings.Contains(us, want) {
+			t.Fatalf("unit missing %q:\n%s", want, us)
+		}
+	}
+	logb, _ := os.ReadFile(sb + "/systemctl.log")
+	for _, want := range []string{"daemon-reload", "enable jooony-agent.service", "restart jooony-agent.service"} {
+		if !strings.Contains(string(logb), want) {
+			t.Fatalf("systemctl calls missing %q: %s", want, logb)
+		}
+	}
+}
+
+// 6) Pair list op + safe node removal (kicks conn, prunes referencing pairs).
+func TestNodeV2PairListAndRemove(t *testing.T) {
+	_, hub, ts := startV2Mother(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := t.TempDir()
+	b1 := hub.NewBootstrap("entry")
+	b2 := hub.NewBootstrap("exit")
+	startV2Agent(t, ctx, ts.URL, b1.Token, "entry", filepath.Join(dir, "entry"), (&v2RecExec{node: "entry", ev: &eventLog{}}).Exec)
+	startV2Agent(t, ctx, ts.URL, b2.Token, "exit", filepath.Join(dir, "exit"), (&v2RecExec{node: "exit", ev: &eventLog{}}).Exec)
+	ids := waitV2Nodes(t, hub, 2)
+	ck := sessionCookie(t)
+
+	post := func(path, body string) map[string]interface{} {
+		t.Helper()
+		req, _ := http.NewRequest("POST", ts.URL+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(ck)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("post %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		var out map[string]interface{}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+
+	res := post("/api/nodes/v2/pairs", fmt.Sprintf(`{"op":"create","id":"tun1","engine":"core","mode":"direct","entry_node":%q,"exit_node":%q}`, ids["entry"], ids["exit"]))
+	if res["ok"] != true {
+		t.Fatalf("create pair: %v", res)
+	}
+	lst := post("/api/nodes/v2/pairs", `{"op":"list"}`)
+	pairs, _ := lst["pairs"].([]interface{})
+	if lst["ok"] != true || len(pairs) != 1 {
+		t.Fatalf("list pairs: %v", lst)
+	}
+	rem := post("/api/nodes/v2/remove", fmt.Sprintf(`{"id":%q}`, ids["exit"]))
+	if rem["ok"] != true {
+		t.Fatalf("remove node: %v", rem)
+	}
+	rp, _ := rem["removed_pairs"].([]interface{})
+	if len(rp) != 1 || rp[0] != "tun1" {
+		t.Fatalf("want pair tun1 pruned, got %v", rem)
+	}
+	if hub.isOnline(ids["exit"]) {
+		t.Fatal("removed node still online")
+	}
+	if n := len(hub.List()); n != 1 {
+		t.Fatalf("want 1 node left, got %d", n)
+	}
+	if r2 := post("/api/nodes/v2/remove", fmt.Sprintf(`{"id":%q}`, ids["exit"])); r2["ok"] == true {
+		t.Fatalf("second remove should fail: %v", r2)
 	}
 }

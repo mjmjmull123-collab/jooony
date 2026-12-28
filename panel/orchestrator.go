@@ -21,6 +21,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -39,6 +40,7 @@ func localOrchNode() *orchNode {
 type orchNode struct {
 	ID     string
 	Name   string
+	IP     string
 	Online func() bool
 	Exec   func(cmd string, payload map[string]interface{}) (map[string]interface{}, error)
 }
@@ -47,13 +49,13 @@ type orchNode struct {
 // config map per role ("entry"/"exit"); the node's local executor turns it
 // into a jcMeta (core) or tunnelReq (sing-box).
 type pairSpec struct {
-	ID           string
-	Engine       string // "core" | "singbox"
-	Mode         string // "direct" | "reverse"
-	EntryNode    string
-	ExitNode     string
-	Sides        map[string]map[string]interface{}
-	ReadyTimeout time.Duration
+	ID           string                            `json:"id"`
+	Engine       string                            `json:"engine"` // "core" | "singbox"
+	Mode         string                            `json:"mode"`   // "direct" | "reverse"
+	EntryNode    string                            `json:"entry_node"`
+	ExitNode     string                            `json:"exit_node"`
+	Sides        map[string]map[string]interface{} `json:"sides,omitempty"`
+	ReadyTimeout time.Duration                     `json:"-"`
 }
 
 // normalized status schema — identical shape for both engines.
@@ -86,6 +88,7 @@ type normTunnelStatus struct {
 
 type orchestrator struct {
 	resolve   func(nodeID string) (*orchNode, error)
+	mu        sync.Mutex
 	pairs     map[string]pairSpec
 	storePath string
 }
@@ -101,14 +104,48 @@ func (o *orchestrator) Create(spec pairSpec) error {
 	if err := validatePairSpec(spec); err != nil {
 		return err
 	}
+	o.mu.Lock()
 	o.pairs[spec.ID] = spec
 	o.savePairs()
+	o.mu.Unlock()
 	return nil
 }
 
 func (o *orchestrator) Pair(id string) (pairSpec, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
 	s, ok := o.pairs[id]
 	return s, ok
+}
+
+// ListPairs returns stored pair metadata sorted by id (no RPC to nodes).
+func (o *orchestrator) ListPairs() []pairSpec {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]pairSpec, 0, len(o.pairs))
+	for _, s := range o.pairs {
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// DeletePairsForNode drops every stored pair referencing nodeID.
+func (o *orchestrator) DeletePairsForNode(nodeID string) []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var removed []string
+	for id, s := range o.pairs {
+		if s.EntryNode == nodeID || s.ExitNode == nodeID {
+			delete(o.pairs, id)
+			removed = append(removed, id)
+		}
+	}
+	if len(removed) > 0 {
+		o.savePairs()
+	}
+	sort.Strings(removed)
+	return removed
 }
 
 func validatePairSpec(spec pairSpec) error {
@@ -186,40 +223,118 @@ func (o *orchestrator) Apply(spec pairSpec) (map[string]interface{}, error) {
 	if err := validatePairSpec(spec); err != nil {
 		return nil, err
 	}
-	ln, dn, lrole, drole := sides(spec)
-	lh, err := o.resolve(ln)
+	entryH, err := o.resolve(spec.EntryNode)
 	if err != nil {
-		return nil, fmt.Errorf("listener node: %w", err)
+		return nil, fmt.Errorf("entry node: %w", err)
 	}
-	dh, err := o.resolve(dn)
+	exitH, err := o.resolve(spec.ExitNode)
 	if err != nil {
-		return nil, fmt.Errorf("dialer node: %w", err)
+		return nil, fmt.Errorf("exit node: %w", err)
 	}
-	if lh.Online != nil && !lh.Online() {
-		return nil, fmt.Errorf("listener node %s offline", lh.ID)
+	for _, n := range []*orchNode{entryH, exitH} {
+		if n.Online != nil && !n.Online() {
+			return nil, fmt.Errorf("node %s offline", n.ID)
+		}
 	}
-	if dh.Online != nil && !dh.Online() {
-		return nil, fmt.Errorf("dialer node %s offline", dh.ID)
+	switch spec.Engine {
+	case "core":
+		return o.applyCore(spec, entryH, exitH)
+	case "singbox":
+		return o.applySingbox(spec, entryH, exitH)
 	}
+	return nil, fmt.Errorf("invalid engine %q", spec.Engine)
+}
 
-	// 1) listener first
-	if _, err := lh.Exec("apply", sidePayload(spec, lrole)); err != nil {
-		return nil, fmt.Errorf("listener apply failed: %w", err)
+func cloneCfg(m map[string]interface{}) map[string]interface{} {
+	out := map[string]interface{}{}
+	for k, v := range m {
+		out[k] = v
 	}
-	// 2) wait until the listener is ready
-	if err := o.waitReady(lh, spec); err != nil {
-		_, _ = lh.Exec("delete", map[string]interface{}{"engine": spec.Engine, "id": spec.ID})
-		return nil, fmt.Errorf("listener not ready (rolled back): %w", err)
+	return out
+}
+
+func sbSidePayload(spec pairSpec, role string, cfg map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{
+		"engine": spec.Engine, "id": spec.ID, "role": role, "mode": spec.Mode,
+		"config": cfg,
 	}
-	// 3) dialer second
-	if _, err := dh.Exec("apply", sidePayload(spec, drole)); err != nil {
-		// 4) clean rollback of the listener
-		_, _ = lh.Exec("delete", map[string]interface{}{"engine": spec.Engine, "id": spec.ID})
-		return nil, fmt.Errorf("dialer apply failed (listener rolled back): %w", err)
+}
+
+// applyCore mints the shared keypair (like createPairedTunnel) and applies
+// listener first, then dialer with rollback.
+func (o *orchestrator) applyCore(spec pairSpec, entryH, exitH *orchNode) (map[string]interface{}, error) {
+	ec, xc := cloneCfg(spec.Sides["entry"]), cloneCfg(spec.Sides["exit"])
+	ec["id"], xc["id"] = spec.ID, spec.ID
+	ec["role"], xc["role"] = "entry", "exit"
+	ec["peer_node_id"], ec["peer_node_ip"], ec["peer_ip"] = exitH.ID, exitH.IP, exitH.IP
+	xc["peer_node_id"], xc["peer_node_ip"], xc["peer_ip"] = entryH.ID, entryH.IP, entryH.IP
+	if asStr(ec["psk"]) == "" || asStr(xc["psk"]) == "" {
+		ke, err := coreGenKey()
+		if err != nil {
+			return nil, err
+		}
+		kx, err := coreGenKey()
+		if err != nil {
+			return nil, err
+		}
+		ec["key"], ec["peer_key"], ec["psk"] = ke["key"], kx["public"], ke["psk"]
+		xc["key"], xc["peer_key"], xc["psk"] = kx["key"], ke["public"], ke["psk"]
+	}
+	spec.Sides = map[string]map[string]interface{}{"entry": ec, "exit": xc}
+
+	first, second := entryH, exitH
+	firstRole, secondRole := "entry", "exit"
+	if jcListenerRole(spec.Mode) == "exit" {
+		first, second, firstRole, secondRole = exitH, entryH, "exit", "entry"
+	}
+	if _, err := first.Exec("apply", sidePayload(spec, firstRole)); err != nil {
+		return nil, fmt.Errorf("listener %s apply failed: %w", first.ID, err)
+	}
+	if err := o.waitReady(first, spec); err != nil {
+		_, _ = first.Exec("delete", map[string]interface{}{"engine": spec.Engine, "id": spec.ID})
+		return nil, fmt.Errorf("listener %s not ready (rolled back): %w", first.ID, err)
+	}
+	if _, err := second.Exec("apply", sidePayload(spec, secondRole)); err != nil {
+		_, _ = first.Exec("delete", map[string]interface{}{"engine": spec.Engine, "id": spec.ID})
+		return nil, fmt.Errorf("dialer %s apply failed (listener rolled back): %w", second.ID, err)
 	}
 	return map[string]interface{}{
 		"ok": true, "id": spec.ID, "engine": spec.Engine, "mode": spec.Mode,
-		"listener": lh.ID, "dialer": dh.ID,
+		"listener": first.ID, "dialer": second.ID,
+	}, nil
+}
+
+// applySingbox mirrors createPairedTunnel: the foreign (exit) side applies
+// first and mints a connect_code; the iran (entry) side applies with it.
+// ponytail: always exit-listens/entry-dials (mode direct); add reverse sing-box
+// when the engine supports an entry-side listener.
+func (o *orchestrator) applySingbox(spec pairSpec, entryH, exitH *orchNode) (map[string]interface{}, error) {
+	ec, xc := cloneCfg(spec.Sides["entry"]), cloneCfg(spec.Sides["exit"])
+	ec["id"], xc["id"] = spec.ID, spec.ID
+	ec["role"], xc["role"] = "iran", "foreign"
+	ec["entry_ip"], ec["exit_ip"] = entryH.IP, exitH.IP
+	xc["entry_ip"], xc["exit_ip"] = entryH.IP, exitH.IP
+	xres, err := exitH.Exec("apply", sbSidePayload(spec, "foreign", xc))
+	if err != nil {
+		return nil, fmt.Errorf("exit apply failed: %w", err)
+	}
+	if err := o.waitReady(exitH, spec); err != nil {
+		_, _ = exitH.Exec("delete", map[string]interface{}{"engine": spec.Engine, "id": spec.ID})
+		return nil, fmt.Errorf("exit %s not ready (rolled back): %w", exitH.ID, err)
+	}
+	code := asStr(xres["connect_code"])
+	if code == "" {
+		_, _ = exitH.Exec("delete", map[string]interface{}{"engine": spec.Engine, "id": spec.ID})
+		return nil, fmt.Errorf("exit side returned no connect_code (rolled back)")
+	}
+	ec["connect_code"] = code
+	if _, err := entryH.Exec("apply", sbSidePayload(spec, "iran", ec)); err != nil {
+		_, _ = exitH.Exec("delete", map[string]interface{}{"engine": spec.Engine, "id": spec.ID})
+		return nil, fmt.Errorf("entry apply failed (exit rolled back): %w", err)
+	}
+	return map[string]interface{}{
+		"ok": true, "id": spec.ID, "engine": spec.Engine, "mode": spec.Mode,
+		"listener": exitH.ID, "dialer": entryH.ID,
 	}, nil
 }
 

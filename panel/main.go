@@ -2836,6 +2836,7 @@ func main() {
 	mux.HandleFunc("/api/nodes/v2/bootstrap", nodeV2Srv.bootstrapHandler)
 	mux.HandleFunc("/api/nodes/v2/list", nodeV2Srv.listHandler)
 	mux.HandleFunc("/api/nodes/v2/pairs", nodeV2Srv.pairHandler)
+	mux.HandleFunc("/api/nodes/v2/remove", nodeV2Srv.removeHandler)
 
 	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
 	pp := os.Getenv("PANEL_PATH")
@@ -2957,6 +2958,16 @@ func main() {
 					apiTuningHandler(w, r)
 				case "install-node.sh":
 					apiInstallNodeScriptHandler(w, r)
+				case "node/v2/ws":
+					nodeV2Srv.wsHandler(w, r)
+				case "api/nodes/v2/bootstrap":
+					nodeV2Srv.bootstrapHandler(w, r)
+				case "api/nodes/v2/list":
+					nodeV2Srv.listHandler(w, r)
+				case "api/nodes/v2/pairs":
+					nodeV2Srv.pairHandler(w, r)
+				case "api/nodes/v2/remove":
+					nodeV2Srv.removeHandler(w, r)
 				case "download/jooony-panel-linux-amd64", "download/jooony-panel-linux-arm64":
 					apiDownloadBinaryHandler(w, r, strings.TrimPrefix(sub, "download/jooony-panel-linux-"))
 				case "api/restore":

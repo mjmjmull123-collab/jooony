@@ -395,6 +395,29 @@ func (h *nodeV2Hub) dropConn(c *nodeV2Conn) {
 	}
 }
 
+// Remove drops a node from the registry and closes any live connection.
+func (h *nodeV2Hub) Remove(nodeID string) bool {
+	h.mu.Lock()
+	if _, ok := h.nodes[nodeID]; !ok {
+		h.mu.Unlock()
+		return false
+	}
+	c := h.conns[nodeID]
+	delete(h.nodes, nodeID)
+	delete(h.conns, nodeID)
+	h.saveLocked()
+	h.mu.Unlock()
+	if c != nil {
+		select {
+		case <-c.done:
+		default:
+			close(c.done)
+		}
+		_ = c.ws.c.Close()
+	}
+	return true
+}
+
 // Kick force-closes a node's live connection (used by tests / ops).
 func (h *nodeV2Hub) Kick(nodeID string) bool {
 	h.mu.Lock()
@@ -487,10 +510,11 @@ func (h *nodeV2Hub) handle(nodeID string) (*orchNode, error) {
 	if rec == nil {
 		return nil, fmt.Errorf("unknown node %q", nodeID)
 	}
-	id, name := rec.ID, rec.Name
+	id, name, ip := rec.ID, rec.Name, rec.IP
 	return &orchNode{
 		ID:     id,
 		Name:   name,
+		IP:     ip,
 		Online: func() bool { return h.isOnline(id) },
 		Exec: func(cmd string, payload map[string]interface{}) (map[string]interface{}, error) {
 			return h.Send(id, cmd, payload)
@@ -611,6 +635,9 @@ func (s *nodeV2Server) bootstrapHandler(w http.ResponseWriter, r *http.Request) 
 		mother = "http://" + mother
 	}
 	mother = strings.TrimRight(mother, "/")
+	if pp := strings.TrimRight(os.Getenv("PANEL_PATH"), "/"); pp != "" {
+		mother += pp
+	}
 	writeJSON(w, map[string]interface{}{
 		"ok":         true,
 		"token":      b.Token,
@@ -631,6 +658,31 @@ func (s *nodeV2Server) listHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "nodes": s.hub.List()})
+}
+
+// POST /api/nodes/v2/remove {id} — unregister a node (kicks live conn) and
+// drop any stored pairs that reference it.
+func (s *nodeV2Server) removeHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAuth(w, r) {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "id is required"})
+		return
+	}
+	if !s.hub.Remove(strings.TrimSpace(body.ID)) {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		return
+	}
+	removed := s.orch.DeletePairsForNode(strings.TrimSpace(body.ID))
+	writeJSON(w, map[string]interface{}{"ok": true, "id": body.ID, "removed_pairs": removed})
 }
 
 // POST /api/nodes/v2/pairs — drive the unified orchestrator for a
@@ -683,6 +735,16 @@ func (s *nodeV2Server) pairHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch req.Op {
+	case "list":
+		ps := s.orch.ListPairs()
+		out := make([]map[string]interface{}, 0, len(ps))
+		for _, p := range ps {
+			out = append(out, map[string]interface{}{
+				"id": p.ID, "engine": p.Engine, "mode": p.Mode,
+				"entry_node": p.EntryNode, "exit_node": p.ExitNode,
+			})
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "pairs": out})
 	case "create":
 		if err := s.orch.Create(spec); err != nil {
 			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
@@ -738,11 +800,17 @@ func agentWSURL(mother string) string {
 	if host == "" {
 		host = u.Path
 	}
-	return scheme + "://" + host + "/node/v2/ws"
+	prefix := strings.TrimRight(u.Path, "/")
+	if host == u.Path {
+		prefix = ""
+	}
+	return scheme + "://" + host + prefix + "/node/v2/ws"
 }
 
 // buildAgentOneLiner returns the copy-paste command for a new node. It pulls
-// the same binary from Mother's own /download/ endpoint and starts agent mode.
+// the same binary from Mother's own /download/ endpoint, installs a dedicated
+// jooony-agent.service unit (touches no tunnel units) and starts it; falls
+// back to nohup when systemd is unavailable.
 func buildAgentOneLiner(mother, token, name string) string {
 	m := strings.TrimSpace(mother)
 	if !strings.Contains(m, "://") {
@@ -750,10 +818,11 @@ func buildAgentOneLiner(mother, token, name string) string {
 	}
 	m = strings.TrimRight(m, "/")
 	bin := "/usr/local/bin/jooony-panel"
-	archExpr := `$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')`
+	dl := m + `/download/jooony-panel-linux-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')`
+	unitFmt := `[Unit]\nDescription=Jooony Node v2 Agent\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=%s agent --mother "%s" --token "%s" --name "%s"\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=multi-user.target\n`
 	return fmt.Sprintf(
-		"curl -fsSL %s/download/jooony-panel-linux-%s -o %s && chmod +x %s && %s agent --mother %s --token %s --name %s",
-		m, archExpr, bin, bin, bin, shQuote(m), shQuote(token), shQuote(name))
+		`( set -e; M=%s; T=%s; N=%s; B=%s; U=%s; curl -fsSL "%s" -o "$B"; chmod 755 "$B"; printf "$U" "$B" "$M" "$T" "$N" > /etc/systemd/system/jooony-agent.service; if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload && systemctl enable jooony-agent.service && systemctl restart jooony-agent.service; else nohup "$B" agent --mother "$M" --token "$T" --name "$N" > /var/log/jooony-agent.log 2>&1 & fi )`,
+		shQuote(m), shQuote(token), shQuote(name), bin, shQuote(unitFmt), dl)
 }
 
 func splitHostPort(addr string) (string, string, error) {
