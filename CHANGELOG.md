@@ -1,3 +1,11 @@
+## panel v2.1.1 — jooony-panel (جووونی‌پنل)
+
+- **Node v2 server card parity:** v2 node cards now match legacy nodes: live metrics (CPU load, RAM, Disk, Uptime) via agent heartbeat/status RPC, plus actions پینگ, ویرایش, ریستارت, به‌روزرسانی نود, پاک‌سازی سرگردان and keptIP/نسخه پنل/نسخه هسته/آخرین به‌روزرسانی/Arch/حذف ایمن. Old v2.0.0 agents that never send telemetry render «—» gracefully (no UI crash).
+- **Node v2 pair cards by tab:** `#v2PairsCard` is strictly filtered — هسته جووونی (core) pairs under the هسته جووونی tab, sing-box pairs under the sing-box tab.
+- **Live Upload/Download (TX/RX) + asymmetric ratio:** primary non-loopback interface counters from `/proc/net/dev` shown on the Dashboard and in the Server section (amber TX, blue RX, ratio % pill). Settings has an upload warning threshold (default 90%) with a soft amber badge when exceeded — informational only, no synthetic traffic.
+- **Optional Let's Encrypt HTTPS (autocert):** Settings lets users with a domain pointing to the server enable automatic TLS on :443. Fail-safe: empty/invalid domain or DNS mismatch keeps the HTTP listener running and shows a Persian error; the panel is never locked out.
+- **Tests:** `TestV211TelemetryBackwardCompat`, `TestV211PairTabFilter`, `TestV211TxRxRatioAndThreshold`, `TestV211HTTPSDomainValidation`, `TestV211HTTPSSettingsHandlerFallback`, `TestV211SettingsJSONRoundTrip`. Core tag unchanged: core-v0.6.1.
+
 ## panel v2.1.0 — jooony-panel (جووونی‌پنل)
 
 - **Mother self ⇄ Node v2 pairing:** `self` is now a first-class orchestrator node (`hub.orbResolve` → `localOrchNode` with real IPv4 + hostname). Covers `self → v2` and `v2 → self` for both jooony-core and sing-box (sing-box v2 stays direct-only). Pair UI/backends no longer say «برای جفت Node v2 باید هم ورودی و هم خروجی نود v2 باشن» when one side is this server.

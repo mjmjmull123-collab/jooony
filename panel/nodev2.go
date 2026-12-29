@@ -28,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -168,15 +169,16 @@ func (w *wsConn) writePong(data []byte) error {
 // ---------- registry ----------
 
 type nodeV2Record struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Secret    string `json:"secret"`
-	Arch      string `json:"arch,omitempty"`
-	Version   string `json:"version,omitempty"`
-	CoreVer   string `json:"core_version,omitempty"`
-	IP        string `json:"ip,omitempty"`
-	CreatedAt string `json:"created_at"`
-	LastSeen  string `json:"last_seen,omitempty"`
+	ID        string                 `json:"id"`
+	Name      string                 `json:"name"`
+	Secret    string                 `json:"secret"`
+	Arch      string                 `json:"arch,omitempty"`
+	Version   string                 `json:"version,omitempty"`
+	CoreVer   string                 `json:"core_version,omitempty"`
+	IP        string                 `json:"ip,omitempty"`
+	CreatedAt string                 `json:"created_at"`
+	LastSeen  string                 `json:"last_seen,omitempty"`
+	Telemetry map[string]interface{} `json:"telemetry,omitempty"`
 }
 
 type nodeV2Bootstrap struct {
@@ -489,6 +491,21 @@ func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (ma
 	}
 }
 
+// recordOut serializes a record for the API, including any cached telemetry.
+func (h *nodeV2Hub) recordOut(r *nodeV2Record) map[string]interface{} {
+	out := map[string]interface{}{
+		"id": r.ID, "name": r.Name, "arch": r.Arch, "version": r.Version,
+		"core_version": r.CoreVer, "ip": r.IP,
+		"created_at": r.CreatedAt, "last_seen": r.LastSeen,
+	}
+	if r.Telemetry != nil {
+		for k, v := range r.Telemetry {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // List returns the registry with live online status (for the API).
 func (h *nodeV2Hub) List() []map[string]interface{} {
 	h.mu.Lock()
@@ -496,16 +513,218 @@ func (h *nodeV2Hub) List() []map[string]interface{} {
 	out := make([]map[string]interface{}, 0, len(h.nodes))
 	for _, r := range h.nodes {
 		_, online := h.conns[r.ID]
-		out = append(out, map[string]interface{}{
-			"id": r.ID, "name": r.Name, "online": online,
-			"arch": r.Arch, "version": r.Version, "core_version": r.CoreVer, "ip": r.IP,
-			"created_at": r.CreatedAt, "last_seen": r.LastSeen,
-		})
+		m := h.recordOut(r)
+		m["online"] = online
+		out = append(out, m)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i]["created_at"].(string) < out[j]["created_at"].(string)
 	})
 	return out
+}
+
+// setTelemetry stores a fresh telemetry sample reported by the agent. Old
+// agents (v2.0.0) never send "telemetry", so their records simply keep
+// showing no metrics — the UI renders "—" instead of crashing.
+func (h *nodeV2Hub) setTelemetry(nodeID string, m map[string]interface{}) {
+	if m == nil {
+		m = map[string]interface{}{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rec := h.nodes[nodeID]
+	if rec == nil {
+		return
+	}
+	rec.Telemetry = m
+	rec.LastSeen = time.Now().UTC().Format(time.RFC3339)
+	h.saveLocked()
+}
+
+// telemetryPoller refreshes cached telemetry for every online node every
+// interval. Old agents (v2.0.0) don't understand "telemetry" — Send returns
+// an error and their cards simply show "—". No UI crash.
+func (h *nodeV2Hub) telemetryPoller(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		h.mu.Lock()
+		ids := make([]string, 0, len(h.nodes))
+		for id := range h.nodes {
+			ids = append(ids, id)
+		}
+		h.mu.Unlock()
+		var wg sync.WaitGroup
+		for _, id := range ids {
+			wg.Add(1)
+			go func(nodeID string) {
+				defer wg.Done()
+				if !h.isOnline(nodeID) {
+					return
+				}
+				data, err := h.Send(nodeID, "telemetry", nil)
+				if err != nil || data == nil {
+					return
+				}
+				h.setTelemetry(nodeID, data)
+			}(id)
+		}
+		wg.Wait()
+	}
+}
+
+// ---------- node-level APIs (auth-gated) ----------
+
+func decodeNodeID(r *http.Request) (string, bool) {
+	var p struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(p.ID), p.ID != ""
+}
+
+func (s *nodeV2Server) requireNode(w http.ResponseWriter, nodeID string) (*nodeV2Record, bool) {
+	s.hub.mu.Lock()
+	rec := s.hub.nodes[nodeID]
+	s.hub.mu.Unlock()
+	if rec == nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		return nil, false
+	}
+	return rec, true
+}
+
+// POST /api/nodes/v2/ping {id} -> {ok, rtt_ms, online}
+func (s *nodeV2Server) pingHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	id, ok := decodeNodeID(r)
+	if !ok {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	start := time.Now()
+	_, err := s.hub.Send(id, "node_ping", nil)
+	out := map[string]interface{}{"ok": err == nil, "rtt_ms": time.Since(start).Milliseconds()}
+	if err != nil {
+		out["error"] = err.Error()
+	} else {
+		out["online"] = true
+	}
+	writeJSON(w, out)
+}
+
+// POST /api/nodes/v2/edit {id, name} -> {ok, node}
+func (s *nodeV2Server) editHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	var p struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	id := strings.TrimSpace(p.ID)
+	if id == "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	s.hub.mu.Lock()
+	rec := s.hub.nodes[id]
+	if rec == nil {
+		s.hub.mu.Unlock()
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		return
+	}
+	rec.Name = strings.TrimSpace(p.Name)
+	s.hub.saveLocked()
+	s.hub.mu.Unlock()
+	writeJSON(w, map[string]interface{}{"ok": true, "node": s.hub.recordOut(rec)})
+}
+
+// POST /api/nodes/v2/action {id, action}  (action: restart_agent)
+func (s *nodeV2Server) actionHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	var p struct {
+		ID     string `json:"id"`
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	id := strings.TrimSpace(p.ID)
+	if id == "" || p.Action != "restart_agent" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	_, err := s.hub.Send(id, "restart_agent", nil)
+	out := map[string]interface{}{"ok": err == nil}
+	if err != nil {
+		out["error"] = err.Error()
+	}
+	writeJSON(w, out)
+}
+
+// POST /api/nodes/v2/update {id} -> {ok, updated, version}
+// In-place agent binary safe swap via Mother's /download/; never touches
+// config or tunnels.
+func (s *nodeV2Server) updateHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	id, ok := decodeNodeID(r)
+	if !ok {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	s.hub.mu.Lock()
+	rec := s.hub.nodes[id]
+	arch := rec.Arch
+	s.hub.mu.Unlock()
+	if rec == nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		return
+	}
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	url := "http://" + publicHost(r) + "/download/jooony-panel-linux-" + arch
+	_, err := s.hub.Send(id, "update", map[string]interface{}{"url": url})
+	out := map[string]interface{}{"ok": err == nil}
+	if err != nil {
+		out["error"] = err.Error()
+	} else {
+		out["updated"] = true
+	}
+	writeJSON(w, out)
+}
+
+// POST /api/nodes/v2/clean-tunnels {id} -> {ok, cleaned:[...]}
+// Removes orphan jooony-owned tunnel units/files only (unit without meta).
+func (s *nodeV2Server) cleanTunnelsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	id, ok := decodeNodeID(r)
+	if !ok {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	_, err := s.hub.Send(id, "clean_tunnels", nil)
+	out := map[string]interface{}{"ok": err == nil}
+	if err != nil {
+		out["error"] = err.Error()
+	}
+	writeJSON(w, out)
 }
 
 // record returns a node record by id, or nil.
@@ -560,7 +779,9 @@ type nodeV2Server struct {
 
 func newNodeV2Server(dir string) *nodeV2Server {
 	h := newNodeV2Hub(dir)
-	return &nodeV2Server{hub: h, orch: newOrchestrator(h.orbResolve, filepath.Join(dir, "pairs.json"))}
+	s := &nodeV2Server{hub: h, orch: newOrchestrator(h.orbResolve, filepath.Join(dir, "pairs.json"))}
+	go s.hub.telemetryPoller(30 * time.Second)
+	return s
 }
 
 func (s *nodeV2Server) wsHandler(w http.ResponseWriter, r *http.Request) {

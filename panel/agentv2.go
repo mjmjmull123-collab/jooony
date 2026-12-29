@@ -8,10 +8,14 @@ package main
 // or Mother's registry.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
+	"math"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -255,6 +259,16 @@ func agentDefaultExec(cmd string, payload map[string]interface{}) (map[string]in
 	engine := asStr(payload["engine"])
 	id := asStr(payload["id"])
 	switch cmd {
+	case "node_ping":
+		return map[string]interface{}{"ok": true, "ts": time.Now().Unix()}, nil
+	case "telemetry":
+		return agentTelemetry(), nil
+	case "update":
+		return agentUpdate(payload)
+	case "restart_agent":
+		return agentRestartAgent()
+	case "clean_tunnels":
+		return agentCleanTunnels()
 	case "apply":
 		return agentApply(engine, id, payload)
 	case "delete":
@@ -270,8 +284,6 @@ func agentDefaultExec(cmd string, payload map[string]interface{}) (map[string]in
 		return d, nil
 	case "start", "stop", "restart":
 		return agentAction(engine, id, cmd)
-	case "update":
-		return map[string]interface{}{"version": panelVersion, "updated": false}, nil
 	case "probe_listen":
 		ports, _ := payload["ports"].([]interface{})
 		var list []string
@@ -424,4 +436,128 @@ func agentAction(engine, id, action string) (map[string]interface{}, error) {
 		}
 	}
 	return agentHealth(engine, id)
+}
+
+func agentTelemetry() map[string]interface{} {
+	usedKB, totalKB := getRAM()
+	du, dt := getDisk()
+	out := map[string]interface{}{
+		"cpu_load":     parseFloatSafe(getLoadAvg()),
+		"ram_used_mb":  usedKB / 1024,
+		"ram_total_mb": totalKB / 1024,
+		"uptime":       getUptime(),
+	}
+	if totalKB > 0 {
+		out["ram_used_pct"] = math.Round(float64(usedKB)*100/float64(totalKB)*10) / 10
+	}
+	if dt > 0 {
+		out["disk_used_pct"] = math.Round(float64(du)*100/float64(dt)*10) / 10
+	}
+	return out
+}
+
+// agentUpdate replaces the running panel/agent binary in place using the safe
+// swap logic: download to <exe>.new, verify ELF, rename over the running
+// binary (the running process keeps the old inode on Linux), then restart
+// jooony-agent.service so the new binary takes over. Config and tunnels are
+// never touched.
+func agentUpdate(payload map[string]interface{}) (map[string]interface{}, error) {
+	if !isLiveServer() {
+		return map[string]interface{}{"updated": false, "dry_run": true}, nil
+	}
+	url := strings.TrimSpace(asStr(payload["url"]))
+	if url == "" {
+		s := loadAgentSecret(sbDir())
+		m := strings.TrimSpace(s.Mother)
+		if !strings.Contains(m, "://") {
+			m = "http://" + m
+		}
+		m = strings.TrimRight(m, "/")
+		url = m + "/download/jooony-panel-linux-" + runtime.GOARCH
+	}
+	client := &http.Client{Timeout: 90 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, fmt.Errorf("download failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download failed: HTTP %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) < 4 || !bytes.Equal(b[:4], []byte("\x7fELF")) {
+		return nil, fmt.Errorf("downloaded artifact is not an ELF binary")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(exe+".new", b, 0755); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(exe+".new", exe); err != nil {
+		return nil, err
+	}
+	_ = exec.Command("systemctl", "restart", "jooony-agent.service").Run()
+	return map[string]interface{}{"updated": true, "version": panelVersion, "arch": runtime.GOARCH}, nil
+}
+
+// agentRestartAgent restarts the local jooony-agent.service unit cleanly.
+func agentRestartAgent() (map[string]interface{}, error) {
+	if !isLiveServer() {
+		return nil, fmt.Errorf("not a live server")
+	}
+	if out, err := systemctlWithTimeout(20*time.Second, "restart", "jooony-agent.service"); err != nil {
+		return nil, fmt.Errorf("restart failed: %s", strings.TrimSpace(string(out)))
+	}
+	return map[string]interface{}{"restarted": true}, nil
+}
+
+// agentCleanTunnels removes orphan jooony-owned tunnel units/files only: a
+// jc-tun-* or sb-tun-* systemd unit whose panel meta file no longer exists.
+// Active tunnels (with meta) are never touched.
+func agentCleanTunnels() (map[string]interface{}, error) {
+	if !isLiveServer() {
+		return nil, fmt.Errorf("not a live server")
+	}
+	ents, err := os.ReadDir(unitDir())
+	if err != nil {
+		return nil, err
+	}
+	var removed []string
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".service") {
+			continue
+		}
+		name := strings.TrimSuffix(e.Name(), ".service")
+		switch {
+		case strings.HasPrefix(name, "jc-tun-"):
+			id := strings.TrimPrefix(name, "jc-tun-")
+			if _, err := readJCMeta(id); err == nil {
+				continue
+			}
+			if err := removeJCLocal(id); err == nil {
+				removed = append(removed, name)
+			}
+		case strings.HasPrefix(name, "sb-tun-"):
+			id := strings.TrimPrefix(name, "sb-tun-")
+			if _, err := readTunnelMeta(id); err == nil {
+				continue
+			}
+			if isLiveServer() {
+				systemctlWithTimeout(20*time.Second, "disable", "--now", name)
+				systemctlWithTimeout(20*time.Second, "stop", name)
+			}
+			_ = os.Remove(filepath.Join(unitDir(), name+".service"))
+			_ = os.Remove(tunMetaPath(id))
+			if isLiveServer() {
+				systemctlWithTimeout(20*time.Second, "daemon-reload")
+			}
+			removed = append(removed, name)
+		}
+	}
+	return map[string]interface{}{"cleaned": removed}, nil
 }

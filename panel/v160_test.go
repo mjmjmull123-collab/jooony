@@ -141,7 +141,7 @@ func TestV160UIAndCoreSurface(t *testing.T) {
 		`id="jcAdaptNote"`, `jcDescAdaptive`, "هوشمند (تطبیقی)",
 		`jcRenderProfiles("adaptive")`, `jcRenderProfiles(jcVal("jcProfile") || "adaptive")`,
 		"jcGovTier", "jcGovMem", "adaptive: ", "mem_cap_bytes", "mem_used_bytes",
-		`id="jcTag" value="core-v0.6.1"`, `var panelVersion = "2.1.0"`, `id="hdrVer">v2.1.0<`,
+		`id="jcTag" value="core-v0.6.1"`, `var panelVersion = "2.1.1"`, `id="hdrVer">v2.1.1<`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("index.html missing %q", want)

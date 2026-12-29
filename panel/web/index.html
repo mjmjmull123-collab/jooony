@@ -767,7 +767,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.1</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -821,6 +821,28 @@ details.acc[open] > summary{margin-bottom:10px}
           <span class="chip ltr-num" id="liveUpdated">—</span>
         </div>
         <div id="roadsList" class="roads-list"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
+      </div>
+
+      <!-- Live Upload / Download (TX / RX) + asymmetric ratio monitor -->
+      <div class="card section-gap" id="dashTxRxCard">
+        <div class="tun-head">
+          <div class="card-title" style="margin-bottom:0" data-i18n="txrxTitle">آپلود / دانلود زنده</div>
+          <span class="chip warn" id="txRxWarn" style="display:none">هشدار آپلود نوسان‌ناپذیر</span>
+        </div>
+        <div class="dash-meta" style="gap:6px">
+          <span data-i18n="srvTx">آپلود</span>: <span class="ltr-num" id="statTx">—</span>
+          <span data-i18n="srvRx">دانلود</span>: <span class="ltr-num" id="statRx">—</span>
+          <span data-i18n="srvTxRx">آپلود/دانلود</span>: <span class="ltr-num" id="statRatio">—</span>
+        </div>
+        <div class="meter" style="margin-top:6px">
+          <div class="meter-top"><span style="color:var(--warn)">▲ آپلود (TX)</span><span class="ltr-num" id="pctTx">—%</span></div>
+          <div class="meter-track"><div class="meter-fill warn" id="txBar"></div></div>
+        </div>
+        <div class="meter" style="margin-top:4px">
+          <div class="meter-top"><span style="color:var(--accent)">▼ دانلود (RX)</span><span class="ltr-num" id="pctRx">—%</span></div>
+          <div class="meter-track"><div class="meter-fill ok" id="rxBar"></div></div>
+        </div>
+        <div class="dash-meta" style="margin-top:6px;color:var(--muted);font-size:11.5px" id="txRxIface">رابط: —</div>
       </div>
 
       <!-- Unified search + filter + list (jooony-core + sing-box) -->
@@ -1375,6 +1397,32 @@ details.acc[open] > summary{margin-bottom:10px}
           <div style="font-size:12px;color:var(--muted);margin-top:6px" data-i18n="stSsl">SSL/HTTPS: <span id="stSslView" class="v">—</span></div>
         </div>
       </details>
+
+      <!-- ۶. SSL / HTTPS (Let's Encrypt) و آستانه آپلود -->
+      <details class="acc">
+        <summary data-i18n="stHttpsTitle">SSL / HTTPS (Let's Encrypt)</summary>
+        <div class="card section-gap">
+          <div class="card-title" data-i18n="stHttpsTitle">SSL / HTTPS (Let's Encrypt)</div>
+          <p style="color:var(--muted);font-size:12.5px;margin-bottom:12px;line-height:1.8" data-i18n="httpsDesc">اگر دامنه‌ی شما رکورد A داشته باشد که به آی‌پی این سرور اشاره می‌کند، می‌توانید از Let's Encrypt برای قفل سبز (SSL) استفاده کنید. بدون دامنه، فقط HTTP در دسترس است و هرگز مسدود نمی‌شود.</p>
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span style="font-size:12.5px;color:var(--muted)" data-i18n="httpsDomain">دامنه (رکورد A این سرور)</span>:
+            <input id="stHttpsDomain" type="text" dir="ltr" placeholder="example.com" style="width:220px;height:36px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 10px;font-size:12.5px">
+            <button class="btn" id="stHttpsBtn" style="width:auto;height:38px;margin-top:0" onclick="toggleHttps()">فعال‌سازی HTTPS</button>
+          </div>
+          <div style="margin-top:8px">
+            <span id="stHttpsMsg" style="font-size:12px;display:block"></span>
+            <span id="stHttpsView" style="font-size:12px;color:var(--muted);display:block;margin-top:4px"></span>
+          </div>
+          <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--stroke)"></div>
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span style="font-size:12.5px;color:var(--muted)" data-i18n="stNetThresh">آستانه هشدار آپلود (%)</span>:
+            <input id="stNetThreshold" type="number" min="0" max="100" value="90" dir="ltr" style="width:90px;height:36px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 10px;font-size:12.5px">
+            <button class="btn" style="width:auto;height:38px;margin-top:0" onclick="saveNetThreshold()">ذخیره</button>
+          </div>
+          <div style="margin-top:6px;font-size:12px;color:var(--muted)" data-i18n="stNetThreshNote">اگر نسبت آپلود به دانلود از این عدد بیشتر باشد نشان هشدار نمایش داده می‌شود.</div>
+          <span id="stNetMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+        </div>
+      </details>
     </section>
 
     <!-- Reports -->
@@ -1538,6 +1586,22 @@ var I18N = {
     stUpdateInstalling:"در حال نصب…", stUpdateNone:"بدون یادداشت", stUpdateUpToDate:"به‌روز هستید",
     stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
     stUpdateMirrorDown:"سرور به‌روزرسانی گیت‌هاب در دسترس نیست",
+    srvTx:"آپلود", srvRx:"دانلود", srvTxRx:"آپلود/دانلود",
+    v2Cpu:"بار CPU", v2Ram:"رم", v2Disk:"دیسک", v2Uptime:"آپ‌تایم",
+    v2Ping:"پینگ", v2Edit:"ویرایش", v2RestartSvc:"ریستارت سرویس", v2UpdateNode:"به‌روزرسانی نود", v2CleanOrphans:"پاک‌سازی سرگردان",
+    v2Ok:"انجام شد", v2PingOk:"پینگ", v2EditName:"نام نمایشگاهی جدید:",
+    v2RestartConfirm:"سرویس agent روی این نود دوباره راه‌اندازی شود؟",
+    v2UpdateConfirm:"نود به آخرین نسخه به‌روزرسانی شود؟ فقط باینری تغییر می‌کند؛ کانفیگ و تانل‌ها دست‌نخورده می‌مانند.",
+    v2CleanConfirm:"واحدهای تانل سرگردان (بدون متا) پاک شوند؟ فقط مالکیت-jooony.",
+    v2Cleaned:"پاک‌شده",
+    txrxTitle:"آپلود / دانلود زنده", ratioUp:"آپلود", ratioDown:"دانلود", netWarn:"هشدار آپلود نوسان‌ناپذیر",
+    netThresholdTitle:"آستانه هشدار آپلود (%)", netThresholdNote:"اگر نسبت آپلود به دانلود از این عدد بیشتر باشد نشان هشدار نمایش داده می‌شود.",
+    httpsTitle:"SSL / HTTPS (Let's Encrypt)", httpsDomain:"دامنه (رکورد A این سرور)", httpsEnable:"فعال‌سازی HTTPS", httpsDisable:"غیرفعال‌سازی HTTPS",
+    httpsOn:"روشن", httpsOff:"خاموش", httpsSaving:"در حال فعال‌سازی…",
+    httpsErrDomain:"نام دامنه الزامی است", httpsErrInvalid:"نام دامنه نامعتبر است",
+    httpsErrDns:"دامنه به آی‌پی این سرور اشاره نمی‌کند (DNS)", httpsErrAcme:"فعال‌سازی HTTPS شکست خورد",
+    stHttpsTitle:"SSL / HTTPS (Let's Encrypt)", stHttpsDomain:"دامنه (رکورد A این سرور)", stHttpsEnable:"فعال‌سازی HTTPS", stHttpsDisable:"غیرفعال‌سازی HTTPS",
+    stHttpsOn:"روشن (SSL فعال)", stHttpsOff:"خاموش (فقط HTTP)", stNetThresh:"آستانه هشدار آپلود (%)",    stNetThreshNote:"اگر نسبت آپلود به دانلود از این عدد بیشتر باشد نشان هشدار نمایش داده می‌شود.",
     tunActiveTitle:"تانل‌های فعال", tunEdit:"ویرایش / Edit", tunNoActive:"تانل فعال نیست", tunAdd:"+ ساخت تانل",
     tunDelete:"حذف تانل", tunDeleteConfirm:"این تانل حذف شود؟ سرویس sb-tunnel متوقف و غیرفعال می‌شود و کانفیگ/استیت پاک می‌شود. سایر پنل‌ها و تنظیمات دست‌نخورده می‌مانند.", tunDeleted:"تانل حذف شد ✓",
     tunPing:"تست پینگ", tunPingChecking:"در حال تست…", tunPingOk:"فعال", tunPingInactive:"سرویس غیرفعال", tunPingServiceActive:"سرویس فعال", tunPingNoPeer:"پیرو مشخص نیست",
@@ -1723,6 +1787,22 @@ var I18N = {
     stUpdateInstalling:"Installing…", stUpdateNone:"No changelog", stUpdateUpToDate:"Up to date",
     stUpdateAvail:"Update available", stUpdateSuccess:"Panel restarting…",
     stUpdateMirrorDown:"Update server unreachable",
+    srvTx:"Upload", srvRx:"Download", srvTxRx:"Upload/Download",
+    v2Cpu:"CPU load", v2Ram:"RAM", v2Disk:"Disk", v2Uptime:"Uptime",
+    v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans",
+    v2Ok:"Done", v2PingOk:"Ping", v2EditName:"New display name:",
+    v2RestartConfirm:"Restart the agent service on this node?",
+    v2UpdateConfirm:"Update node to latest panel version? Only the binary changes; config and tunnels stay untouched.",
+    v2CleanConfirm:"Clean orphan tunnel units (no meta)? jooony-owned only.",
+    v2Cleaned:"Cleaned",
+    txrxTitle:"Live Upload / Download", ratioUp:"Upload", ratioDown:"Download", netWarn:"Asymmetric upload warning",
+    netThresholdTitle:"Upload warning threshold (%)", netThresholdNote:"Amber badge when upload share exceeds this value.",
+    httpsTitle:"SSL / HTTPS (Let's Encrypt)", httpsDomain:"Domain (A record → this server)", httpsEnable:"Enable HTTPS", httpsDisable:"Disable HTTPS",
+    httpsOn:"On", httpsOff:"Off", httpsSaving:"Enabling…",
+    httpsErrDomain:"Domain is required", httpsErrInvalid:"Invalid domain",
+    httpsErrDns:"Domain does not point to this server (DNS)", httpsErrAcme:"HTTPS enabling failed",
+    stHttpsTitle:"SSL / HTTPS (Let's Encrypt)", stHttpsDomain:"Domain (A record → this server)", stHttpsEnable:"Enable HTTPS", stHttpsDisable:"Disable HTTPS",
+    stHttpsOn:"On (SSL active)", stHttpsOff:"Off (HTTP only)", stNetThresh:"Upload warning threshold (%)", stNetThreshNote:"Amber badge when upload share exceeds this value.",
     tunActiveTitle:"Active Tunnels", tunEdit:"ویرایش / Edit", tunNoActive:"No active tunnel", tunAdd:"+ Create Tunnel",
     tunDelete:"Delete Tunnel", tunDeleteConfirm:"Delete this tunnel? sb-tunnel.service will be stopped and disabled, and config/state cleared. Other panels and settings stay untouched.", tunDeleted:"Tunnel deleted ✓",
     tunPing:"Ping Test", tunPingChecking:"Testing…", tunPingOk:"Active", tunPingInactive:"Service inactive", tunPingServiceActive:"Service active", tunPingNoPeer:"Peer unknown",
@@ -2530,7 +2610,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     var p = document.getElementById("panel-" + t.getAttribute("data-tab"));
     if(p) p.classList.add("active");
     var tab = t.getAttribute("data-tab");
-    if(tab === "settings"){ checkUpdate(); loadTuningTargets(); }
+    if(tab === "settings"){ checkUpdate(); loadTuningTargets(); loadSettings(); }
     if(tab === "core"){ loadCore(); }
     if(tab === "servers"){ loadServers(); }
     if(tab === "overview"){ loadDashNodes(); loadSNI(); refreshTunnel(); loadTunnels(); loadJCTunnels(); renderDashServersGrid(); renderRoads(); renderUnifiedList(); }
@@ -2735,7 +2815,115 @@ document.getElementById("settingsPortForm").addEventListener("submit", function(
   .catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)" });
 });
 
-var panelVersion = "2.1.0";
+/* ---- Settings: optional HTTPS (Let's Encrypt) + upload threshold ---- */
+function loadSettings(){
+  fetch("/api/settings", {credentials:"same-origin"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j) return;
+    var d = I18N[lang] || {};
+    var https = j.https || {};
+    var view = document.getElementById("stHttpsView");
+    var btn = document.getElementById("stHttpsBtn");
+    var domainIn = document.getElementById("stHttpsDomain");
+    var msg = document.getElementById("stHttpsMsg");
+    if(view){
+      if(https.enabled === true){
+        view.textContent = (d.stHttpsOn || "روشن (SSL فعال)") + " · " + (https.domain || "");
+        view.className = "v ok ltr-num";
+        if(btn) btn.textContent = (d.stHttpsDisable || "غیرفعال‌سازی HTTPS");
+        if(domainIn) domainIn.value = https.domain || "";
+      } else {
+        view.textContent = (d.stHttpsOff || "خاموش (فقط HTTP)");
+        view.className = "v bad ltr-num";
+        if(btn) btn.textContent = (d.stHttpsEnable || "فعال‌سازی HTTPS");
+        if(domainIn) domainIn.value = "";
+      }
+      if(msg) msg.textContent = "";
+    }
+    var threshIn = document.getElementById("stNetThreshold");
+    if(threshIn && j.netThreshold != null){
+      _netThreshold = Number(j.netThreshold) || 90;
+      threshIn.value = _netThreshold;
+    }
+  }).catch(function(){});
+}
+
+function toggleHttps(){
+  var d = I18N[lang] || {};
+  var btn = document.getElementById("stHttpsBtn");
+  var domainIn = document.getElementById("stHttpsDomain");
+  var msg = document.getElementById("stHttpsMsg");
+  var view = document.getElementById("stHttpsView");
+  var domain = String(domainIn ? domainIn.value : "").trim();
+  var enabling = btn && btn.textContent.indexOf("فعال‌سازی") >= 0;
+  msg.style.color = "var(--muted)";
+  if(enabling){
+    if(!domain){
+      msg.textContent = (d.httpsErrDomain || "نام دامنه الزامی است");
+      msg.style.color = "var(--bad)"; return;
+    }
+    msg.textContent = (d.httpsSaving || "در حال فعال‌سازی…");
+    msg.style.color = "var(--muted)";
+    fetch("/api/settings/https", {
+      method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+      body: JSON.stringify({enable:true, domain:domain})
+    }).then(function(r){ return r.json(); })
+    .then(function(j){
+      if(j && j.ok){
+        msg.textContent = "فعال شد · " + (j.domain || domain);
+        msg.style.color = "var(--ok)";
+        loadSettings();
+      } else {
+        msg.textContent = (j && j.error) || (d.httpsErrAcme || "فعال‌سازی HTTPS شکست خورد");
+        msg.style.color = "var(--bad)";
+      }
+    }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+  } else {
+    fetch("/api/settings/https", {
+      method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+      body: JSON.stringify({enable:false, domain:""})
+    }).then(function(r){ return r.json(); })
+    .then(function(j){
+      if(j && j.ok){
+        msg.textContent = "غیرفعال شد · فقط HTTP";
+        msg.style.color = "var(--ok)";
+        loadSettings();
+      } else {
+        msg.textContent = (j && j.error) || "خطا";
+        msg.style.color = "var(--bad)";
+      }
+    }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+  }
+}
+
+function saveNetThreshold(){
+  var d = I18N[lang] || {};
+  var inp = document.getElementById("stNetThreshold");
+  var msg = document.getElementById("stNetMsg");
+  var v = Number(inp ? inp.value : 90);
+  if(!v && v !== 0 || v < 0 || v > 100){
+    msg.textContent = "۰ تا ۱۰۰ باشد";
+    msg.style.color = "var(--bad)"; return;
+  }
+  msg.style.color = "var(--muted)";
+  fetch("/api/settings/net-threshold", {
+    method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin",
+    body: JSON.stringify({threshold:v})
+  }).then(function(r){ return r.json(); })
+  .then(function(j){
+    if(j && j.ok){
+      _netThreshold = j.threshold;
+      msg.textContent = "ذخیره شد (" + v + "%)";
+      msg.style.color = "var(--ok)";
+    } else {
+      msg.textContent = (j && j.error) || "خطا";
+      msg.style.color = "var(--bad)";
+    }
+  }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
+}
+
+var panelVersion = "2.1.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -4520,6 +4708,7 @@ var _liveTimer = null;
 var _liveSamples = {};   // key -> last ~15 real rate samples (bps), null = unknown
 var _liveLastLinks = [];
 var _liveLastSummary = null;
+var _netThreshold = 90; // asymmetric upload warning threshold (%)
 function liveFmtRate(bps, known){
   if(!known || bps == null || bps < 0) return "—";
   if(bps >= 1e6) return (bps / 1e6).toFixed(2) + " Mbps";
@@ -4665,13 +4854,44 @@ function loadLiveTraffic(){
     if(up) up.textContent = (I18N[lang] && I18N[lang].liveUpdated ? I18N[lang].liveUpdated : "updated") + " " + new Date().toLocaleTimeString();
   }).catch(function(){});
 }
+
+function loadTxRxStats(){
+  fetch("/api/net/stats", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(!j) return;
+    var d = I18N[lang] || {};
+    var tx = Number(j.tx_bytes || 0);
+    var rx = Number(j.rx_bytes || 0);
+    var total = tx + rx;
+    var txPct = total ? Math.round(100 * tx / total) : 0;
+    var rxPct = total ? Math.round(100 * rx / total) : 0;
+    document.getElementById("statTx").textContent = fmtBytes(tx);
+    document.getElementById("statRx").textContent = fmtBytes(rx);
+    document.getElementById("statRatio").textContent = txPct + "% / " + rxPct + "%";
+    document.getElementById("pctTx").textContent = txPct + "%";
+    document.getElementById("pctRx").textContent = rxPct + "%";
+    document.getElementById("txBar").style.width = txPct + "%";
+    document.getElementById("rxBar").style.width = rxPct + "%";
+    var iface = document.getElementById("txRxIface");
+    if(iface) iface.textContent = "رابط: " + (j.iface || "—");
+    var warn = document.getElementById("txRxWarn");
+    if(warn){
+      var thr = _netThreshold != null ? _netThreshold : 90;
+      if(txPct >= thr){ warn.style.display = ""; warn.title = d.netWarn || "هشدار آپلود نوسان‌ناپذیر"; }
+      else { warn.style.display = "none"; }
+    }
+  }).catch(function(){});
+}
+
 function startLiveTraffic(){
   loadLiveTraffic();
+  loadTxRxStats();
   if(_liveTimer) clearInterval(_liveTimer);
   _liveTimer = setInterval(function(){
     if(document.hidden) return;
     var ov = document.getElementById("panel-overview");
-    if(ov && ov.classList.contains("active")) loadLiveTraffic();
+    if(ov && ov.classList.contains("active")){ loadLiveTraffic(); loadTxRxStats(); }
   }, 3000);
 }
 
@@ -5296,7 +5516,11 @@ function renderServers(nodes){
         html += '<div class="meter"><div class="meter-top"><span>' + esc(d.srvRam || "RAM") + '</span><span class="ltr-num">' + esc(ramLbl) + '</span></div><div class="meter-track"><div class="meter-fill ok" style="width:' + Math.round(ramPctNum) + '%"></div></div></div>';
       }
       if(diskPctNum != null) html += '<div class="meter"><div class="meter-top"><span>' + esc(d.disk || "Disk") + '</span><span class="ltr-num">' + esc(diskPctNum.toFixed(1) + "%") + '</span></div><div class="meter-track"><div class="meter-fill warn" style="width:' + Math.round(diskPctNum) + '%"></div></div></div>';
-      html += '</div>';
+      if(n.tx_bytes != null || n.rx_bytes != null){
+        var txB = Number(n.tx_bytes || 0), rxB = Number(n.rx_bytes || 0);
+        html += '<div class="row"><span class="k">' + esc(d.srvTxRx || "آپلود/دانلود") + '</span><span class="v ltr-num"><span style="color:var(--warn)">▲ ' + esc(fmtBytes(txB)) + '</span> <span style="color:var(--accent)">▼ ' + esc(fmtBytes(rxB)) + '</span></span></div>';
+      }
+      html += '</div></div>';
     }
     html += '<div class="kv">';
     html += '<div class="row"><span class="k">' + esc(d.srvIp) + '</span><span class="v ltr-num">' + esc(n.ip || "—") + '</span></div>';
@@ -5882,6 +6106,14 @@ function copyJoinCmd(btn){
 var _v2Nodes = [];
 var _v2ByIp = {};
 var _v2Pairs = [];
+var _v2TunSeg = "jc"; // "jc" = هسته جووونی (core), "sb" = sing-box
+function fmtBytes(b){
+  var n = Number(b || 0);
+  var units = ["B","KB","MB","GB","TB"];
+  var i = 0;
+  while(n >= 1024 && i < units.length - 1){ n /= 1024; i++; }
+  return n.toFixed(i === 0 ? 0 : 1) + " " + units[i];
+}
 function v2T(fa, en){ return lang === "fa" ? fa : en; }
 function v2Safe(s){ return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 function v2NodeName(id){
@@ -5908,20 +6140,92 @@ function v2NodeCardHtml(n){
   var online = !!(n && n.online === true);
   var ver = (n && n.version) ? ("v" + n.version) : "—";
   var core = (n && (n.core_version || n.core)) ? ("v" + (n.core_version || n.core)) : "—";
+  var up = (n && n.uptime) ? esc(n.uptime) : "—";
+  var cpu = (n && n.cpu_load != null) ? Number(n.cpu_load).toFixed(2) : null;
+  var ram = (n && n.ram_used_pct != null) ? Number(n.ram_used_pct).toFixed(1) + "%" : null;
+  var disk = (n && n.disk_used_pct != null) ? Number(n.disk_used_pct).toFixed(1) + "%" : null;
   var h = '<div class="card srv-card" data-v2node="' + esc(id) + '" dir="rtl">';
   h += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:16px">' + esc((n && n.name) || id) + '</div>';
-  h += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (online ? "ok" : "") + '">' + esc(online ? v2T("آنلاین", "online") : v2T("آفلاین", "offline")) + '</span><span class="chip accent">Node v2</span></div></div></div>';
+  h += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (online ? "ok" : "") + '">' + esc(online ? v2T("آنلاین","online") : v2T("آفلاین","offline")) + '</span><span class="chip accent">Node v2</span></div></div></div>';
   h += '<div class="kv">';
-  h += '<div class="row"><span class="k">' + esc(v2T("آی‌پی", "IP")) + '</span><span class="v ltr-num">' + esc((n && n.ip) || "—") + '</span></div>';
-  h += '<div class="row"><span class="k">' + esc(v2T("نسخه پنل", "Panel version")) + '</span><span class="v ltr-num">' + esc(ver) + '</span></div>';
-  h += '<div class="row"><span class="k">' + esc(v2T("نسخه هسته", "Core version")) + '</span><span class="v ltr-num">' + esc(core) + '</span></div>';
-  h += '<div class="row"><span class="k">' + esc(d.srvHLast || v2T("آخرین اتصال", "Last seen")) + '</span><span class="v ltr-num" dir="auto">' + esc((n && n.last_seen) || "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("آی‌پی","IP")) + '</span><span class="v ltr-num">' + esc((n && n.ip) || "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("نسخه پنل","Panel version")) + '</span><span class="v ltr-num">' + esc(ver) + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("نسخه هسته","Core version")) + '</span><span class="v ltr-num">' + esc(core) + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(d.srvHLast || v2T("آخرین اتصال","Last seen")) + '</span><span class="v ltr-num" dir="auto">' + esc((n && n.last_seen) || "—") + '</span></div>';
   if(n && n.arch) h += '<div class="row"><span class="k">Arch</span><span class="v ltr-num">' + esc(n.arch) + '</span></div>';
+  // Live metrics via agent heartbeat/status RPC. Older v2.0.0 agents never
+  // send telemetry → fields render as "—" instead of crashing.
+  h += '<div class="row"><span class="k">' + esc(v2T("v2Cpu","CPU load")) + '</span><span class="v ltr-num" id="v2m_cpu_'+esc(id)+'">' + (cpu != null ? esc(cpu) : "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("v2Ram","RAM")) + '</span><span class="v ltr-num" id="v2m_ram_'+esc(id)+'">' + (ram != null ? esc(ram) : "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("v2Disk","Disk")) + '</span><span class="v ltr-num" id="v2m_disk_'+esc(id)+'">' + (disk != null ? esc(disk) : "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(v2T("v2Uptime","Uptime")) + '</span><span class="v ltr-num" id="v2m_up_'+esc(id)+'">' + up + '</span></div>';
   h += '</div>';
-  h += '<div class="srv-actions"><button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--bad);color:var(--bad)" onclick="v2RemoveNode(\'' + v2Safe(id) + '\',\'' + v2Safe((n && n.name) || id) + '\')">' + esc(v2T("حذف ایمن", "Safe remove")) + '</button></div>';
-  h += '<div id="v2Msg_' + esc(id) + '" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div>';
+  h += '<div class="srv-actions">';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodePing(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2Ping","Ping")) + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeEdit(\''+v2Safe(id)+'\',\''+v2Safe((n && n.name)||id)+'\',this)">' + esc(v2T("v2Edit","Edit")) + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeRestart(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2RestartSvc","Restart service")) + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeUpdate(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2UpdateNode","Update node")) + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeClean(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2CleanOrphans","Clean orphans")) + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--bad);color:var(--bad)" onclick="v2RemoveNode(\''+v2Safe(id)+'\',\''+v2Safe((n && n.name)||id)+'\')">' + esc(v2T("حذف ایمن","Safe remove")) + '</button>';
+  h += '</div>';
+  h += '<div id="v2Msg_'+esc(id)+'" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div>';
   h += '</div>';
   return h;
+}
+function v2CpuKey(){ return "v2Cpu"; }
+function v2RamKey(){ return "v2Ram"; }
+function v2DiskKey(){ return "v2Disk"; }
+function v2UptimeKey(){ return "v2Uptime"; }
+function v2PingKey(){ return "v2Ping"; }
+function v2EditKey(){ return "v2Edit"; }
+function v2RestartSvcKey(){ return "v2RestartSvc"; }
+function v2UpdateNodeKey(){ return "v2UpdateNode"; }
+function v2CleanOrphansKey(){ return "v2CleanOrphans"; }
+
+function v2NodePost(path, id, body, btn, done){
+  var d = I18N[lang] || {};
+  var el = document.getElementById("v2Msg_"+esc(id));
+  var old = btn ? btn.textContent : "";
+  if(btn){ btn.textContent = (d && d.srvBusy) || "در حال اجرا…"; btn.disabled = true; }
+  fetch(path, {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(el){
+      el.textContent = (j && j.ok) ? ((d && d.v2Ok) || "انجام شد") : ((j && j.error) || "خطا");
+      el.style.color = (j && j.ok) ? "var(--ok)" : "var(--bad)";
+    }
+    if(done) done(j);
+  }).catch(function(e){
+    if(el){ el.textContent = e.message || "خطا"; el.style.color = "var(--bad)"; }
+  }).finally(function(){
+    if(btn){ btn.textContent = old; btn.disabled = false; }
+  });
+}
+function v2NodePing(id,btn){
+  v2NodePost("/api/nodes/v2/ping", id, {id:id}, btn, function(j){
+    var el = document.getElementById("v2Msg_"+esc(id));
+    if(el && j && j.ok) el.textContent = ((d && d.v2PingOk) || "پینگ") + ": " + (j.rtt_ms != null ? j.rtt_ms : "—") + " ms" + (j.online ? " · آنلاین" : "");
+  });
+}
+function v2NodeEdit(id,cur,btn){
+  var name = prompt(((d && d.v2EditName) || "نام نمایشگاهی جدید:") + ":", cur);
+  if(name === null) return;
+  v2NodePost("/api/nodes/v2/edit", id, {id:id, name:name}, btn);
+}
+function v2NodeRestart(id,btn){
+  if(!confirm((d && d.v2RestartConfirm) || "سرویس agent روی این نود دوباره راه‌اندازی شود؟")) return;
+  v2NodePost("/api/nodes/v2/action", id, {id:id, action:"restart_agent"}, btn);
+}
+function v2NodeUpdate(id,btn){
+  if(!confirm((d && d.v2UpdateConfirm) || "نود به آخرین نسخه به‌روزرسانی شود؟ فقط باینری تغییر می‌کند؛ کانفیگ و تانل‌ها دست‌نخورده می‌مانند.")) return;
+  v2NodePost("/api/nodes/v2/update", id, {id:id}, btn);
+}
+function v2NodeClean(id,btn){
+  if(!confirm((d && d.v2CleanConfirm) || "واحدهای تانل سرگردان (بدون متا) پاک شوند؟ فقط مالکیت-jooony.")) return;
+  v2NodePost("/api/nodes/v2/clean-tunnels", id, {id:id}, btn, function(j){
+    var el = document.getElementById("v2Msg_"+esc(id));
+    if(el && j && Array.isArray(j.cleaned)) el.textContent = ((d && d.v2Cleaned) || "پاک‌شده") + ": " + (j.cleaned.length ? j.cleaned.join(", ") : "هیچ‌کدام");
+  });
 }
 function renderV2Nodes(){
   var el = document.getElementById("v2NodesList");
@@ -6046,14 +6350,25 @@ function loadV2Pairs(){
       return j;
     }
     _v2Pairs = j.pairs;
-    if(!_v2Pairs.length){ el.innerHTML = '<div class="empty">' + esc(v2T("هنوز جفت v2 ثبت نشده", "No v2 pairs yet")) + '</div>'; return j; }
-    el.innerHTML = _v2Pairs.map(v2PairCardHtml).join("");
-    /* ponytail: auto-status the first 20 pairs; move to a batched status op if lists grow */
-    _v2Pairs.slice(0, 20).forEach(function(p){ if(p && p.id) v2PairStatus(p.id); });
+    renderV2Pairs(_v2Pairs);
     return j;
   }).catch(function(e){
     el.innerHTML = '<div class="empty" style="color:var(--bad)">' + esc(v2T("خطای اتصال", "Connection error")) + ': ' + esc(String((e && e.message) || e)) + '</div>';
   });
+}
+
+// Render pairs filtered by the active segment tab: هسته جووونی (core) ↔ "jc",
+// sing-box ↔ "sb". Old pair records without an engine field show under both.
+function renderV2Pairs(pairs){
+  var el = document.getElementById("v2PairsList");
+  if(!el) return;
+  pairs = Array.isArray(pairs) ? pairs : [];
+  var core = _v2TunSeg === "jc";
+  pairs = pairs.filter(function(p){ return p && p.engine ? (core ? p.engine === "core" : p.engine === "singbox") : true; });
+  if(!pairs.length){ el.innerHTML = '<div class="empty">' + esc(v2T("هنوز جفت v2 ثبت نشده", "No v2 pairs yet")) + '</div>'; return; }
+  el.innerHTML = pairs.map(v2PairCardHtml).join("");
+  /* ponytail: auto-status the first 20 pairs; move to a batched status op if lists grow */
+  pairs.slice(0, 20).forEach(function(p){ if(p && p.id) v2PairStatus(p.id); });
 }
 function v2PairStatus(id, btn){
   if(btn) btn.disabled = true;
@@ -6371,6 +6686,8 @@ function setTunSeg(seg){
   if(sb) sb.style.display = (seg === "sb") ? "" : "none";
   if(bj) bj.classList.toggle("active", seg === "jc");
   if(bs) bs.classList.toggle("active", seg === "sb");
+  _v2TunSeg = seg;
+  renderV2Pairs(_v2Pairs || []);
 }
 function setDashFilter(mode, btn){
   _dashFilter.mode = mode;
@@ -6424,6 +6741,9 @@ function renderDashServersGrid(){
     if(cpu != null) meta += '<span class="ltr-num">CPU ' + esc(cpu) + '</span>';
     if(ram != null) meta += '<span class="ltr-num">RAM ' + esc(ram) + '</span>';
     meta += '<span>' + esc(d.dashTunnelsShort || "تانل") + ': ' + tc + '</span>';
+    if(n.tx_bytes != null || n.rx_bytes != null){
+      meta += '<span class="ltr-num" title="' + esc(d.srvTxRx || "آپلود/دانلود") + '">' + esc(fmtBytes(Number(n.tx_bytes || 0))) + ' ▲ / ' + esc(fmtBytes(Number(n.rx_bytes || 0))) + ' ▼</span>';
+    }
     var detail = '<div class="ltr-num">' + esc(d.srvIp || "IP") + ': ' + esc(n.ip || "—") + '</div>' +
       (n.role ? '<div>' + esc(d.tunRole || "نقش") + ': ' + esc(_roleLabel(n.role, d)) + '</div>' : '') +
       ((n.rtt_ms != null && n.rtt_ms > 0) ? '<div class="ltr-num">RTT: ' + esc(String(n.rtt_ms)) + ' ms</div>' : '') +

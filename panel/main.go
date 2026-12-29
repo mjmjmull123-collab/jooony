@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
 	"crypto/x509"
 	_ "embed"
 	"encoding/base64"
@@ -24,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/crypto/acme/autocert"
 )
 
 //go:embed web/index.html
@@ -70,7 +73,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "2.1.0"
+const panelVersion = "2.1.1"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -775,6 +778,7 @@ func apiStatusHandler(w http.ResponseWriter, r *http.Request) {
 		},
 		"role":    getRoleInfo(),
 		"tunnel":  map[string]interface{}{"units": getUnits()},
+		"net":     netStats(),
 		"summary": summaryForAPI(),
 		"panel": map[string]interface{}{
 			"port":         getPanelPort(),
@@ -783,6 +787,234 @@ func apiStatusHandler(w http.ResponseWriter, r *http.Request) {
 		"ssl": sslInfo(),
 	}
 	writeJSON(w, combined)
+}
+
+// ---------- optional HTTPS (Let's Encrypt via autocert) ----------
+//
+// The HTTPS listener is purely additive: the HTTP listener on PANEL_PORT is
+// never stopped or replaced. Any failure (no domain, DNS mismatch, ACME
+// failure, :443 unavailable) leaves the panel fully reachable on HTTP and a
+// Persian error is shown in Settings.
+
+var (
+	httpsMu      sync.Mutex
+	httpsServer  *http.Server
+	panelHTTPMux *http.ServeMux
+)
+
+func netStats() map[string]interface{} {
+	out := map[string]interface{}{"iface": "", "rx_bytes": int64(0), "tx_bytes": int64(0)}
+	b, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 10 {
+			continue
+		}
+		iface := strings.TrimSuffix(f[0], ":")
+		if iface == "lo" || strings.HasPrefix(iface, "docker") || strings.HasPrefix(iface, "br-") || strings.HasPrefix(iface, "veth") {
+			continue
+		}
+		rx, _ := strconv.ParseInt(f[1], 10, 64)
+		tx, _ := strconv.ParseInt(f[9], 10, 64)
+		out["iface"] = iface
+		out["rx_bytes"] = rx
+		out["tx_bytes"] = tx
+		return out
+	}
+	return out
+}
+
+func panelConfGetI(key string, def int) int {
+	v := panelConfGet(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+func dnsMatchesLocal(domain string) bool {
+	ips, err := net.LookupIP(domain)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	ipv4, ipv6 := detectLocalIPs()
+	for _, ip := range ips {
+		if ip.String() == ipv4 || ip.String() == ipv6 {
+			return true
+		}
+	}
+	return false
+}
+
+func stopHTTPSListenerLocked() {
+	if httpsServer != nil {
+		_ = httpsServer.Close()
+		httpsServer = nil
+	}
+}
+
+// startHTTPSListener serves the panel mux over TLS on :443 with a Let's
+// Encrypt certificate managed by autocert (cached under sbDir/https/acme).
+// Never blocks HTTP; bind/cert errors are logged and the panel stays on HTTP.
+func startHTTPSListener(domain string) error {
+	httpsMu.Lock()
+	defer httpsMu.Unlock()
+	stopHTTPSListenerLocked()
+	m := autocert.Manager{
+		Prompt: autocert.AcceptTOS,
+		Cache:  autocert.DirCache(filepath.Join(sbDir(), "https", "acme")),
+		HostPolicy: func(_ context.Context, host string) error {
+			if strings.EqualFold(host, domain) {
+				return nil
+			}
+			return http.ErrAbortHandler
+		},
+	}
+	srv := &http.Server{
+		Addr:      ":443",
+		TLSConfig: &tls.Config{GetCertificate: m.GetCertificate},
+		Handler:   panelHTTPMux,
+	}
+	go func() {
+		if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+			fmt.Printf("jooony-panel HTTPS listener: %v\n", err)
+		}
+	}()
+	httpsServer = srv
+	return nil
+}
+
+func stopHTTPSListener() {
+	httpsMu.Lock()
+	defer httpsMu.Unlock()
+	stopHTTPSListenerLocked()
+}
+
+// GET /api/settings — consolidated settings panel data.
+func apiSettingsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || !requireAuth(w, r) {
+		return
+	}
+	httpsMu.Lock()
+	enabled := httpsServer != nil
+	domain := panelConfGet("HTTPS_DOMAIN")
+	httpsMu.Unlock()
+	writeJSON(w, map[string]interface{}{
+		"https": map[string]interface{}{
+			"enabled": enabled,
+			"domain":  domain,
+		},
+		"netThreshold": panelConfGetI("NET_UPLOAD_THRESHOLD", 90),
+		"ssl":          sslInfo(),
+		"panel": map[string]interface{}{
+			"port":         getPanelPort(),
+			"password_set": config.Password != "",
+		},
+	})
+}
+
+// POST /api/settings/https — enable/disable optional Let's Encrypt HTTPS.
+// Safe failure: a Persian error is returned and HTTP keeps working.
+func apiSettingsHTTPSHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	var p struct {
+		Enable bool   `json:"enable"`
+		Domain string `json:"domain"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "درخواست نامعتبر است"})
+		return
+	}
+	if p.Enable {
+		domain := strings.ToLower(strings.TrimSpace(p.Domain))
+		if domain == "" {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "نام دامنه الزامی است"})
+			return
+		}
+		if !httpsDomainValid(domain) {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "نام دامنه نامعتبر است"})
+			return
+		}
+		if !dnsMatchesLocal(domain) {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "دامنه به آی‌پی این سرور اشاره نمی‌کند (DNS)"})
+			return
+		}
+		if err := startHTTPSListener(domain); err != nil {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "فعال‌سازی HTTPS شکست خورد: " + err.Error()})
+			return
+		}
+		lines, _ := panelConfLines()
+		lines = panelConfSet(lines, "HTTPS_ENABLED", "true")
+		lines = panelConfSet(lines, "HTTPS_DOMAIN", domain)
+		_ = writePanelConf(lines)
+		writeJSON(w, map[string]interface{}{"ok": true, "domain": domain})
+		return
+	}
+	stopHTTPSListener()
+	lines, _ := panelConfLines()
+	lines = panelConfSet(lines, "HTTPS_ENABLED", "false")
+	lines = panelConfSet(lines, "HTTPS_DOMAIN", "")
+	_ = writePanelConf(lines)
+	writeJSON(w, map[string]interface{}{"ok": true})
+}
+
+func httpsDomainValid(domain string) bool {
+	if domain == "" || strings.ContainsAny(domain, " /\\") {
+		return false
+	}
+	if net.ParseIP(domain) != nil {
+		return true
+	}
+	for i, c := range domain {
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.') {
+			return false
+		}
+		if (c == '-' || c == '.') && (i == 0 || i == len(domain)-1) {
+			return false
+		}
+	}
+	return strings.Contains(domain, ".")
+}
+
+// POST /api/settings/net-threshold — asymmetric upload warning threshold (0-100).
+func apiSettingsNetThresholdHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	var p struct {
+		Threshold int `json:"threshold"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "درخواست نامعتبر است"})
+		return
+	}
+	if p.Threshold < 0 {
+		p.Threshold = 0
+	}
+	if p.Threshold > 100 {
+		p.Threshold = 100
+	}
+	lines, _ := panelConfLines()
+	lines = panelConfSet(lines, "NET_UPLOAD_THRESHOLD", strconv.Itoa(p.Threshold))
+	_ = writePanelConf(lines)
+	writeJSON(w, map[string]interface{}{"ok": true, "threshold": p.Threshold})
+}
+
+// POST /api/net/stats — live counters for the primary interface (mother).
+func apiNetStatsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || !requireAuth(w, r) {
+		return
+	}
+	writeJSON(w, netStats())
 }
 
 // POST /api/role {role:"iran"|"foreign"} — manual override, persisted to panel.conf
@@ -2832,6 +3064,10 @@ func main() {
 	mux.HandleFunc("/api/settings/port", apiSettingsPortHandler)
 	mux.HandleFunc("/api/update/check", apiUpdateCheckHandler)
 	mux.HandleFunc("/api/update/apply", apiUpdateApplyHandler)
+	mux.HandleFunc("/api/net/stats", apiNetStatsHandler)
+	mux.HandleFunc("/api/settings", apiSettingsHandler)
+	mux.HandleFunc("/api/settings/https", apiSettingsHTTPSHandler)
+	mux.HandleFunc("/api/settings/net-threshold", apiSettingsNetThresholdHandler)
 	mux.HandleFunc("/logout", logoutHandler)
 
 	// Node v2 control plane (reverse WebSocket agent transport).
@@ -2985,6 +3221,14 @@ func main() {
 					apiUpdateCheckHandler(w, r)
 				case "api/update/apply":
 					apiUpdateApplyHandler(w, r)
+				case "api/net/stats":
+					apiNetStatsHandler(w, r)
+				case "api/settings":
+					apiSettingsHandler(w, r)
+				case "api/settings/https":
+					apiSettingsHTTPSHandler(w, r)
+				case "api/settings/net-threshold":
+					apiSettingsNetThresholdHandler(w, r)
 				case "api/tunnel":
 					apiTunnelViewHandler(w, r)
 				case "api/tunnel/switch":
@@ -3017,6 +3261,15 @@ func main() {
 		// No PANEL_PATH: normal routing
 		mux.HandleFunc("/login", loginHandler)
 		mux.HandleFunc("/", panelPage)
+	}
+
+	panelHTTPMux = mux
+	if panelConfGet("HTTPS_ENABLED") == "true" {
+		if domain := panelConfGet("HTTPS_DOMAIN"); domain != "" {
+			if err := startHTTPSListener(domain); err != nil {
+				fmt.Printf("jooony-panel HTTPS disabled at boot: %v\n", err)
+			}
+		}
 	}
 
 	port := "7788"
