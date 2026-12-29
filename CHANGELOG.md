@@ -1,3 +1,13 @@
+## panel v2.1.2 — jooony-panel (جووونی‌پنل)
+
+- **Node v2 i18n fixed:** v2 card labels (CPU/RAM/Disk/Uptime, Ping/Edit/Restart/Update/Clean) now resolve through `I18N[lang]` — no raw `v2*` keys ever render. fa + en translations added.
+- **`/api/net/stats` fixed:** `iface` returns the real primary interface (never empty / never "face"); JSON fields match the JS reader (`rx_bytes`/`tx_bytes` + `rx_total`/`tx_total`/`rx_rate`/`tx_rate`). Delta accumulation persists TX/RX totals in `panel.conf` so reboot does not reset accumulated usage. New `POST /api/net/stats/reset` + "ریست ماهانه" button.
+- **Slim Dashboard summary bar:** one slim card shows "مصرف سرورهای ایران (N سرور)" with combined TX/RX progress bars, quota bar, and "مشاهده جزئیات ←" → Servers tab.
+- **Per-Iran-server card:** auto-detected Iran/foreign role with 1-click editable pill (ایران ✎ / خارج ✎). Iran servers show live TX/RX mini-box, optional quota GB with % bar, and "ویرایش سقف" / "ریست ماهانه".
+- **Old v2.0.0 agent message:** clicking "به‌روزرسانی نود" on a v2.0.0 agent lacking `node_update` RPC shows a clear Persian message telling the user to run `panel/update.sh` once — never fails silently.
+- **SSL/HTTPS cleanup:** "آستانه هشدار آپلود (%)" moved out of the SSL accordion into its own row. RTL fixed: "خاموش (فقط HTTP)". SSL status shows "فعال تا <expiry>" or clear Persian error.
+- **Tests:** `TestV212I18nV2KeysComplete`, `TestV212NoRawV2KeyRenders`, `TestV212NetStatsDeltaAccumulation`, `TestV212NetStatsIfaceNotFace`, `TestV212PerIranServerFilter`. Core tag unchanged: core-v0.6.1.
+
 ## panel v2.1.1 — jooony-panel (جووونی‌پنل)
 
 - **Node v2 server card parity:** v2 node cards now match legacy nodes: live metrics (CPU load, RAM, Disk, Uptime) via agent heartbeat/status RPC, plus actions پینگ, ویرایش, ریستارت, به‌روزرسانی نود, پاک‌سازی سرگردان and keptIP/نسخه پنل/نسخه هسته/آخرین به‌روزرسانی/Arch/حذف ایمن. Old v2.0.0 agents that never send telemetry render «—» gracefully (no UI crash).

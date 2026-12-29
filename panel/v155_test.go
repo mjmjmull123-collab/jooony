@@ -337,7 +337,7 @@ func TestV155CoreCarriesAcceptHeaderAndPoolWait(t *testing.T) {
 	for _, want := range []string{
 		`var showCdn = (tr === "httpupgrade" && jcVal("jcMode") === "direct")`,
 		"jcNoSess", "SSL/TLS", "Origin Rule", "SSL/TLS = Full",
-		`var panelVersion = "2.1.1"`,
+		`var panelVersion = "2.1.2"`,
 	} {
 		if !strings.Contains(string(htmlB), want) {
 			t.Fatalf("index.html missing %q", want)

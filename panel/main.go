@@ -73,7 +73,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "2.1.1"
+const panelVersion = "2.1.2"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -800,17 +800,36 @@ var (
 	httpsMu      sync.Mutex
 	httpsServer  *http.Server
 	panelHTTPMux *http.ServeMux
+	netStatsMu   sync.Mutex
 )
 
 func netStats() map[string]interface{} {
-	out := map[string]interface{}{"iface": "", "rx_bytes": int64(0), "tx_bytes": int64(0)}
+	netStatsMu.Lock()
+	defer netStatsMu.Unlock()
+
+	out := map[string]interface{}{
+		"iface":    "",
+		"rx_bytes": int64(0),
+		"tx_bytes": int64(0),
+		"rx_total": int64(0),
+		"tx_total": int64(0),
+		"rx_rate":  int64(0),
+		"tx_rate":  int64(0),
+	}
 	b, err := os.ReadFile("/proc/net/dev")
 	if err != nil {
 		return out
 	}
+	var curIf string
+	var curRx, curTx int64
 	for _, line := range strings.Split(string(b), "\n") {
 		f := strings.Fields(line)
 		if len(f) < 10 {
+			continue
+		}
+		// Interface lines in /proc/net/dev start with "<name>:"; skip header
+		// lines (e.g. " face |bytes |...") where the first field has no colon.
+		if !strings.HasSuffix(f[0], ":") {
 			continue
 		}
 		iface := strings.TrimSuffix(f[0], ":")
@@ -819,11 +838,57 @@ func netStats() map[string]interface{} {
 		}
 		rx, _ := strconv.ParseInt(f[1], 10, 64)
 		tx, _ := strconv.ParseInt(f[9], 10, 64)
-		out["iface"] = iface
-		out["rx_bytes"] = rx
-		out["tx_bytes"] = tx
+		curIf = iface
+		curRx = rx
+		curTx = tx
+		break
+	}
+	if curIf == "" {
 		return out
 	}
+	out["iface"] = curIf
+	out["rx_bytes"] = curRx
+	out["tx_bytes"] = curTx
+
+	// Delta accumulation persisted across reboots via panel.conf.
+	now := time.Now().Unix()
+	lastRx := int64(panelConfGetI("NET_RX_LAST", 0))
+	lastTx := int64(panelConfGetI("NET_TX_LAST", 0))
+	lastTs := int64(panelConfGetI("NET_RX_TIME", 0))
+	totalRx := int64(panelConfGetI("NET_RX_TOTAL", 0))
+	totalTx := int64(panelConfGetI("NET_TX_TOTAL", 0))
+
+	var deltaRx, deltaTx int64
+	if lastTs > 0 {
+		if curRx >= lastRx {
+			deltaRx = curRx - lastRx
+		} else {
+			deltaRx = curRx // counter reset/wrap
+		}
+		if curTx >= lastTx {
+			deltaTx = curTx - lastTx
+		} else {
+			deltaTx = curTx
+		}
+		totalRx += deltaRx
+		totalTx += deltaTx
+		out["rx_rate"] = deltaRx
+		out["tx_rate"] = deltaTx
+	} else {
+		out["rx_rate"] = 0
+		out["tx_rate"] = 0
+	}
+	out["rx_total"] = totalRx
+	out["tx_total"] = totalTx
+
+	lines, _ := panelConfLines()
+	lines = panelConfSet(lines, "NET_RX_LAST", strconv.FormatInt(curRx, 10))
+	lines = panelConfSet(lines, "NET_TX_LAST", strconv.FormatInt(curTx, 10))
+	lines = panelConfSet(lines, "NET_RX_TIME", strconv.FormatInt(now, 10))
+	lines = panelConfSet(lines, "NET_TX_TIME", strconv.FormatInt(now, 10))
+	lines = panelConfSet(lines, "NET_RX_TOTAL", strconv.FormatInt(totalRx, 10))
+	lines = panelConfSet(lines, "NET_TX_TOTAL", strconv.FormatInt(totalTx, 10))
+	_ = writePanelConf(lines)
 	return out
 }
 
@@ -1015,6 +1080,24 @@ func apiNetStatsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, netStats())
+}
+
+// POST /api/net/stats/reset — reset accumulated TX/RX totals to zero (monthly reset).
+func apiNetStatsResetHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	netStatsMu.Lock()
+	defer netStatsMu.Unlock()
+	lines, _ := panelConfLines()
+	lines = panelConfSet(lines, "NET_RX_TOTAL", "0")
+	lines = panelConfSet(lines, "NET_TX_TOTAL", "0")
+	lines = panelConfSet(lines, "NET_RX_LAST", "0")
+	lines = panelConfSet(lines, "NET_TX_LAST", "0")
+	lines = panelConfSet(lines, "NET_RX_TIME", "0")
+	lines = panelConfSet(lines, "NET_TX_TIME", "0")
+	_ = writePanelConf(lines)
+	writeJSON(w, map[string]interface{}{"ok": true})
 }
 
 // POST /api/role {role:"iran"|"foreign"} — manual override, persisted to panel.conf
@@ -2804,6 +2887,49 @@ func apiServersDeleteHandler(w http.ResponseWriter, r *http.Request, id string) 
 	writeJSON(w, map[string]interface{}{"ok": true, "id": id, "unlinked_tunnels": unlinked})
 }
 
+// POST /api/server/update {id, role, quota_gb} — update a server's role
+// (iran|foreign|unknown) and optional traffic quota in GB. Persisted to
+// servers.json. Role can be auto-detected or manually overridden via the
+// editable role pill in the UI.
+func apiServerUpdateHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || !requireAuth(w, r) {
+		return
+	}
+	var p struct {
+		ID      string `json:"id"`
+		Role    string `json:"role"`
+		QuotaGB int    `json:"quota_gb"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil || p.ID == "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		return
+	}
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	found := false
+	for _, n := range nodes {
+		if nodeStr(n, "id") == p.ID {
+			if p.Role != "" {
+				n["role"] = p.Role
+			}
+			if p.QuotaGB >= 0 {
+				n["quota_gb"] = p.QuotaGB
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
+		return
+	}
+	if err := saveServers(nodes); err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true})
+}
+
 // GET /download/jooony-panel-linux-{arch} — serve this panel's own running
 // binary (read-only) so node installs never depend on GitHub/mirror uptime.
 func apiDownloadBinaryHandler(w http.ResponseWriter, r *http.Request, arch string) {
@@ -3020,6 +3146,7 @@ func main() {
 	mux.HandleFunc("/api/sni/status", apiSNIStatusHandler)
 	mux.HandleFunc("/api/sni/scan", apiSNIScanHandler)
 	mux.HandleFunc("/api/sni/auto", apiSNIAutoHandler)
+	mux.HandleFunc("/api/server/update", apiServerUpdateHandler)
 	mux.HandleFunc("/api/servers", apiServersHandler)
 	mux.HandleFunc("/api/servers/", apiServersDeleteRouteHandler)
 	mux.HandleFunc("/download/", apiDownloadRouteHandler)
@@ -3065,6 +3192,7 @@ func main() {
 	mux.HandleFunc("/api/update/check", apiUpdateCheckHandler)
 	mux.HandleFunc("/api/update/apply", apiUpdateApplyHandler)
 	mux.HandleFunc("/api/net/stats", apiNetStatsHandler)
+	mux.HandleFunc("/api/net/stats/reset", apiNetStatsResetHandler)
 	mux.HandleFunc("/api/settings", apiSettingsHandler)
 	mux.HandleFunc("/api/settings/https", apiSettingsHTTPSHandler)
 	mux.HandleFunc("/api/settings/net-threshold", apiSettingsNetThresholdHandler)
@@ -3223,6 +3351,8 @@ func main() {
 					apiUpdateApplyHandler(w, r)
 				case "api/net/stats":
 					apiNetStatsHandler(w, r)
+				case "api/net/stats/reset":
+					apiNetStatsResetHandler(w, r)
 				case "api/settings":
 					apiSettingsHandler(w, r)
 				case "api/settings/https":

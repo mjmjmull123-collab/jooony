@@ -767,7 +767,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.1</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.2</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -823,26 +823,34 @@ details.acc[open] > summary{margin-bottom:10px}
         <div id="roadsList" class="roads-list"><div class="empty" data-i18n="loading">در حال بارگذاری…</div></div>
       </div>
 
-      <!-- Live Upload / Download (TX / RX) + asymmetric ratio monitor -->
+      <!-- Slim Dashboard summary bar — combined TX/RX for Iran servers -->
       <div class="card section-gap" id="dashTxRxCard">
         <div class="tun-head">
-          <div class="card-title" style="margin-bottom:0" data-i18n="txrxTitle">آپلود / دانلود زنده</div>
-          <span class="chip warn" id="txRxWarn" style="display:none">هشدار آپلود نوسان‌ناپذیر</span>
+          <div class="card-title" style="margin-bottom:0" id="dashSlimTitle">مصرف سرورهای ایران</div>
+          <span class="chip ltr-num" id="dashSlimCount">0 سرور</span>
         </div>
-        <div class="dash-meta" style="gap:6px">
-          <span data-i18n="srvTx">آپلود</span>: <span class="ltr-num" id="statTx">—</span>
-          <span data-i18n="srvRx">دانلود</span>: <span class="ltr-num" id="statRx">—</span>
-          <span data-i18n="srvTxRx">آپلود/دانلود</span>: <span class="ltr-num" id="statRatio">—</span>
+        <div class="dash-slim-body" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <div class="dash-slim-bar" style="flex:1;min-width:220px">
+            <div class="meter-top" style="display:flex;justify-content:space-between;font-size:11.5px">
+              <span style="color:var(--warn)">▲ آپلود</span><span class="ltr-num" id="dashSlimTx">—</span>
+            </div>
+            <div class="meter-track"><div class="meter-fill warn" id="dashSlimTxBar" style="width:0%"></div></div>
+            <div class="meter-top" style="display:flex;justify-content:space-between;font-size:11.5px;margin-top:4px">
+              <span style="color:var(--accent)">▼ دانلود</span><span class="ltr-num" id="dashSlimRx">—</span>
+            </div>
+            <div class="meter-track"><div class="meter-fill ok" id="dashSlimRxBar" style="width:0%"></div></div>
+          </div>
+          <div class="dash-slim-quota" id="dashSlimQuota" style="font-size:12px;color:var(--muted);min-width:150px;display:none">
+            <div style="margin-bottom:4px"><span class="ltr-num" id="dashSlimQuotaUsed">0</span> / <span class="ltr-num" id="dashSlimQuotaTotal">0</span> GB</div>
+            <div class="meter-track" style="height:8px"><div class="meter-fill warn" id="dashSlimQuotaBar" style="width:0%"></div></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="openServersTab()" style="height:36px" data-i18n="dashSlimDetails">مشاهده جزئیات ←</button>
+            <button class="btn btn-ghost" onclick="resetNetStats()" style="height:36px;font-size:11.5px" data-i18n="dashSlimReset">ریست ماهانه</button>
+          </div>
         </div>
-        <div class="meter" style="margin-top:6px">
-          <div class="meter-top"><span style="color:var(--warn)">▲ آپلود (TX)</span><span class="ltr-num" id="pctTx">—%</span></div>
-          <div class="meter-track"><div class="meter-fill warn" id="txBar"></div></div>
-        </div>
-        <div class="meter" style="margin-top:4px">
-          <div class="meter-top"><span style="color:var(--accent)">▼ دانلود (RX)</span><span class="ltr-num" id="pctRx">—%</span></div>
-          <div class="meter-track"><div class="meter-fill ok" id="rxBar"></div></div>
-        </div>
-        <div class="dash-meta" style="margin-top:6px;color:var(--muted);font-size:11.5px" id="txRxIface">رابط: —</div>
+        <div class="dash-meta" style="margin-top:6px;color:var(--muted);font-size:11.5px" id="dashSlimIface">رابط: —</div>
+        <span id="dashSlimMsg" style="font-size:12px;display:block;margin-top:4px"></span>
       </div>
 
       <!-- Unified search + filter + list (jooony-core + sing-box) -->
@@ -1398,7 +1406,7 @@ details.acc[open] > summary{margin-bottom:10px}
         </div>
       </details>
 
-      <!-- ۶. SSL / HTTPS (Let's Encrypt) و آستانه آپلود -->
+      <!-- ۶. SSL / HTTPS (Let's Encrypt) -->
       <details class="acc">
         <summary data-i18n="stHttpsTitle">SSL / HTTPS (Let's Encrypt)</summary>
         <div class="card section-gap">
@@ -1413,16 +1421,19 @@ details.acc[open] > summary{margin-bottom:10px}
             <span id="stHttpsMsg" style="font-size:12px;display:block"></span>
             <span id="stHttpsView" style="font-size:12px;color:var(--muted);display:block;margin-top:4px"></span>
           </div>
-          <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--stroke)"></div>
-          <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <span style="font-size:12.5px;color:var(--muted)" data-i18n="stNetThresh">آستانه هشدار آپلود (%)</span>:
-            <input id="stNetThreshold" type="number" min="0" max="100" value="90" dir="ltr" style="width:90px;height:36px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 10px;font-size:12.5px">
-            <button class="btn" style="width:auto;height:38px;margin-top:0" onclick="saveNetThreshold()">ذخیره</button>
-          </div>
-          <div style="margin-top:6px;font-size:12px;color:var(--muted)" data-i18n="stNetThreshNote">اگر نسبت آپلود به دانلود از این عدد بیشتر باشد نشان هشدار نمایش داده می‌شود.</div>
-          <span id="stNetMsg" style="font-size:12px;margin-top:6px;display:block"></span>
         </div>
       </details>
+
+      <!-- آستانه هشدار آپلود (%) — جداگانه از SSL، reserved for direct-download feature -->
+      <div class="card section-gap" style="border-left:3px solid var(--accent)">
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span style="font-size:12.5px;color:var(--muted)" data-i18n="stNetThresh">آستانه هشدار آپلود (%)</span>:
+          <input id="stNetThreshold" type="number" min="0" max="100" value="90" dir="ltr" style="width:90px;height:36px;border-radius:10px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 10px;font-size:12.5px">
+          <button class="btn" style="width:auto;height:38px;margin-top:0" onclick="saveNetThreshold()">ذخیره</button>
+        </div>
+        <div style="margin-top:6px;font-size:12px;color:var(--muted)" data-i18n="stNetThreshNote">اگر نسبت آپلود به دانلود از این عدد بیشتر باشد نشان هشدار نمایش داده می‌شود.</div>
+        <span id="stNetMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+      </div>
     </section>
 
     <!-- Reports -->
@@ -1588,7 +1599,7 @@ var I18N = {
     stUpdateMirrorDown:"سرور به‌روزرسانی گیت‌هاب در دسترس نیست",
     srvTx:"آپلود", srvRx:"دانلود", srvTxRx:"آپلود/دانلود",
     v2Cpu:"بار CPU", v2Ram:"رم", v2Disk:"دیسک", v2Uptime:"آپ‌تایم",
-    v2Ping:"پینگ", v2Edit:"ویرایش", v2RestartSvc:"ریستارت سرویس", v2UpdateNode:"به‌روزرسانی نود", v2CleanOrphans:"پاک‌سازی سرگردان",
+    v2Ping:"پینگ", v2Edit:"ویرایش", v2RestartSvc:"ریستارت سرویس", v2UpdateNode:"به‌روزرسانی نود", v2CleanOrphans:"پاک‌سازی سرگردان", roleEdit:"✎", roleChangePrompt:"نقعه سرور (ایران / خارج):", roleInvalid:"نقعه نامعتبر", srvQuota:"سقف ترافیک", srvQuotaEdit:"ویرایش سقف", srvQuotaReset:"ریست ماهانه", dashSlimDetails:"مشاهده جزئیات ←", dashSlimReset:"ریست ماهانه", netResetConfirm:"آمار ترافیک جمع‌آوری شده به صفر بازنشانی شود؟", netResetDone:"بازنشانی شد", v2OldAgent:"این نود روی نسخه v2.0.0 قدیمی است و به‌روزرسانی راه‌ راه RPC را پشتیبانی نمی‌کند. یک بار روی همان نود `panel/update.sh` را اجرا کنید، سپس دوباره به‌روزرسانی را امتحان کنید.",
     v2Ok:"انجام شد", v2PingOk:"پینگ", v2EditName:"نام نمایشگاهی جدید:",
     v2RestartConfirm:"سرویس agent روی این نود دوباره راه‌اندازی شود؟",
     v2UpdateConfirm:"نود به آخرین نسخه به‌روزرسانی شود؟ فقط باینری تغییر می‌کند؛ کانفیگ و تانل‌ها دست‌نخورده می‌مانند.",
@@ -1789,7 +1800,7 @@ var I18N = {
     stUpdateMirrorDown:"Update server unreachable",
     srvTx:"Upload", srvRx:"Download", srvTxRx:"Upload/Download",
     v2Cpu:"CPU load", v2Ram:"RAM", v2Disk:"Disk", v2Uptime:"Uptime",
-    v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans",
+    v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans", roleEdit:"✎", roleChangePrompt:"Server role (Iran / Foreign):", roleInvalid:"Invalid role", srvQuota:"Traffic quota", srvQuotaEdit:"Edit quota", srvQuotaReset:"Monthly reset", dashSlimDetails:"Show details ←", dashSlimReset:"Monthly reset", netResetConfirm:"Reset accumulated traffic stats to zero?", netResetDone:"Reset", v2OldAgent:"This node runs v2.0.0 and does not support node_update RPC yet. Run `panel/update.sh` on that node once, then retry the update.",
     v2Ok:"Done", v2PingOk:"Ping", v2EditName:"New display name:",
     v2RestartConfirm:"Restart the agent service on this node?",
     v2UpdateConfirm:"Update node to latest panel version? Only the binary changes; config and tunnels stay untouched.",
@@ -2823,13 +2834,17 @@ function loadSettings(){
     if(!j) return;
     var d = I18N[lang] || {};
     var https = j.https || {};
+    var ssl = j.ssl || {};
     var view = document.getElementById("stHttpsView");
     var btn = document.getElementById("stHttpsBtn");
     var domainIn = document.getElementById("stHttpsDomain");
     var msg = document.getElementById("stHttpsMsg");
     if(view){
       if(https.enabled === true){
-        view.textContent = (d.stHttpsOn || "روشن (SSL فعال)") + " · " + (https.domain || "");
+        var sslTxt = (d.stHttpsOn || "روشن (SSL فعال)");
+        if(ssl.expires){ sslTxt += " · فعال تا " + ssl.expires; }
+        if(https.domain){ sslTxt += " · " + https.domain; }
+        view.textContent = sslTxt;
         view.className = "v ok ltr-num";
         if(btn) btn.textContent = (d.stHttpsDisable || "غیرفعال‌سازی HTTPS");
         if(domainIn) domainIn.value = https.domain || "";
@@ -2923,7 +2938,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.1.1";
+var panelVersion = "2.1.2";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -4861,27 +4876,104 @@ function loadTxRxStats(){
   .then(function(j){
     if(!j) return;
     var d = I18N[lang] || {};
-    var tx = Number(j.tx_bytes || 0);
-    var rx = Number(j.rx_bytes || 0);
-    var total = tx + rx;
-    var txPct = total ? Math.round(100 * tx / total) : 0;
-    var rxPct = total ? Math.round(100 * rx / total) : 0;
-    document.getElementById("statTx").textContent = fmtBytes(tx);
-    document.getElementById("statRx").textContent = fmtBytes(rx);
-    document.getElementById("statRatio").textContent = txPct + "% / " + rxPct + "%";
-    document.getElementById("pctTx").textContent = txPct + "%";
-    document.getElementById("pctRx").textContent = rxPct + "%";
-    document.getElementById("txBar").style.width = txPct + "%";
-    document.getElementById("rxBar").style.width = rxPct + "%";
-    var iface = document.getElementById("txRxIface");
-    if(iface) iface.textContent = "رابط: " + (j.iface || "—");
-    var warn = document.getElementById("txRxWarn");
-    if(warn){
+    var txTotal = Number(j.tx_total || 0);
+    var rxTotal = Number(j.rx_total || 0);
+    var txRate = Number(j.tx_rate || 0);
+    var rxRate = Number(j.rx_rate || 0);
+    var grand = txTotal + rxTotal;
+    var txPct = grand ? Math.round(100 * txTotal / grand) : 0;
+    var rxPct = grand ? Math.round(100 * rxTotal / grand) : 0;
+    var elTx = document.getElementById("dashSlimTx");
+    var elRx = document.getElementById("dashSlimRx");
+    var elTxBar = document.getElementById("dashSlimTxBar");
+    var elRxBar = document.getElementById("dashSlimRxBar");
+    var elIface = document.getElementById("dashSlimIface");
+    var elMsg = document.getElementById("dashSlimMsg");
+    var elCount = document.getElementById("dashSlimCount");
+    if(elTx) elTx.textContent = fmtBytes(txTotal);
+    if(elRx) elRx.textContent = fmtBytes(rxTotal);
+    if(elTxBar) elTxBar.style.width = txPct + "%";
+    if(elRxBar) elRxBar.style.width = rxPct + "%";
+    if(elIface) elIface.textContent = "رابط: " + (j.iface || "—");
+    if(elMsg){
       var thr = _netThreshold != null ? _netThreshold : 90;
-      if(txPct >= thr){ warn.style.display = ""; warn.title = d.netWarn || "هشدار آپلود نوسان‌ناپذیر"; }
-      else { warn.style.display = "none"; }
+      if(txPct >= thr){ elMsg.textContent = d.netWarn || "هشدار آپلود نوسان‌ناپذیر"; elMsg.style.color = "var(--warn)"; }
+      else { elMsg.textContent = ""; }
+    }
+    if(elCount){
+      var n = 0;
+      (_serversCache || []).forEach(function(s){ if(s && s.role === "iran") n++; });
+      elCount.textContent = n + " سرور";
     }
   }).catch(function(){});
+}
+
+function openServersTab(){
+  var btn = document.querySelector('.top-nav .tab[data-tab="servers"]');
+  if(btn) btn.click();
+  try{ window.scrollTo(0,0); }catch(e){}
+}
+
+function resetNetStats(){
+  var d = I18N[lang] || {};
+  if(!confirm(d.netResetConfirm || "آمار ترافیک جمع‌آوری شده به صفر بازنشانی شود؟")) return;
+  fetch("/api/net/stats/reset", {method:"POST", credentials:"same-origin"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    var el = document.getElementById("dashSlimMsg");
+    if(el){
+      if(j && j.ok){ el.textContent = d.netResetDone || "بازنشانی شد"; el.style.color = "var(--ok)"; }
+      else { el.textContent = (j && j.error) || "خطا"; el.style.color = "var(--bad)"; }
+    }
+    loadTxRxStats();
+  }).catch(function(){
+    var el = document.getElementById("dashSlimMsg");
+    if(el){ el.textContent = "error"; el.style.color = "var(--bad)"; }
+  });
+}
+
+function editServerRole(id, btn){
+  var d = I18N[lang] || {};
+  var cur = btn.parentElement.querySelector('.srv-role').textContent.trim();
+  var next = cur === d.roleIran ? d.roleForeign : d.roleIran;
+  var p = prompt(d.roleChangePrompt || "نقعه سرور (ایران / خارج):", cur);
+  if(p === null) return;
+  p = p.trim();
+  if(p !== "ایران" && p !== "خارج"){ alert(d.roleInvalid || "نقعه نامعتبر"); return; }
+  fetch("/api/server/update", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:id, role:p})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(j && j.ok){ btn.parentElement.querySelector('.srv-role').textContent = p; btn.parentElement.querySelector('.srv-role').className = "srv-role " + (p === "iran" ? "iran" : "foreign"); loadServers(); }
+    else { alert((j && j.error) || "خطا"); }
+  }).catch(function(){ alert("خطا"); });
+}
+
+function saveServerQuota(id){
+  var inp = document.getElementById("srvQuota_" + id);
+  var msg = document.getElementById("srvQuotaMsg_" + id);
+  if(!inp) return;
+  var gb = Number(inp.value || 0);
+  fetch("/api/server/update", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:id, quota_gb:gb})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(msg){
+      if(j && j.ok){ msg.textContent = "ذخیره شد"; msg.style.color = "var(--ok)"; loadServers(); }
+      else { msg.textContent = (j && j.error) || "خطا"; msg.style.color = "var(--bad)"; }
+    }
+  }).catch(function(){ if(msg){ msg.textContent = "error"; msg.style.color = "var(--bad)"; } });
+}
+
+function resetServerQuota(id){
+  var msg = document.getElementById("srvQuotaMsg_" + id);
+  if(!confirm("سقف ترافیک این سرور به صفر بازنشانی شود؟")) return;
+  fetch("/api/server/update", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:id, quota_gb:0})})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    if(msg){
+      if(j && j.ok){ msg.textContent = "بازنشانی شد"; msg.style.color = "var(--ok)"; var inp = document.getElementById("srvQuota_" + id); if(inp) inp.value = "0"; loadServers(); }
+      else { msg.textContent = (j && j.error) || "خطا"; msg.style.color = "var(--bad)"; }
+    }
+  }).catch(function(){ if(msg){ msg.textContent = "error"; msg.style.color = "var(--bad)"; } });
 }
 
 function startLiveTraffic(){
@@ -5494,6 +5586,7 @@ function renderServers(nodes){
     var isOnline = n.online === true;
     var statusCls = isOnline ? "up" : "down";
     var roleTxt = n.role === "iran" ? d.roleIran : (n.role === "foreign" ? d.roleForeign : d.roleUnknown);
+    var roleEdit = !n.is_self ? ' <button class="svc-btn" style="font-size:10px;padding:2px 6px;margin-left:4px" onclick="editServerRole(\'' + safeId + '\',this)">' + esc(d.roleEdit || "✎") + '</button>' : "";
     var statusTxt = isOnline ? (d.active||"فعال") : ((n.pending === true) ? (d.srvPending||d.inactive||"pending") : (d.inactive||"غیرفعال"));
     var rttTxt = (isOnline && n.rtt_ms != null && n.rtt_ms > 0) ? " · " + n.rtt_ms + " ms" : "";
     var cpuNum = (n.cpu_load != null) ? Number(n.cpu_load) : null;
@@ -5503,7 +5596,7 @@ function renderServers(nodes){
     if(diskPctNum == null && n.is_self && lastData && lastData.stats && lastData.stats.disk_used_pct != null) diskPctNum = Number(lastData.stats.disk_used_pct);
     html += '<div class="card srv-card" data-node="' + esc(n.id || "") + '">';
     html += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:16px">' + esc(n.name || n.id) + '</div>';
-    html += '<div class="dash-meta" style="margin-top:4px"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + '</span>';
+    html += '<div class="dash-meta" style="margin-top:4px"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + roleEdit + '</span>';
     html += '<span class="srv-status ' + statusCls + '">' + esc(statusTxt) + esc(rttTxt) + '</span></div></div>';
     var tuneChip = '<span class="chip ' + (n.tuning_tuned === true ? "ok" : "") + '">' + esc(n.tuning_tuned === true ? (d.tuningChipTuned || "بهینه") : (d.tuningChipDefault || "پیش‌فرض")) + (n.tuning_tier ? (" · " + esc(String(n.tuning_tier).toUpperCase())) : "") + '</span>';
     html += tuneChip + '</div>';
@@ -5520,6 +5613,28 @@ function renderServers(nodes){
         var txB = Number(n.tx_bytes || 0), rxB = Number(n.rx_bytes || 0);
         html += '<div class="row"><span class="k">' + esc(d.srvTxRx || "آپلود/دانلود") + '</span><span class="v ltr-num"><span style="color:var(--warn)">▲ ' + esc(fmtBytes(txB)) + '</span> <span style="color:var(--accent)">▼ ' + esc(fmtBytes(rxB)) + '</span></span></div>';
       }
+      html += '</div></div>';
+    }
+    // Iran-server quota mini-box: live TX/RX + quota input + editors
+    if(n.role === "iran" && !n.is_self){
+      var qGb = Number(n.quota_gb || 0);
+      var qTx = Number(n.tx_bytes || 0) / (1024*1024*1024);
+      var qRx = Number(n.rx_bytes || 0) / (1024*1024*1024);
+      var qUsed = qTx + qRx;
+      var qPct = qGb > 0 ? Math.min(100, Math.round(100 * qUsed / qGb)) : 0;
+      html += '<div class="srv-quota" style="margin-top:8px;padding:8px;border-radius:10px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.2)">';
+      html += '<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">سقف ترافیک</div>';
+      html += '<div class="row" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
+      html += '<span style="color:var(--warn);font-size:11px">▲ ' + esc(qTx.toFixed(2)) + " GB</span>";
+      html += '<span style="color:var(--accent);font-size:11px">▼ ' + esc(qRx.toFixed(2)) + " GB</span>";
+      if(qGb > 0){
+        html += '<span class="ltr-num" style="font-size:11px">· ' + esc(qPct) + '%</span>';
+        html += '<div class="meter-track" style="flex:1;min-width:120px;height:6px;margin-top:2px"><div class="meter-fill ' + (qPct >= 90 ? "warn" : "ok") + '" style="width:' + qPct + '%"></div></div>';
+      }
+      html += '<input id="srvQuota_' + esc(n.id || "") + '" type="number" min="0" value="' + esc(qGb) + '" dir="ltr" style="width:70px;height:28px;border-radius:8px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 8px;font-size:11.5px" placeholder="GB">';
+      html += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px" onclick="saveServerQuota(\'' + safeId + '\')">ویرایش سقف</button>';
+      html += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px;color:var(--muted)" onclick="resetServerQuota(\'' + safeId + '\')">ریست ماهانه</button>';
+      html += '<span id="srvQuotaMsg_' + esc(n.id || "") + '" style="font-size:11px;color:var(--muted);margin-left:6px"></span>';
       html += '</div></div>';
     }
     html += '<div class="kv">';
@@ -6155,17 +6270,17 @@ function v2NodeCardHtml(n){
   if(n && n.arch) h += '<div class="row"><span class="k">Arch</span><span class="v ltr-num">' + esc(n.arch) + '</span></div>';
   // Live metrics via agent heartbeat/status RPC. Older v2.0.0 agents never
   // send telemetry → fields render as "—" instead of crashing.
-  h += '<div class="row"><span class="k">' + esc(v2T("v2Cpu","CPU load")) + '</span><span class="v ltr-num" id="v2m_cpu_'+esc(id)+'">' + (cpu != null ? esc(cpu) : "—") + '</span></div>';
-  h += '<div class="row"><span class="k">' + esc(v2T("v2Ram","RAM")) + '</span><span class="v ltr-num" id="v2m_ram_'+esc(id)+'">' + (ram != null ? esc(ram) : "—") + '</span></div>';
-  h += '<div class="row"><span class="k">' + esc(v2T("v2Disk","Disk")) + '</span><span class="v ltr-num" id="v2m_disk_'+esc(id)+'">' + (disk != null ? esc(disk) : "—") + '</span></div>';
-  h += '<div class="row"><span class="k">' + esc(v2T("v2Uptime","Uptime")) + '</span><span class="v ltr-num" id="v2m_up_'+esc(id)+'">' + up + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(d.v2Cpu || "CPU load") + '</span><span class="v ltr-num" id="v2m_cpu_'+esc(id)+'">' + (cpu != null ? esc(cpu) : "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(d.v2Ram || "RAM") + '</span><span class="v ltr-num" id="v2m_ram_'+esc(id)+'">' + (ram != null ? esc(ram) : "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(d.v2Disk || "Disk") + '</span><span class="v ltr-num" id="v2m_disk_'+esc(id)+'">' + (disk != null ? esc(disk) : "—") + '</span></div>';
+  h += '<div class="row"><span class="k">' + esc(d.v2Uptime || "Uptime") + '</span><span class="v ltr-num" id="v2m_up_'+esc(id)+'">' + up + '</span></div>';
   h += '</div>';
   h += '<div class="srv-actions">';
-  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodePing(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2Ping","Ping")) + '</button>';
-  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeEdit(\''+v2Safe(id)+'\',\''+v2Safe((n && n.name)||id)+'\',this)">' + esc(v2T("v2Edit","Edit")) + '</button>';
-  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeRestart(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2RestartSvc","Restart service")) + '</button>';
-  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeUpdate(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2UpdateNode","Update node")) + '</button>';
-  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeClean(\''+v2Safe(id)+'\',this)">' + esc(v2T("v2CleanOrphans","Clean orphans")) + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodePing(\''+v2Safe(id)+'\',this)">' + esc(d.v2Ping || "Ping") + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeEdit(\''+v2Safe(id)+'\',\''+v2Safe((n && n.name)||id)+'\',this)">' + esc(d.v2Edit || "Edit") + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeRestart(\''+v2Safe(id)+'\',this)">' + esc(d.v2RestartSvc || "Restart service") + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeUpdate(\''+v2Safe(id)+'\',this)">' + esc(d.v2UpdateNode || "Update node") + '</button>';
+  h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeClean(\''+v2Safe(id)+'\',this)">' + esc(d.v2CleanOrphans || "Clean orphans") + '</button>';
   h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px;border-color:var(--bad);color:var(--bad)" onclick="v2RemoveNode(\''+v2Safe(id)+'\',\''+v2Safe((n && n.name)||id)+'\')">' + esc(v2T("حذف ایمن","Safe remove")) + '</button>';
   h += '</div>';
   h += '<div id="v2Msg_'+esc(id)+'" style="margin-top:6px;font-size:11.5px;color:var(--muted)"></div>';
@@ -6218,7 +6333,14 @@ function v2NodeRestart(id,btn){
 }
 function v2NodeUpdate(id,btn){
   if(!confirm((d && d.v2UpdateConfirm) || "نود به آخرین نسخه به‌روزرسانی شود؟ فقط باینری تغییر می‌کند؛ کانفیگ و تانل‌ها دست‌نخورده می‌مانند.")) return;
-  v2NodePost("/api/nodes/v2/update", id, {id:id}, btn);
+  v2NodePost("/api/nodes/v2/update", id, {id:id}, btn, function(j){
+    if(j && j.error && /old|legacy|v2\.0\.0|not supported|unsupported/i.test(j.error || "")){
+      var el = document.getElementById("v2Msg_"+esc(id));
+      var msg = (d && d.v2OldAgent) || "این نود روی نسخه v2.0.0 قدیمی است و به‌روزرسانی راه‌ راه RPC را پشتیبانی نمی‌کند. یک بار روی همان نود `panel/update.sh` را اجرا کنید، سپس دوباره به‌روزرسانی را امتحان کنید.";
+      if(el) el.innerHTML = '<span style="color:var(--bad);font-size:11px">⚠ ' + esc(msg) + '</span>';
+      else alert(msg);
+    }
+  });
 }
 function v2NodeClean(id,btn){
   if(!confirm((d && d.v2CleanConfirm) || "واحدهای تانل سرگردان (بدون متا) پاک شوند؟ فقط مالکیت-jooony.")) return;

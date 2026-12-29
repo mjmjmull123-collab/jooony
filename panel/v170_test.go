@@ -163,8 +163,8 @@ func TestV170HealthExtrasParsing(t *testing.T) {
 }
 
 func TestV170VersionsAndUISurface(t *testing.T) {
-	if panelVersion != "2.1.1" {
-		t.Fatalf("panelVersion = %q, want 2.1.1", panelVersion)
+	if panelVersion != "2.1.2" {
+		t.Fatalf("panelVersion = %q, want 2.1.2", panelVersion)
 	}
 	if coreTagDefault != "core-v0.6.1" {
 		t.Fatalf("coreTagDefault = %q, want core-v0.6.1", coreTagDefault)
@@ -175,8 +175,8 @@ func TestV170VersionsAndUISurface(t *testing.T) {
 	}
 	h := string(html)
 	for _, want := range []string{
-		`id="hdrVer">v2.1.1<`,
-		`var panelVersion = "2.1.1"`,
+		`id="hdrVer">v2.1.2<`,
+		`var panelVersion = "2.1.2"`,
 		`id="jcTag" value="core-v0.6.1"`,
 		`id="jcStripeLanes"`,
 		`jcStripeLanes:"TCPMux Stripe (1..8 or Auto)"`,

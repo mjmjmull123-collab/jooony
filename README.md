@@ -1,4 +1,4 @@
-# jooony-panel — v2.1.1
+# jooony-panel — v2.1.2
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (`core-v0.6.1`, Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -36,6 +36,15 @@ Update from **Settings → Update** in the panel, from the terminal with `jooony
 - **Node v2 pair cards by tab:** `#v2PairsCard` is strictly filtered — هسته جووونی (core) pairs under the هسته جووونی tab, sing-box pairs under the sing-box tab.
 - **Live Upload/Download (TX/RX) + asymmetric ratio:** primary non-loopback interface counters from `/proc/net/dev` on the Dashboard and Server section (amber TX, blue RX, ratio % pill). Settings has an upload warning threshold (default 90%) with a soft amber badge when exceeded — informational only, no synthetic traffic.
 - **Optional Let's Encrypt HTTPS (autocert):** Settings lets users with a domain pointing to the server enable automatic TLS on :443. Fail-safe: empty/invalid domain or DNS mismatch keeps HTTP running and shows a Persian error — the panel is never locked out.
+
+## What's new in v2.1.2 — UI polish, net/stats fix & per-server quota
+
+- **Node v2 i18n fixed:** v2 card labels (CPU/RAM/Disk/Uptime, Ping/Edit/Restart/Update/Clean) now resolve through `I18N[lang]` — no raw `v2*` keys ever render. fa + en translations added.
+- **`/api/net/stats` fixed:** `iface` now returns the real primary interface (never empty / never "face"); JSON fields match the JS reader (`rx_bytes`/`tx_bytes` + `rx_total`/`tx_total`/`rx_rate`/`tx_rate`). Delta accumulation persists TX/RX totals in `panel.conf` so a reboot does not reset accumulated usage. New `POST /api/net/stats/reset` + "ریست ماهانه" button.
+- **Slim Dashboard summary bar:** one slim card shows "مصرف سرورهای ایران (N سرور)" with combined TX/RX progress bars, quota bar, and "مشاهده جزئیات ←" → Servers tab.
+- **Per-Iran-server card:** auto-detected Iran/foreign role with 1-click editable pill (ایران ✎ / خارج ✎). Iran servers show live TX/RX mini-box, optional quota GB with % bar, and "ویرایش سقف" / "ریست ماهانه".
+- **Old v2.0.0 agent message:** clicking "به‌روزرسانی نود" on a v2.0.0 agent that lacks `node_update` RPC shows a clear Persian message telling the user to run `panel/update.sh` on that node once — never fails silently.
+- **SSL/HTTPS cleanup:** "آستانه هشدار آپلود (%)" moved out of the SSL accordion into its own row. RTL fixed: "خاموش (فقط HTTP)". SSL status shows "فعال تا <expiry>" or clear Persian error.
 
 Node v2 replaces the legacy node HTTP bridge with a single outbound **WebSocket from each node to the mother panel** (`/node/v2/ws`):
 
