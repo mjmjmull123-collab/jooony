@@ -589,6 +589,12 @@ func apiTuningProbePairHandler(w http.ResponseWriter, r *http.Request) {
 				targetIP = ip
 			}
 		}
+		// Node v2 agents are not in nodes.json; resolve them from the hub.
+		if rec := resolveV2Node(targetID, targetIP); rec != nil {
+			if ip := strings.TrimSpace(rec.IP); ip != "" {
+				targetIP = ip
+			}
+		}
 	}
 	if net.ParseIP(targetIP) == nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -607,6 +613,27 @@ func apiTuningProbePairHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if !src.Local {
 		payload := map[string]interface{}{"target_ip": targetIP, "target_port": port}
+		if src.V2ID != "" {
+			if globalNodeV2 == nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": "node v2 hub not ready"})
+				return
+			}
+			j, err := globalNodeV2.hub.SendWithTimeout(src.V2ID, "probe_pair", payload, 30*time.Second)
+			if err != nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			if j == nil {
+				j = map[string]interface{}{}
+			}
+			j["via"] = "node"
+			j["source_id"] = strings.TrimSpace(body.SourceID)
+			if targetID != "" {
+				j["target_id"] = targetID
+			}
+			writeJSON(w, j)
+			return
+		}
 		j, errStr := nodePostJSONTimeout(src.Node, "/api/tuning/probe-pair", payload, 25*time.Second)
 		if errStr != "" {
 			writeJSON(w, map[string]interface{}{"ok": false, "error": errStr})

@@ -1,4 +1,4 @@
-# jooony-panel — v2.1.2
+# jooony-panel — v2.1.3
 
 Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **[sing-box](https://github.com/SagerNet/sing-box)** and the optional **jooony-core** (`core-v0.6.1`, Rust).
 One command installs everything; no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
@@ -17,7 +17,7 @@ Prints three lines when done: Web Panel URL, password, `NODE_TOKEN`. Defaults: `
 
 Update from **Settings → Update** in the panel, from the terminal with `jooony update` (updates ONLY the panel binary — never jooony-core), or re-run the one-line installer above (safe on v2.1.0+: it refuses to overwrite a live panel unless you pass `--reinstall`, which preserves port, `panel.conf` and credentials).
 
-**Never run `uninstall.sh` to upgrade** — it removes `/opt/sb-tunnel`, which holds your nodes, tunnels and config. An in-place update keeps every existing node, tunnel and unit (`jc-tun-*`, `sb-tunnel`, `jooony-panel.service`) untouched. v2.1.0 stays on **core-v0.6.1** (no core change).
+**Never run `uninstall.sh` to upgrade** — it removes `/opt/sb-tunnel`, which holds your nodes, tunnels and config. An in-place update keeps every existing node, tunnel and unit (`jc-tun-*`, `sb-tunnel`, `jooony-panel.service`) untouched. v2.1.x stays on **core-v0.6.1** (no core change).
 
 ## What's new in v2.1.0 — fixes, terminal update & uninstall
 
@@ -36,6 +36,15 @@ Update from **Settings → Update** in the panel, from the terminal with `jooony
 - **Node v2 pair cards by tab:** `#v2PairsCard` is strictly filtered — هسته جووونی (core) pairs under the هسته جووونی tab, sing-box pairs under the sing-box tab.
 - **Live Upload/Download (TX/RX) + asymmetric ratio:** primary non-loopback interface counters from `/proc/net/dev` on the Dashboard and Server section (amber TX, blue RX, ratio % pill). Settings has an upload warning threshold (default 90%) with a soft amber badge when exceeded — informational only, no synthetic traffic.
 - **Optional Let's Encrypt HTTPS (autocert):** Settings lets users with a domain pointing to the server enable automatic TLS on :443. Fail-safe: empty/invalid domain or DNS mismatch keeps HTTP running and shows a Persian error — the panel is never locked out.
+
+## What's new in v2.1.3 — Node v2 buttons, zero-SSH updates & Iran-only stats
+
+- **Node v2 buttons fixed:** every `/api/nodes/v2/*` route (ping/edit/action/update/clean-tunnels/…) is registered on both the main mux and `PANEL_PATH` and always returns clean Persian JSON — the `Unexpected token '<', "<!DOCTYPE "` HTML fallback is gone.
+- **Zero-SSH atomic updates:** panel `update.sh` handles both `jooony-agent.service` (`/usr/local/bin/jooony-panel`, or the unit's `ExecStart`) and `jooony-panel.service` (`/opt/sb-tunnel/bin/jooony-panel`) — temp file in the same dir, `chmod 0755`, `.bak`, atomic rename (no `Text file busy`), restart of the owning unit. "به‌روزرسانی نود" updates any v2.1.2+ Node v2 agent atomically, restarts it, auto-reconnects and shows the new version within 15s.
+- **Node v2 in Settings & Dashboard:** Node v2 agents appear in Settings → بهینه‌سازی سرور and سنجش مسیر دو سرور dropdowns, and in the Dashboard connected-servers cards. Server cards carry the editable ایران ✎ / خارج ✎ role pill and quota box.
+- **Iran-only TX/RX:** the Dashboard slim bar sums only `role=iran` servers (legacy + Node v2); with 0 Iran servers it shows «سرور ایران ثبت نشده» and never Mother's eth0 traffic.
+- **Servers desktop grid:** legacy and Node v2 cards share the same balanced responsive grid (1 col mobile, auto-fit 320px+ desktop, 340px+ wide screens).
+- **Legacy terminal CLI removed from GitHub:** `jooony.sh` / `sb-tunnel.sh` deleted from the repo (backup kept locally in `/root/backup-cli/`); README no longer advertises the old CLI.
 
 ## What's new in v2.1.2 — UI polish, net/stats fix & per-server quota
 
@@ -99,9 +108,8 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 
 ## Details
 
-- [Changelog](CHANGELOG.md) — full per-version history (v1.3.1 → v2.1.0) and core releases
+- [Changelog](CHANGELOG.md) — full per-version history (v1.3.1 → v2.1.3) and core releases
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries (`jooony-panel-linux-amd64|arm64`, `jooony-core-linux-amd64|arm64`) + notes
-- Legacy CLI: `jooony.sh` (`bash <(curl -fsSL .../main/jooony.sh)`) still works without the web panel.
 - Management: `systemctl status|restart jooony-panel` · `systemctl status jooony-agent` (Node v2 agents) · config/secrets are git-ignored.
 
 ## Support (optional — no pressure)

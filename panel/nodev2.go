@@ -176,6 +176,8 @@ type nodeV2Record struct {
 	Version   string                 `json:"version,omitempty"`
 	CoreVer   string                 `json:"core_version,omitempty"`
 	IP        string                 `json:"ip,omitempty"`
+	Role      string                 `json:"role,omitempty"`
+	QuotaGB   int                    `json:"quota_gb,omitempty"`
 	CreatedAt string                 `json:"created_at"`
 	LastSeen  string                 `json:"last_seen,omitempty"`
 	Telemetry map[string]interface{} `json:"telemetry,omitempty"`
@@ -445,8 +447,14 @@ func (h *nodeV2Hub) isOnline(nodeID string) bool {
 	return ok
 }
 
-// Send performs one request/response RPC to a node with a hard timeout.
+// Send performs one request/response RPC to a node with the default timeout.
 func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (map[string]interface{}, error) {
+	return h.SendWithTimeout(nodeID, cmd, payload, nodeV2RPCTimeout)
+}
+
+// SendWithTimeout performs one request/response RPC with a caller timeout
+// (probe_pair needs longer than the default 12s).
+func (h *nodeV2Hub) SendWithTimeout(nodeID, cmd string, payload map[string]interface{}, timeout time.Duration) (map[string]interface{}, error) {
 	h.mu.Lock()
 	c := h.conns[nodeID]
 	h.mu.Unlock()
@@ -484,7 +492,7 @@ func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (ma
 			out = map[string]interface{}{}
 		}
 		return out, nil
-	case <-time.After(nodeV2RPCTimeout):
+	case <-time.After(timeout):
 		return nil, fmt.Errorf("timeout waiting for %s on node %s", cmd, nodeID)
 	case <-c.done:
 		return nil, fmt.Errorf("node %s disconnected", nodeID)
@@ -496,6 +504,7 @@ func (h *nodeV2Hub) recordOut(r *nodeV2Record) map[string]interface{} {
 	out := map[string]interface{}{
 		"id": r.ID, "name": r.Name, "arch": r.Arch, "version": r.Version,
 		"core_version": r.CoreVer, "ip": r.IP,
+		"role": r.Role, "quota_gb": r.QuotaGB,
 		"created_at": r.CreatedAt, "last_seen": r.LastSeen,
 	}
 	if r.Telemetry != nil {
@@ -575,6 +584,15 @@ func (h *nodeV2Hub) telemetryPoller(interval time.Duration) {
 
 // ---------- node-level APIs (auth-gated) ----------
 
+// v2JSONError writes a Persian JSON error with an explicit HTTP status.
+// Every /api/nodes/v2/* route must answer JSON, never the SPA HTML fallback.
+func v2JSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": false, "error": msg})
+}
+
 func decodeNodeID(r *http.Request) (string, bool) {
 	var p struct {
 		ID string `json:"id"`
@@ -582,15 +600,21 @@ func decodeNodeID(r *http.Request) (string, bool) {
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 		return "", false
 	}
-	return strings.TrimSpace(p.ID), p.ID != ""
+	id := strings.TrimSpace(p.ID)
+	return id, id != ""
 }
 
+const (
+	v2ErrMethod  = "متد مجاز نیست"
+	v2ErrBadReq  = "درخواست نامعتبر است"
+	v2ErrNoNode  = "نود یافت نشد"
+	v2ErrOffline = "نود آفلاین است؛ اتصال برقرار نیست"
+)
+
 func (s *nodeV2Server) requireNode(w http.ResponseWriter, nodeID string) (*nodeV2Record, bool) {
-	s.hub.mu.Lock()
-	rec := s.hub.nodes[nodeID]
-	s.hub.mu.Unlock()
+	rec := s.hub.record(nodeID)
 	if rec == nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrNoNode})
 		return nil, false
 	}
 	return rec, true
@@ -598,12 +622,23 @@ func (s *nodeV2Server) requireNode(w http.ResponseWriter, nodeID string) (*nodeV
 
 // POST /api/nodes/v2/ping {id} -> {ok, rtt_ms, online}
 func (s *nodeV2Server) pingHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !requireAuth(w, r) {
+	if r.Method != http.MethodPost {
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
+		return
+	}
+	if !requireAuth(w, r) {
 		return
 	}
 	id, ok := decodeNodeID(r)
 	if !ok {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
+		return
+	}
+	if _, ok := s.requireNode(w, id); !ok {
+		return
+	}
+	if !s.hub.isOnline(id) {
+		writeJSON(w, map[string]interface{}{"ok": false, "online": false, "error": v2ErrOffline})
 		return
 	}
 	start := time.Now()
@@ -619,7 +654,11 @@ func (s *nodeV2Server) pingHandler(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/nodes/v2/edit {id, name} -> {ok, node}
 func (s *nodeV2Server) editHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !requireAuth(w, r) {
+	if r.Method != http.MethodPost {
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
+		return
+	}
+	if !requireAuth(w, r) {
 		return
 	}
 	var p struct {
@@ -627,30 +666,35 @@ func (s *nodeV2Server) editHandler(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
 		return
 	}
 	id := strings.TrimSpace(p.ID)
 	if id == "" {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
 		return
 	}
 	s.hub.mu.Lock()
 	rec := s.hub.nodes[id]
 	if rec == nil {
 		s.hub.mu.Unlock()
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrNoNode})
 		return
 	}
 	rec.Name = strings.TrimSpace(p.Name)
 	s.hub.saveLocked()
+	out := s.hub.recordOut(rec)
 	s.hub.mu.Unlock()
-	writeJSON(w, map[string]interface{}{"ok": true, "node": s.hub.recordOut(rec)})
+	writeJSON(w, map[string]interface{}{"ok": true, "node": out})
 }
 
 // POST /api/nodes/v2/action {id, action}  (action: restart_agent)
 func (s *nodeV2Server) actionHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !requireAuth(w, r) {
+	if r.Method != http.MethodPost {
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
+		return
+	}
+	if !requireAuth(w, r) {
 		return
 	}
 	var p struct {
@@ -658,15 +702,27 @@ func (s *nodeV2Server) actionHandler(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
 		return
 	}
 	id := strings.TrimSpace(p.ID)
 	if id == "" || p.Action != "restart_agent" {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
+		return
+	}
+	if _, ok := s.requireNode(w, id); !ok {
+		return
+	}
+	if !s.hub.isOnline(id) {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrOffline})
 		return
 	}
 	_, err := s.hub.Send(id, "restart_agent", nil)
+	if err != nil && (strings.Contains(err.Error(), "disconnect") || strings.Contains(err.Error(), "EOF") || strings.Contains(err.Error(), "closed")) && s.waitNodeVersion(id, "", 10*time.Second) {
+		// Old agents restart synchronously and drop the socket mid-RPC.
+		writeJSON(w, map[string]interface{}{"ok": true, "restarted": true, "reconnected": true})
+		return
+	}
 	out := map[string]interface{}{"ok": err == nil}
 	if err != nil {
 		out["error"] = err.Error()
@@ -676,55 +732,195 @@ func (s *nodeV2Server) actionHandler(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/nodes/v2/update {id} -> {ok, updated, version}
 // In-place agent binary safe swap via Mother's /download/; never touches
-// config or tunnels.
+// config or tunnels. Keeps the request open until the agent reconnects with
+// the new version (<=15s), so v2.1.2 agents that restart sync still succeed.
 func (s *nodeV2Server) updateHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !requireAuth(w, r) {
+	if r.Method != http.MethodPost {
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
+		return
+	}
+	if !requireAuth(w, r) {
 		return
 	}
 	id, ok := decodeNodeID(r)
 	if !ok {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
 		return
 	}
-	s.hub.mu.Lock()
-	rec := s.hub.nodes[id]
-	arch := rec.Arch
-	s.hub.mu.Unlock()
-	if rec == nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+	rec, ok := s.requireNode(w, id)
+	if !ok {
 		return
 	}
+	if !s.hub.isOnline(id) {
+		writeJSON(w, map[string]interface{}{"ok": false, "online": false, "error": v2ErrOffline})
+		return
+	}
+	arch := strings.TrimSpace(rec.Arch)
 	if arch == "" {
 		arch = runtime.GOARCH
 	}
 	url := "http://" + publicHost(r) + "/download/jooony-panel-linux-" + arch
-	_, err := s.hub.Send(id, "update", map[string]interface{}{"url": url})
-	out := map[string]interface{}{"ok": err == nil}
-	if err != nil {
-		out["error"] = err.Error()
-	} else {
-		out["updated"] = true
+	data, err := s.hub.Send(id, "update", map[string]interface{}{"url": url, "version": panelVersion})
+	if err == nil && data != nil {
+		if dry, _ := data["dry_run"].(bool); dry {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "نود در حالت آزمایشی اجرا می‌شود (dry-run)؛ به‌روزرسانی باینری انجام نشد"})
+			return
+		}
 	}
-	writeJSON(w, out)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unknown command") {
+			writeJSON(w, map[string]interface{}{
+				"ok": false, "code": "old_agent",
+				"error": "نسخه ایجنت قدیمی است و به‌روزرسانی از پنل را پشتیبانی نمی‌کند (old agent / unsupported). یک بار panel/update.sh را روی همین نود اجرا کنید.",
+			})
+			return
+		}
+		// A v2.1.2 agent restarts synchronously and drops the socket before replying.
+		if s.waitNodeVersion(id, panelVersion, 12*time.Second) {
+			writeJSON(w, map[string]interface{}{"ok": true, "updated": true, "version": panelVersion, "restarted": true})
+			return
+		}
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	if !s.waitNodeVersion(id, panelVersion, 15*time.Second) {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "به‌روزرسانی اجرا شد ولی نود تا ۱۵ ثانیه دوباره وصل نشد"})
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "updated": true, "version": panelVersion, "restarted": true})
+}
+
+// waitNodeVersion polls until node id is online again and reports want version.
+func (s *nodeV2Server) waitNodeVersion(id, want string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		s.hub.mu.Lock()
+		rec := s.hub.nodes[id]
+		_, online := s.hub.conns[id]
+		ver := ""
+		if rec != nil {
+			ver = rec.Version
+		}
+		s.hub.mu.Unlock()
+		if rec != nil && online && (want == "" || ver == want) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // POST /api/nodes/v2/clean-tunnels {id} -> {ok, cleaned:[...]}
 // Removes orphan jooony-owned tunnel units/files only (unit without meta).
 func (s *nodeV2Server) cleanTunnelsHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || !requireAuth(w, r) {
+	if r.Method != http.MethodPost {
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
+		return
+	}
+	if !requireAuth(w, r) {
 		return
 	}
 	id, ok := decodeNodeID(r)
 	if !ok {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
 		return
 	}
-	_, err := s.hub.Send(id, "clean_tunnels", nil)
+	if _, ok := s.requireNode(w, id); !ok {
+		return
+	}
+	if !s.hub.isOnline(id) {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrOffline})
+		return
+	}
+	data, err := s.hub.Send(id, "clean_tunnels", nil)
 	out := map[string]interface{}{"ok": err == nil}
 	if err != nil {
 		out["error"] = err.Error()
+	} else if data != nil {
+		for k, v := range data {
+			out[k] = v
+		}
+		out["ok"] = true
 	}
 	writeJSON(w, out)
+}
+
+// nodeV2APIRoutes is the single route table for the Node v2 API. Both the root
+// mux and the PANEL_PATH-prefixed handler use it, so a frontend button can
+// never hit an unregistered route (which fell through to the HTML page and
+// produced "Unexpected token '<', "<!DOCTYPE ..."").
+func nodeV2APIRoutes(s *nodeV2Server) map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"/api/nodes/v2/bootstrap":     s.bootstrapHandler,
+		"/api/nodes/v2/list":          s.listHandler,
+		"/api/nodes/v2/pairs":         s.pairHandler,
+		"/api/nodes/v2/remove":        s.removeHandler,
+		"/api/nodes/v2/ping":          s.pingHandler,
+		"/api/nodes/v2/edit":          s.editHandler,
+		"/api/nodes/v2/action":        s.actionHandler,
+		"/api/nodes/v2/update":        s.updateHandler,
+		"/api/nodes/v2/clean-tunnels": s.cleanTunnelsHandler,
+	}
+}
+
+// nodeV2JSONNotFound answers any unknown /api/nodes/v2/* request with JSON,
+// never the SPA HTML fallback.
+func nodeV2JSONNotFound(w http.ResponseWriter, r *http.Request) {
+	v2JSONError(w, http.StatusNotFound, "مسیر API نود یافت نشد")
+}
+
+// resolveV2Node finds a Node v2 record by id ("v2:<id>"/"node:<id>"/bare) or IP.
+func resolveV2Node(id, ip string) *nodeV2Record {
+	if globalNodeV2 == nil || globalNodeV2.hub == nil {
+		return nil
+	}
+	id = strings.TrimSpace(id)
+	id = strings.TrimPrefix(id, "v2:")
+	id = strings.TrimPrefix(id, "node:")
+	if id != "" {
+		if rec := globalNodeV2.hub.record(id); rec != nil {
+			return rec
+		}
+	}
+	if ip = strings.TrimSpace(ip); ip != "" {
+		return globalNodeV2.hub.byIP(ip)
+	}
+	return nil
+}
+
+// SetMeta updates editable role/quota fields on a registered Node v2 record.
+func (h *nodeV2Hub) SetMeta(id, role string, quotaGB *int) bool {
+	id = strings.TrimSpace(strings.TrimPrefix(id, "v2:"))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rec := h.nodes[id]
+	if rec == nil {
+		return false
+	}
+	if strings.TrimSpace(role) != "" {
+		rec.Role = normalizeRole(role)
+	}
+	if quotaGB != nil {
+		if *quotaGB < 0 {
+			*quotaGB = 0
+		}
+		rec.QuotaGB = *quotaGB
+	}
+	h.saveLocked()
+	return true
+}
+
+// normalizeRole maps both Persian and English role words to "iran"/"foreign".
+func normalizeRole(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "iran", "ایران", "ir", "inside":
+		return "iran"
+	case "foreign", "خارج", "abroad", "outside":
+		return "foreign"
+	}
+	return strings.ToLower(strings.TrimSpace(s))
 }
 
 // record returns a node record by id, or nil.
@@ -869,7 +1065,7 @@ func (s *nodeV2Hub) readLoop(c *nodeV2Conn) {
 // POST /api/nodes/v2/bootstrap {name} -> {token, command, ws_url, expires_in}
 func (s *nodeV2Server) bootstrapHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
 		return
 	}
 	if !requireAuth(w, r) {
@@ -901,7 +1097,7 @@ func (s *nodeV2Server) bootstrapHandler(w http.ResponseWriter, r *http.Request) 
 // GET /api/nodes/v2/list -> registered nodes with live online status
 func (s *nodeV2Server) listHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
 		return
 	}
 	if !requireAuth(w, r) {
@@ -914,7 +1110,7 @@ func (s *nodeV2Server) listHandler(w http.ResponseWriter, r *http.Request) {
 // drop any stored pairs that reference it.
 func (s *nodeV2Server) removeHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
 		return
 	}
 	if !requireAuth(w, r) {
@@ -924,11 +1120,11 @@ func (s *nodeV2Server) removeHandler(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.ID) == "" {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "id is required"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrBadReq})
 		return
 	}
 	if !s.hub.Remove(strings.TrimSpace(body.ID)) {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown node"})
+		writeJSON(w, map[string]interface{}{"ok": false, "error": v2ErrNoNode})
 		return
 	}
 	removed := s.orch.DeletePairsForNode(strings.TrimSpace(body.ID))
@@ -939,7 +1135,7 @@ func (s *nodeV2Server) removeHandler(w http.ResponseWriter, r *http.Request) {
 // Mother-owned pair. op = create|apply|status|ping|action|delete.
 func (s *nodeV2Server) pairHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		v2JSONError(w, http.StatusMethodNotAllowed, v2ErrMethod)
 		return
 	}
 	if !requireAuth(w, r) {

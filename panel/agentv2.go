@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -269,6 +270,56 @@ func agentDefaultExec(cmd string, payload map[string]interface{}) (map[string]in
 		return agentRestartAgent()
 	case "clean_tunnels":
 		return agentCleanTunnels()
+	case "tuning_status":
+		return tuningStatus(defaultTunerPaths(), defaultTunerOps(), 0), nil
+	case "tuning_apply":
+		if !isLiveServer() {
+			return nil, fmt.Errorf("tuning apply is only allowed on a live node")
+		}
+		rtt := 0.0
+		if v, ok := payload["rtt_ms"].(float64); ok {
+			rtt = v
+		}
+		st, err := tuningApplyWithRTT(defaultTunerPaths(), defaultTunerOps(), 0, rtt)
+		if err != nil {
+			return nil, err
+		}
+		if st == nil {
+			st = map[string]interface{}{}
+		}
+		st["ok"] = true
+		return st, nil
+	case "tuning_rollback":
+		if !isLiveServer() {
+			return nil, fmt.Errorf("tuning rollback is only allowed on a live node")
+		}
+		st, err := tuningRollback(defaultTunerPaths(), defaultTunerOps())
+		if err != nil {
+			return nil, err
+		}
+		if st == nil {
+			st = map[string]interface{}{}
+		}
+		st["ok"] = true
+		return st, nil
+	case "probe_pair":
+		ip := strings.TrimSpace(asStr(payload["target_ip"]))
+		if net.ParseIP(ip) == nil {
+			return nil, fmt.Errorf("invalid target_ip")
+		}
+		port := 443
+		switch v := payload["target_port"].(type) {
+		case float64:
+			port = int(v)
+		case int:
+			port = v
+		case int64:
+			port = int(v)
+		}
+		if port < 1 || port > 65535 {
+			port = 443
+		}
+		return measurePathToTarget(ip, port, defaultPathProbeDeps()), nil
 	case "apply":
 		return agentApply(engine, id, payload)
 	case "delete":
@@ -447,6 +498,15 @@ func agentTelemetry() map[string]interface{} {
 		"ram_total_mb": totalKB / 1024,
 		"uptime":       getUptime(),
 	}
+	// Per-agent traffic totals (delta-accumulated in panel.conf) so Mother can
+	// aggregate ONLY Iran-tagged servers on the dashboard slim bar (v2.1.3).
+	_ = os.MkdirAll(sbDir(), 0755)
+	ns := netStats()
+	out["iface"] = ns["iface"]
+	out["tx_bytes"] = ns["tx_total"]
+	out["rx_bytes"] = ns["rx_total"]
+	out["tx_total"] = ns["tx_total"]
+	out["rx_total"] = ns["rx_total"]
 	if totalKB > 0 {
 		out["ram_used_pct"] = math.Round(float64(usedKB)*100/float64(totalKB)*10) / 10
 	}
@@ -456,14 +516,64 @@ func agentTelemetry() map[string]interface{} {
 	return out
 }
 
-// agentUpdate replaces the running panel/agent binary in place using the safe
-// swap logic: download to <exe>.new, verify ELF, rename over the running
-// binary (the running process keeps the old inode on Linux), then restart
-// jooony-agent.service so the new binary takes over. Config and tunnels are
+// atomicSwapBinary replaces target with data without ever opening the
+// running binary for writing (so "Text file busy"/ETXTBSY cannot happen):
+// write a temp file in the same directory, chmod 0755, save the current
+// target as target.bak, then rename(2) the temp file over target. The old
+// inode stays alive for the running process until it exits/restarts.
+func atomicSwapBinary(target string, data []byte) error {
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".jooony-panel-new-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0755); err != nil {
+		return err
+	}
+	if old, err := os.ReadFile(target); err == nil {
+		if err := os.WriteFile(target+".bak", old, 0755); err != nil {
+			return fmt.Errorf("backup failed: %w", err)
+		}
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		return fmt.Errorf("atomic replace failed: %w", err)
+	}
+	cleanup = false
+	return nil
+}
+
+// agentUpdate replaces the running panel/agent binary in place atomically
+// (temp file in same dir + .bak + rename), then restarts jooony-agent.service
+// asynchronously so the RPC reply reaches Mother first. Config and tunnels are
 // never touched.
 func agentUpdate(payload map[string]interface{}) (map[string]interface{}, error) {
 	if !isLiveServer() {
 		return map[string]interface{}{"updated": false, "dry_run": true}, nil
+	}
+	ver := strings.TrimSpace(asStr(payload["version"]))
+	if ver == "" {
+		ver = panelVersion
 	}
 	url := strings.TrimSpace(asStr(payload["url"]))
 	if url == "" {
@@ -495,14 +605,18 @@ func agentUpdate(payload map[string]interface{}) (map[string]interface{}, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(exe+".new", b, 0755); err != nil {
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	if err := atomicSwapBinary(exe, b); err != nil {
 		return nil, err
 	}
-	if err := os.Rename(exe+".new", exe); err != nil {
-		return nil, err
-	}
-	_ = exec.Command("systemctl", "restart", "jooony-agent.service").Run()
-	return map[string]interface{}{"updated": true, "version": panelVersion, "arch": runtime.GOARCH}, nil
+	// Restart after a short delay so this RPC reply is flushed to Mother first.
+	go func() {
+		time.Sleep(700 * time.Millisecond)
+		_ = exec.Command("systemctl", "restart", "jooony-agent.service").Run()
+	}()
+	return map[string]interface{}{"updated": true, "version": ver, "arch": runtime.GOARCH, "restarting": true}, nil
 }
 
 // agentRestartAgent restarts the local jooony-agent.service unit cleanly.
@@ -510,10 +624,13 @@ func agentRestartAgent() (map[string]interface{}, error) {
 	if !isLiveServer() {
 		return nil, fmt.Errorf("not a live server")
 	}
-	if out, err := systemctlWithTimeout(20*time.Second, "restart", "jooony-agent.service"); err != nil {
-		return nil, fmt.Errorf("restart failed: %s", strings.TrimSpace(string(out)))
-	}
-	return map[string]interface{}{"restarted": true}, nil
+	// Restart asynchronously so the RPC reply reaches Mother before systemd
+	// kills this process (otherwise the UI shows a bogus disconnect error).
+	go func() {
+		time.Sleep(700 * time.Millisecond)
+		_, _ = systemctlWithTimeout(20*time.Second, "restart", "jooony-agent.service")
+	}()
+	return map[string]interface{}{"restarted": true, "restarting": true}, nil
 }
 
 // agentCleanTunnels removes orphan jooony-owned tunnel units/files only: a

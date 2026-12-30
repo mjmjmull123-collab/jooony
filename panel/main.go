@@ -73,7 +73,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "2.1.2"
+const panelVersion = "2.1.3"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -816,6 +816,9 @@ func netStats() map[string]interface{} {
 		"rx_rate":  int64(0),
 		"tx_rate":  int64(0),
 	}
+	// v2.1.3: Iran-only aggregate for the dashboard slim bar. Always present so
+	// the UI never falls back to showing Mother's local eth0 totals.
+	defer func() { out["iran"] = iranTrafficSummary() }()
 	b, err := os.ReadFile("/proc/net/dev")
 	if err != nil {
 		return out
@@ -888,8 +891,87 @@ func netStats() map[string]interface{} {
 	lines = panelConfSet(lines, "NET_TX_TIME", strconv.FormatInt(now, 10))
 	lines = panelConfSet(lines, "NET_RX_TOTAL", strconv.FormatInt(totalRx, 10))
 	lines = panelConfSet(lines, "NET_TX_TOTAL", strconv.FormatInt(totalTx, 10))
+	_ = os.MkdirAll(filepath.Dir(panelConfPath()), 0755)
 	_ = writePanelConf(lines)
 	return out
+}
+
+// iranTrafficSummary aggregates TX/RX/quota ONLY over servers tagged "iran"
+// (legacy nodes.json + Node v2 records). With zero Iran servers it returns
+// zeroes and an empty iface, so Mother's own traffic never leaks into the
+// "مصرف سرورهای ایران" slim bar.
+func iranTrafficSummary() map[string]interface{} {
+	count := 0
+	var tx, rx int64
+	var quota float64
+	iface := ""
+	res := readServers()
+	if nodes, ok := res["nodes"].([]map[string]interface{}); ok {
+		for _, n := range nodes {
+			if normalizeRole(nodeStr(n, "role")) != "iran" {
+				continue
+			}
+			count++
+			tx += int64(nodeMetric(n, "tx_bytes"))
+			rx += int64(nodeMetric(n, "rx_bytes"))
+			if q := nodeMetric(n, "quota_gb"); q > 0 {
+				quota += q
+			}
+		}
+	}
+	if globalNodeV2 != nil && globalNodeV2.hub != nil {
+		hub := globalNodeV2.hub
+		hub.mu.Lock()
+		for _, rec := range hub.nodes {
+			if rec.Role != "iran" {
+				continue
+			}
+			count++
+			if rec.Telemetry != nil {
+				if v := metricFloat(rec.Telemetry["tx_bytes"]); v > 0 {
+					tx += int64(v)
+				}
+				if v := metricFloat(rec.Telemetry["rx_bytes"]); v > 0 {
+					rx += int64(v)
+				}
+				if iface == "" {
+					if s, ok := rec.Telemetry["iface"].(string); ok && s != "" {
+						iface = s
+					}
+				}
+			}
+			if rec.QuotaGB > 0 {
+				quota += float64(rec.QuotaGB)
+			}
+		}
+		hub.mu.Unlock()
+	}
+	if count == 0 {
+		iface = ""
+	}
+	return map[string]interface{}{
+		"servers":        count,
+		"tx_total":       tx,
+		"rx_total":       rx,
+		"quota_total_gb": quota,
+		"iface":          iface,
+	}
+}
+
+func metricFloat(v interface{}) float64 {
+	switch x := v.(type) {
+	case float64:
+		return x
+	case int:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case string:
+		var f float64
+		fmt.Sscanf(x, "%f", &f)
+		return f
+	}
+	return 0
 }
 
 func panelConfGetI(key string, def int) int {
@@ -1455,6 +1537,9 @@ func apiUpdateApplyHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "chmod failed: " + err.Error()})
 		return
+	}
+	if old, e := os.ReadFile(exe); e == nil {
+		_ = os.WriteFile(exe+".bak", old, 0755)
 	}
 	if err := os.Rename(newPath, exe); err != nil {
 		_ = os.Remove(newPath)
@@ -2898,28 +2983,45 @@ func apiServerUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	var p struct {
 		ID      string `json:"id"`
 		Role    string `json:"role"`
-		QuotaGB int    `json:"quota_gb"`
+		QuotaGB *int   `json:"quota_gb"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil || p.ID == "" {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "bad request"})
 		return
+	}
+	role := ""
+	if strings.TrimSpace(p.Role) != "" {
+		role = normalizeRole(p.Role)
+		if role != "iran" && role != "foreign" {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "نقش نامعتبر است"})
+			return
+		}
 	}
 	res := readServers()
 	nodes := res["nodes"].([]map[string]interface{})
 	found := false
 	for _, n := range nodes {
 		if nodeStr(n, "id") == p.ID {
-			if p.Role != "" {
-				n["role"] = p.Role
+			if role != "" {
+				n["role"] = role
 			}
-			if p.QuotaGB >= 0 {
-				n["quota_gb"] = p.QuotaGB
+			if p.QuotaGB != nil {
+				q := *p.QuotaGB
+				if q < 0 {
+					q = 0
+				}
+				n["quota_gb"] = q
 			}
 			found = true
 			break
 		}
 	}
 	if !found {
+		// Node v2 records live in the v2 hub, not nodes.json.
+		if globalNodeV2 != nil && globalNodeV2.hub.SetMeta(p.ID, role, p.QuotaGB) {
+			writeJSON(w, map[string]interface{}{"ok": true, "v2": true})
+			return
+		}
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
 		return
 	}
@@ -3201,11 +3303,13 @@ func main() {
 	// Node v2 control plane (reverse WebSocket agent transport).
 	nodeV2Srv := newNodeV2Server(filepath.Join(sbDir(), "nodev2"))
 	globalNodeV2 = nodeV2Srv
+	v2API := nodeV2APIRoutes(nodeV2Srv)
 	mux.HandleFunc("/node/v2/ws", nodeV2Srv.wsHandler)
-	mux.HandleFunc("/api/nodes/v2/bootstrap", nodeV2Srv.bootstrapHandler)
-	mux.HandleFunc("/api/nodes/v2/list", nodeV2Srv.listHandler)
-	mux.HandleFunc("/api/nodes/v2/pairs", nodeV2Srv.pairHandler)
-	mux.HandleFunc("/api/nodes/v2/remove", nodeV2Srv.removeHandler)
+	for p, h := range v2API {
+		mux.HandleFunc(p, h)
+	}
+	// Any unknown /api/nodes/v2/* path must answer JSON, never the HTML SPA.
+	mux.HandleFunc("/api/nodes/v2/", nodeV2JSONNotFound)
 
 	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
 	pp := os.Getenv("PANEL_PATH")
@@ -3240,6 +3344,14 @@ func main() {
 						return
 					}
 					panelPage(w, r)
+					return
+				}
+				if strings.HasPrefix(sub, "api/nodes/v2/") {
+					if h, ok := v2API["/"+sub]; ok {
+						h(w, r)
+						return
+					}
+					nodeV2JSONNotFound(w, r)
 					return
 				}
 				switch sub {
@@ -3327,16 +3439,6 @@ func main() {
 					apiTuningHandler(w, r)
 				case "install-node.sh":
 					apiInstallNodeScriptHandler(w, r)
-				case "node/v2/ws":
-					nodeV2Srv.wsHandler(w, r)
-				case "api/nodes/v2/bootstrap":
-					nodeV2Srv.bootstrapHandler(w, r)
-				case "api/nodes/v2/list":
-					nodeV2Srv.listHandler(w, r)
-				case "api/nodes/v2/pairs":
-					nodeV2Srv.pairHandler(w, r)
-				case "api/nodes/v2/remove":
-					nodeV2Srv.removeHandler(w, r)
 				case "download/jooony-panel-linux-amd64", "download/jooony-panel-linux-arm64":
 					apiDownloadBinaryHandler(w, r, strings.TrimPrefix(sub, "download/jooony-panel-linux-"))
 				case "api/restore":

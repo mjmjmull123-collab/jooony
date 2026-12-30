@@ -971,6 +971,7 @@ func tuningChecklist(ops tunerOps, paths tuningPaths, prof tuningProfile, ramMB 
 type tuningTarget struct {
 	Local bool
 	Node  map[string]interface{}
+	V2ID  string
 	Label string
 }
 
@@ -979,8 +980,18 @@ func resolveTuningTarget(nodeID string) (tuningTarget, string) {
 	if nodeID == "" || nodeID == selfNodeID || nodeID == "local" {
 		return tuningTarget{Local: true, Label: "local"}, ""
 	}
+	// Node v2 ids arrive as "v2:<id>" (UI) or a bare hub id.
+	if strings.HasPrefix(nodeID, "v2:") || strings.HasPrefix(nodeID, "node:") {
+		if rec := resolveV2Node(nodeID, ""); rec != nil {
+			return tuningTarget{V2ID: rec.ID, Label: nodeID}, ""
+		}
+		return tuningTarget{}, "node not found: " + nodeID
+	}
 	node := findRegisteredNode(nodeID, "")
 	if node == nil {
+		if rec := resolveV2Node(nodeID, ""); rec != nil {
+			return tuningTarget{V2ID: rec.ID, Label: "v2:" + rec.ID}, ""
+		}
 		return tuningTarget{}, "node not found: " + nodeID
 	}
 	if isSelfNode(node) {
@@ -1013,6 +1024,23 @@ func apiTuningHandler(w http.ResponseWriter, r *http.Request) {
 		payload := map[string]interface{}{}
 		if action == "apply" && body.RTTMs > 0 {
 			payload["rtt_ms"] = body.RTTMs
+		}
+		if target.V2ID != "" {
+			if globalNodeV2 == nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": "node v2 hub not ready"})
+				return
+			}
+			j, err := globalNodeV2.hub.Send(target.V2ID, "tuning_"+action, payload)
+			if err != nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				return
+			}
+			if j == nil {
+				j = map[string]interface{}{}
+			}
+			j["via"] = "node"
+			writeJSON(w, j)
+			return
 		}
 		j, errStr := nodePostJSON(target.Node, "/api/tuning/"+action, payload)
 		if errStr != "" {

@@ -218,11 +218,16 @@ input::placeholder,textarea::placeholder{color:#9A9389}
 .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
 .g3{grid-template-columns:repeat(2,minmax(0,1fr))}
 .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
-.srv-grid{grid-template-columns:1fr}
+.srv-grid,.grid.srv-grid{grid-template-columns:1fr}
 @media (min-width:768px){
-  .srv-grid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .srv-grid,.grid.srv-grid{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
   .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
   .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (min-width:1200px){
+  /* Server cards (legacy + Node v2) fill rows evenly: no skinny 4-col squeeze,
+     no stretch past the grid. */
+  .srv-grid,.grid.srv-grid{grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start}
 }
 .card{
   background:var(--card);
@@ -767,7 +772,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.2</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.3</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -1599,7 +1604,7 @@ var I18N = {
     stUpdateMirrorDown:"سرور به‌روزرسانی گیت‌هاب در دسترس نیست",
     srvTx:"آپلود", srvRx:"دانلود", srvTxRx:"آپلود/دانلود",
     v2Cpu:"بار CPU", v2Ram:"رم", v2Disk:"دیسک", v2Uptime:"آپ‌تایم",
-    v2Ping:"پینگ", v2Edit:"ویرایش", v2RestartSvc:"ریستارت سرویس", v2UpdateNode:"به‌روزرسانی نود", v2CleanOrphans:"پاک‌سازی سرگردان", roleEdit:"✎", roleChangePrompt:"نقعه سرور (ایران / خارج):", roleInvalid:"نقعه نامعتبر", srvQuota:"سقف ترافیک", srvQuotaEdit:"ویرایش سقف", srvQuotaReset:"ریست ماهانه", dashSlimDetails:"مشاهده جزئیات ←", dashSlimReset:"ریست ماهانه", netResetConfirm:"آمار ترافیک جمع‌آوری شده به صفر بازنشانی شود؟", netResetDone:"بازنشانی شد", v2OldAgent:"این نود روی نسخه v2.0.0 قدیمی است و به‌روزرسانی راه‌ راه RPC را پشتیبانی نمی‌کند. یک بار روی همان نود `panel/update.sh` را اجرا کنید، سپس دوباره به‌روزرسانی را امتحان کنید.",
+    v2Ping:"پینگ", v2Edit:"ویرایش", v2RestartSvc:"ریستارت سرویس", v2UpdateNode:"به‌روزرسانی نود", v2CleanOrphans:"پاک‌سازی سرگردان", roleEdit:"✎", roleChangePrompt:"نقش سرور (ایران / خارج):", roleInvalid:"نقش نامعتبر", srvQuota:"سقف ترافیک", srvQuotaEdit:"ویرایش سقف", srvQuotaReset:"ریست ماهانه", dashSlimDetails:"مشاهده جزئیات ←", dashSlimReset:"ریست ماهانه", netResetConfirm:"آمار ترافیک جمع‌آوری شده به صفر بازنشانی شود؟", netResetDone:"بازنشانی شد", dashSlimNoIran:"سرور ایران ثبت نشده", v2Updated:"به‌روزرسانی شد", v2UpdatingWait:"به‌روزرسانی شد — در انتظار اتصال مجدد…", v2OldAgent:"این نود روی نسخه v2.0.0 قدیمی است و به‌روزرسانی راه‌ راه RPC را پشتیبانی نمی‌کند. یک بار روی همان نود `panel/update.sh` را اجرا کنید، سپس دوباره به‌روزرسانی را امتحان کنید.",
     v2Ok:"انجام شد", v2PingOk:"پینگ", v2EditName:"نام نمایشگاهی جدید:",
     v2RestartConfirm:"سرویس agent روی این نود دوباره راه‌اندازی شود؟",
     v2UpdateConfirm:"نود به آخرین نسخه به‌روزرسانی شود؟ فقط باینری تغییر می‌کند؛ کانفیگ و تانل‌ها دست‌نخورده می‌مانند.",
@@ -1800,7 +1805,7 @@ var I18N = {
     stUpdateMirrorDown:"Update server unreachable",
     srvTx:"Upload", srvRx:"Download", srvTxRx:"Upload/Download",
     v2Cpu:"CPU load", v2Ram:"RAM", v2Disk:"Disk", v2Uptime:"Uptime",
-    v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans", roleEdit:"✎", roleChangePrompt:"Server role (Iran / Foreign):", roleInvalid:"Invalid role", srvQuota:"Traffic quota", srvQuotaEdit:"Edit quota", srvQuotaReset:"Monthly reset", dashSlimDetails:"Show details ←", dashSlimReset:"Monthly reset", netResetConfirm:"Reset accumulated traffic stats to zero?", netResetDone:"Reset", v2OldAgent:"This node runs v2.0.0 and does not support node_update RPC yet. Run `panel/update.sh` on that node once, then retry the update.",
+    v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans", roleEdit:"✎", roleChangePrompt:"Server role (Iran / Foreign):", roleInvalid:"Invalid role", srvQuota:"Traffic quota", srvQuotaEdit:"Edit quota", srvQuotaReset:"Monthly reset", dashSlimDetails:"Show details ←", dashSlimReset:"Monthly reset", netResetConfirm:"Reset accumulated traffic stats to zero?", netResetDone:"Reset", dashSlimNoIran:"No Iran server registered", v2Updated:"Updated", v2UpdatingWait:"Updated — waiting for reconnect…", v2OldAgent:"This node runs v2.0.0 and does not support node_update RPC yet. Run `panel/update.sh` on that node once, then retry the update.",
     v2Ok:"Done", v2PingOk:"Ping", v2EditName:"New display name:",
     v2RestartConfirm:"Restart the agent service on this node?",
     v2UpdateConfirm:"Update node to latest panel version? Only the binary changes; config and tunnels stay untouched.",
@@ -2624,7 +2629,7 @@ document.querySelectorAll(".tab").forEach(function(t){
     if(tab === "settings"){ checkUpdate(); loadTuningTargets(); loadSettings(); }
     if(tab === "core"){ loadCore(); }
     if(tab === "servers"){ loadServers(); }
-    if(tab === "overview"){ loadDashNodes(); loadSNI(); refreshTunnel(); loadTunnels(); loadJCTunnels(); renderDashServersGrid(); renderRoads(); renderUnifiedList(); }
+    if(tab === "overview"){ loadDashNodes(); if(typeof loadV2Nodes === "function") loadV2Nodes(); loadSNI(); refreshTunnel(); loadTunnels(); loadJCTunnels(); renderDashServersGrid(); renderRoads(); renderUnifiedList(); }
     if(tab === "reports"){ renderReports(); loadLogs(); loadTunnels(); loadSNI(); loadDashNodes(); }
   });
 });
@@ -2938,7 +2943,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.1.2";
+var panelVersion = "2.1.3";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -4876,10 +4881,13 @@ function loadTxRxStats(){
   .then(function(j){
     if(!j) return;
     var d = I18N[lang] || {};
-    var txTotal = Number(j.tx_total || 0);
-    var rxTotal = Number(j.rx_total || 0);
-    var txRate = Number(j.tx_rate || 0);
-    var rxRate = Number(j.rx_rate || 0);
+    // v2.1.3: strictly Iran-tagged servers only (legacy + Node v2), aggregated
+    // server-side. Never fall back to Mother's local eth0 totals.
+    var ir = (j && j.iran) || {};
+    var nIran = Number(ir.servers || 0);
+    var txTotal = nIran > 0 ? Number(ir.tx_total || 0) : 0;
+    var rxTotal = nIran > 0 ? Number(ir.rx_total || 0) : 0;
+    var quotaTotal = Number(ir.quota_total_gb || 0);
     var grand = txTotal + rxTotal;
     var txPct = grand ? Math.round(100 * txTotal / grand) : 0;
     var rxPct = grand ? Math.round(100 * rxTotal / grand) : 0;
@@ -4894,16 +4902,29 @@ function loadTxRxStats(){
     if(elRx) elRx.textContent = fmtBytes(rxTotal);
     if(elTxBar) elTxBar.style.width = txPct + "%";
     if(elRxBar) elRxBar.style.width = rxPct + "%";
-    if(elIface) elIface.textContent = "رابط: " + (j.iface || "—");
-    if(elMsg){
-      var thr = _netThreshold != null ? _netThreshold : 90;
-      if(txPct >= thr){ elMsg.textContent = d.netWarn || "هشدار آپلود نوسان‌ناپذیر"; elMsg.style.color = "var(--warn)"; }
-      else { elMsg.textContent = ""; }
+    if(elCount) elCount.textContent = nIran + " " + (lang === "fa" ? "سرور" : "servers");
+    if(elIface){
+      if(nIran > 0){ elIface.style.display = ""; elIface.textContent = (lang === "fa" ? "رابط: " : "Interface: ") + (ir.iface || "—"); }
+      else { elIface.style.display = "none"; elIface.textContent = ""; }
     }
-    if(elCount){
-      var n = 0;
-      (_serversCache || []).forEach(function(s){ if(s && s.role === "iran") n++; });
-      elCount.textContent = n + " سرور";
+    var qBox = document.getElementById("dashSlimQuota");
+    if(qBox){
+      if(nIran > 0 && quotaTotal > 0){
+        qBox.style.display = "";
+        var usedGb = (txTotal + rxTotal) / (1024*1024*1024);
+        var qPctSlim = Math.min(100, Math.round(100 * usedGb / quotaTotal));
+        var qu = document.getElementById("dashSlimQuotaUsed"); if(qu) qu.textContent = usedGb.toFixed(2);
+        var qt = document.getElementById("dashSlimQuotaTotal"); if(qt) qt.textContent = quotaTotal.toFixed(0);
+        var qb = document.getElementById("dashSlimQuotaBar"); if(qb){ qb.style.width = qPctSlim + "%"; }
+      } else { qBox.style.display = "none"; }
+    }
+    if(elMsg){
+      if(nIran === 0){ elMsg.textContent = d.dashSlimNoIran || "سرور ایران ثبت نشده"; elMsg.style.color = "var(--muted)"; }
+      else {
+        var thr = _netThreshold != null ? _netThreshold : 90;
+        if(txPct >= thr){ elMsg.textContent = d.netWarn || "هشدار آپلود نوسان‌ناپذیر"; elMsg.style.color = "var(--warn)"; }
+        else { elMsg.textContent = ""; }
+      }
     }
   }).catch(function(){});
 }
@@ -4934,17 +4955,30 @@ function resetNetStats(){
 
 function editServerRole(id, btn){
   var d = I18N[lang] || {};
-  var cur = btn.parentElement.querySelector('.srv-role').textContent.trim();
-  var next = cur === d.roleIran ? d.roleForeign : d.roleIran;
-  var p = prompt(d.roleChangePrompt || "نقعه سرور (ایران / خارج):", cur);
+  var roleEl = (btn && btn.closest) ? btn.closest('.srv-role') : (btn ? btn.parentElement : null);
+  var curRole = roleEl ? String(roleEl.getAttribute('data-role') || '') : '';
+  var curTxt = curRole === 'iran' ? (d.roleIran || 'ایران') : (curRole === 'foreign' ? (d.roleForeign || 'خارج') : '');
+  var p = prompt(d.roleChangePrompt || 'نقش سرور (ایران / خارج):', curTxt);
   if(p === null) return;
   p = p.trim();
-  if(p !== "ایران" && p !== "خارج"){ alert(d.roleInvalid || "نقعه نامعتبر"); return; }
-  fetch("/api/server/update", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:id, role:p})})
+  var low = p.toLowerCase();
+  var val = '';
+  if(p === d.roleIran || p === 'ایران' || low === 'iran' || low === 'ir') val = 'iran';
+  else if(p === d.roleForeign || p === 'خارج' || low === 'foreign' || low === 'abroad') val = 'foreign';
+  if(!val){ alert(d.roleInvalid || 'نقش نامعتبر'); return; }
+  fetch("/api/server/update", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:id, role:val})})
   .then(function(r){ return r.json(); })
   .then(function(j){
-    if(j && j.ok){ btn.parentElement.querySelector('.srv-role').textContent = p; btn.parentElement.querySelector('.srv-role').className = "srv-role " + (p === "iran" ? "iran" : "foreign"); loadServers(); }
-    else { alert((j && j.error) || "خطا"); }
+    if(j && j.ok){
+      if(roleEl){
+        roleEl.className = "srv-role " + val;
+        roleEl.setAttribute('data-role', val);
+        var t = roleEl.querySelector('.role-txt');
+        if(t) t.textContent = val === 'iran' ? (d.roleIran || 'ایران') : (d.roleForeign || 'خارج');
+      }
+      if(typeof loadServers === "function") loadServers();
+      if(typeof loadV2Nodes === "function") loadV2Nodes();
+    } else { alert((j && j.error) || "خطا"); }
   }).catch(function(){ alert("خطا"); });
 }
 
@@ -4957,7 +4991,7 @@ function saveServerQuota(id){
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(msg){
-      if(j && j.ok){ msg.textContent = "ذخیره شد"; msg.style.color = "var(--ok)"; loadServers(); }
+      if(j && j.ok){ msg.textContent = "ذخیره شد"; msg.style.color = "var(--ok)"; if(typeof loadServers === "function") loadServers(); if(typeof loadV2Nodes === "function") loadV2Nodes(); }
       else { msg.textContent = (j && j.error) || "خطا"; msg.style.color = "var(--bad)"; }
     }
   }).catch(function(){ if(msg){ msg.textContent = "error"; msg.style.color = "var(--bad)"; } });
@@ -4970,7 +5004,7 @@ function resetServerQuota(id){
   .then(function(r){ return r.json(); })
   .then(function(j){
     if(msg){
-      if(j && j.ok){ msg.textContent = "بازنشانی شد"; msg.style.color = "var(--ok)"; var inp = document.getElementById("srvQuota_" + id); if(inp) inp.value = "0"; loadServers(); }
+      if(j && j.ok){ msg.textContent = "بازنشانی شد"; msg.style.color = "var(--ok)"; var inp = document.getElementById("srvQuota_" + id); if(inp) inp.value = "0"; if(typeof loadServers === "function") loadServers(); if(typeof loadV2Nodes === "function") loadV2Nodes(); }
       else { msg.textContent = (j && j.error) || "خطا"; msg.style.color = "var(--bad)"; }
     }
   }).catch(function(){ if(msg){ msg.textContent = "error"; msg.style.color = "var(--bad)"; } });
@@ -5569,7 +5603,7 @@ function renderServers(nodes){
       '<span>⚠ ' + esc(d.srvVersionWarn || "برخی نودها روی نسخه قدیمی‌تر هستند — برای جلوگیری از ناسازگاری به‌روزرسانی کنید") + ' (' + esc(outdated.map(function(n){ return n.name || n.id; }).join(", ")) + ')</span>' +
       '<button class="btn" style="width:auto;height:34px;margin:0" onclick="updateAllNodes()">' + esc(d.srvUpdateAll || "به‌روزرسانی همه نودها") + '</button></div>';
   }
-  var html = banner + '<div class="grid g4 srv-grid">';
+  var html = banner + '<div class="grid srv-grid">';
   nodes.forEach(function(n){
     var safeId = String(n.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
     var safeName = String(n.name || n.id || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
@@ -5596,7 +5630,7 @@ function renderServers(nodes){
     if(diskPctNum == null && n.is_self && lastData && lastData.stats && lastData.stats.disk_used_pct != null) diskPctNum = Number(lastData.stats.disk_used_pct);
     html += '<div class="card srv-card" data-node="' + esc(n.id || "") + '">';
     html += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:16px">' + esc(n.name || n.id) + '</div>';
-    html += '<div class="dash-meta" style="margin-top:4px"><span class="srv-role ' + roleCls + '">' + esc(roleTxt) + roleEdit + '</span>';
+    html += '<div class="dash-meta" style="margin-top:4px"><span class="srv-role ' + roleCls + '" data-role="' + esc(n.role || "") + '"><span class="role-txt">' + esc(roleTxt) + '</span>' + roleEdit + '</span>';
     html += '<span class="srv-status ' + statusCls + '">' + esc(statusTxt) + esc(rttTxt) + '</span></div></div>';
     var tuneChip = '<span class="chip ' + (n.tuning_tuned === true ? "ok" : "") + '">' + esc(n.tuning_tuned === true ? (d.tuningChipTuned || "بهینه") : (d.tuningChipDefault || "پیش‌فرض")) + (n.tuning_tier ? (" · " + esc(String(n.tuning_tier).toUpperCase())) : "") + '</span>';
     html += tuneChip + '</div>';
@@ -5664,6 +5698,7 @@ function tuningMsg(text, isErr){
 }
 var _tuningProbe = {source_id: null, rtt_ms: 0, res: null};
 function fillTuningProbeSelects(nodes, d){
+  d = d || I18N[lang] || {};
   var src = document.getElementById("tuningProbeSrc");
   var dst = document.getElementById("tuningProbeDst");
   if(!src || !dst) return;
@@ -5674,7 +5709,7 @@ function fillTuningProbeSelects(nodes, d){
   (nodes || []).forEach(function(n){
     if(!n || n.is_self === true || String(n.id) === "self" || !n.id) return;
     var role = n.role === "iran" ? (d.roleIran || "Iran") : (n.role === "foreign" ? (d.roleForeign || "Foreign") : "");
-    var lbl = (n.name || n.id) + (role ? " · " + role : "");
+    var lbl = (n.name || n.id) + (role ? " · " + role : "") + (n.is_v2 ? " · Node v2" : "");
     srcOpts += '<option value="' + esc(n.id) + '">' + esc(lbl) + '</option>';
     dstOpts += '<option value="' + esc(n.id) + '">' + esc(lbl + (n.ip ? " (" + n.ip + ")" : "")) + '</option>';
   });
@@ -5771,21 +5806,28 @@ function renderTuningProbe(j){
 function loadTuningTargets(){
   var sel = document.getElementById("tuningTarget");
   var d = I18N[lang];
-  fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
-  .then(function(r){ return r.json(); })
-  .then(function(j){
+  Promise.all([
+    fetch("/api/servers", {credentials:"same-origin", cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return {nodes:[]}; }),
+    fetch("/api/nodes/v2/list", {credentials:"same-origin", cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return {nodes:[]}; })
+  ])
+  .then(function(res){
+    var legacy = (res[0] && res[0].nodes) || [];
+    var v2 = ((res[1] && res[1].nodes) || []).map(function(n){
+      return {id: "v2:" + n.id, name: n.name || n.id, ip: n.ip || "", role: n.role || "", is_v2: true, online: n.online === true};
+    });
+    var all = legacy.concat(v2);
     if(sel){
       var cur = sel.value || "";
       var opts = '<option value="">' + esc(d.tuningMain || "Main server") + '</option>';
-      ((j && j.nodes) || []).forEach(function(n){
+      all.forEach(function(n){
         if(!n || n.is_self === true || String(n.id) === "self" || !n.id) return;
         var role = n.role === "iran" ? (d.roleIran || "Iran") : (n.role === "foreign" ? (d.roleForeign || "Foreign") : "");
-        opts += '<option value="' + esc(n.id) + '">' + esc((n.name || n.id) + (role ? " · " + role : "")) + '</option>';
+        opts += '<option value="' + esc(n.id) + '">' + esc((n.name || n.id) + (role ? " · " + role : "") + (n.is_v2 ? " · Node v2" : "")) + '</option>';
       });
       sel.innerHTML = opts;
       if(cur && sel.querySelector('option[value="' + String(cur).replace(/"/g, '\\\\"') + '"]')) sel.value = cur;
     }
-    fillTuningProbeSelects((j && j.nodes) || [], d);
+    fillTuningProbeSelects(all, d);
     loadTuningStatus();
   }).catch(function(){ loadTuningStatus(); });
 }
@@ -6248,6 +6290,7 @@ function v2SetNodes(list){
   _v2ByIp = {};
   _v2Nodes.forEach(function(n){ if(n && n.ip) _v2ByIp[String(n.ip)] = String(n.id); });
   renderV2Nodes();
+  if(typeof renderDashServersGrid === "function") renderDashServersGrid();
 }
 function v2NodeCardHtml(n){
   var d = I18N[lang] || {};
@@ -6259,9 +6302,13 @@ function v2NodeCardHtml(n){
   var cpu = (n && n.cpu_load != null) ? Number(n.cpu_load).toFixed(2) : null;
   var ram = (n && n.ram_used_pct != null) ? Number(n.ram_used_pct).toFixed(1) + "%" : null;
   var disk = (n && n.disk_used_pct != null) ? Number(n.disk_used_pct).toFixed(1) + "%" : null;
+  var role = String((n && n.role) || "");
+  var roleCls = role === "iran" ? "iran" : (role === "foreign" ? "foreign" : "");
+  var roleTxt = role === "iran" ? (d.roleIran || "ایران") : (role === "foreign" ? (d.roleForeign || "خارج") : (d.roleUnknown || "نامشخص"));
+  var rolePill = '<span class="srv-role ' + roleCls + '" data-role="' + esc(role) + '"><span class="role-txt">' + esc(roleTxt) + '</span> <button class="svc-btn" style="font-size:10px;padding:2px 6px;margin-left:4px" onclick="editServerRole(\'' + v2Safe(id) + '\',this)">' + esc(d.roleEdit || "✎") + '</button></span>';
   var h = '<div class="card srv-card" data-v2node="' + esc(id) + '" dir="rtl">';
   h += '<div class="node-head"><div style="min-width:0"><div class="big" style="font-size:16px">' + esc((n && n.name) || id) + '</div>';
-  h += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (online ? "ok" : "") + '">' + esc(online ? v2T("آنلاین","online") : v2T("آفلاین","offline")) + '</span><span class="chip accent">Node v2</span></div></div></div>';
+  h += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + (online ? "ok" : "") + '">' + esc(online ? v2T("آنلاین","online") : v2T("آفلاین","offline")) + '</span><span class="chip accent">Node v2</span>' + rolePill + '</div></div></div>';
   h += '<div class="kv">';
   h += '<div class="row"><span class="k">' + esc(v2T("آی‌پی","IP")) + '</span><span class="v ltr-num">' + esc((n && n.ip) || "—") + '</span></div>';
   h += '<div class="row"><span class="k">' + esc(v2T("نسخه پنل","Panel version")) + '</span><span class="v ltr-num">' + esc(ver) + '</span></div>';
@@ -6275,6 +6322,27 @@ function v2NodeCardHtml(n){
   h += '<div class="row"><span class="k">' + esc(d.v2Disk || "Disk") + '</span><span class="v ltr-num" id="v2m_disk_'+esc(id)+'">' + (disk != null ? esc(disk) : "—") + '</span></div>';
   h += '<div class="row"><span class="k">' + esc(d.v2Uptime || "Uptime") + '</span><span class="v ltr-num" id="v2m_up_'+esc(id)+'">' + up + '</span></div>';
   h += '</div>';
+  if(role === "iran"){
+    var qGb = Number((n && n.quota_gb) || 0);
+    var qTx = Number((n && n.tx_bytes) || 0) / (1024*1024*1024);
+    var qRx = Number((n && n.rx_bytes) || 0) / (1024*1024*1024);
+    var qUsed = qTx + qRx;
+    var qPct = qGb > 0 ? Math.min(100, Math.round(100 * qUsed / qGb)) : 0;
+    h += '<div class="srv-quota" style="margin-top:8px;padding:8px;border-radius:10px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.2)">';
+    h += '<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">' + esc(v2T("سقف ترافیک", "Traffic quota")) + '</div>';
+    h += '<div class="row" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
+    h += '<span style="color:var(--warn);font-size:11px">▲ ' + esc(qTx.toFixed(2)) + ' GB</span>';
+    h += '<span style="color:var(--accent);font-size:11px">▼ ' + esc(qRx.toFixed(2)) + ' GB</span>';
+    if(qGb > 0){
+      h += '<span class="ltr-num" style="font-size:11px">· ' + esc(qPct) + '%</span>';
+      h += '<div class="meter-track" style="flex:1;min-width:100px;height:6px;margin-top:2px"><div class="meter-fill ' + (qPct >= 90 ? "warn" : "ok") + '" style="width:' + qPct + '%"></div></div>';
+    }
+    h += '<input id="srvQuota_' + esc(id) + '" type="number" min="0" value="' + esc(qGb) + '" dir="ltr" style="width:64px;height:28px;border-radius:8px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 6px;font-size:11.5px" placeholder="GB">';
+    h += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px" onclick="saveServerQuota(\'' + v2Safe(id) + '\')">' + esc(v2T("ویرایش سقف", "Edit quota")) + '</button>';
+    h += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px;color:var(--muted)" onclick="resetServerQuota(\'' + v2Safe(id) + '\')">' + esc(v2T("ریست ماهانه", "Monthly reset")) + '</button>';
+    h += '<span id="srvQuotaMsg_' + esc(id) + '" style="font-size:11px;color:var(--muted);margin-left:6px"></span>';
+    h += '</div></div>';
+  }
   h += '<div class="srv-actions">';
   h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodePing(\''+v2Safe(id)+'\',this)">' + esc(d.v2Ping || "Ping") + '</button>';
   h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeEdit(\''+v2Safe(id)+'\',\''+v2Safe((n && n.name)||id)+'\',this)">' + esc(d.v2Edit || "Edit") + '</button>';
@@ -6316,37 +6384,67 @@ function v2NodePost(path, id, body, btn, done){
     if(btn){ btn.textContent = old; btn.disabled = false; }
   });
 }
+function v2WaitUpdated(id, wantVer, tries){
+  tries = tries || 0;
+  fetch("/api/nodes/v2/list", {credentials:"same-origin", cache:"no-store"})
+  .then(function(r){ return r.json(); })
+  .then(function(j){
+    var d2 = I18N[lang] || {};
+    var n = ((j && j.nodes) || []).filter(function(x){ return x && String(x.id) === String(id); })[0];
+    if(n && n.online === true && (!wantVer || String(n.version || "") === String(wantVer))){
+      var el = document.getElementById("v2Msg_" + esc(id));
+      if(el){ el.textContent = ((d2.v2Updated || "به‌روزرسانی شد") + " · v" + String(n.version || wantVer)); el.style.color = "var(--ok)"; }
+      if(typeof loadV2Nodes === "function") loadV2Nodes();
+      return;
+    }
+    if(tries < 10) setTimeout(function(){ v2WaitUpdated(id, wantVer, tries + 1); }, 1500);
+  }).catch(function(){
+    if(tries < 10) setTimeout(function(){ v2WaitUpdated(id, wantVer, tries + 1); }, 1500);
+  });
+}
 function v2NodePing(id,btn){
+  var d = I18N[lang] || {};
   v2NodePost("/api/nodes/v2/ping", id, {id:id}, btn, function(j){
     var el = document.getElementById("v2Msg_"+esc(id));
-    if(el && j && j.ok) el.textContent = ((d && d.v2PingOk) || "پینگ") + ": " + (j.rtt_ms != null ? j.rtt_ms : "—") + " ms" + (j.online ? " · آنلاین" : "");
+    if(el && j && j.ok) el.textContent = (d.v2PingOk || "پینگ") + ": " + (j.rtt_ms != null ? j.rtt_ms : "—") + " ms" + (j.online ? " · آنلاین" : "");
   });
 }
 function v2NodeEdit(id,cur,btn){
-  var name = prompt(((d && d.v2EditName) || "نام نمایشگاهی جدید:") + ":", cur);
+  var d = I18N[lang] || {};
+  var name = prompt((d.v2EditName || "نام جدید نود:") + ":", cur);
   if(name === null) return;
-  v2NodePost("/api/nodes/v2/edit", id, {id:id, name:name}, btn);
+  v2NodePost("/api/nodes/v2/edit", id, {id:id, name:name}, btn, function(j){
+    if(j && j.ok && typeof loadV2Nodes === "function") loadV2Nodes();
+  });
 }
 function v2NodeRestart(id,btn){
-  if(!confirm((d && d.v2RestartConfirm) || "سرویس agent روی این نود دوباره راه‌اندازی شود؟")) return;
+  var d = I18N[lang] || {};
+  if(!confirm(d.v2RestartConfirm || "سرویس agent روی این نود دوباره راه‌اندازی شود؟")) return;
   v2NodePost("/api/nodes/v2/action", id, {id:id, action:"restart_agent"}, btn);
 }
 function v2NodeUpdate(id,btn){
-  if(!confirm((d && d.v2UpdateConfirm) || "نود به آخرین نسخه به‌روزرسانی شود؟ فقط باینری تغییر می‌کند؛ کانفیگ و تانل‌ها دست‌نخورده می‌مانند.")) return;
+  var d = I18N[lang] || {};
+  if(!confirm(d.v2UpdateConfirm || "نود به آخرین نسخه به‌روزرسانی شود؟ فقط باینری تغییر می‌کند؛ کانفیگ و تانل‌ها دست‌نخورده می‌مانند.")) return;
   v2NodePost("/api/nodes/v2/update", id, {id:id}, btn, function(j){
-    if(j && j.error && /old|legacy|v2\.0\.0|not supported|unsupported/i.test(j.error || "")){
-      var el = document.getElementById("v2Msg_"+esc(id));
-      var msg = (d && d.v2OldAgent) || "این نود روی نسخه v2.0.0 قدیمی است و به‌روزرسانی راه‌ راه RPC را پشتیبانی نمی‌کند. یک بار روی همان نود `panel/update.sh` را اجرا کنید، سپس دوباره به‌روزرسانی را امتحان کنید.";
+    var el = document.getElementById("v2Msg_"+esc(id));
+    if(j && j.ok && j.updated){
+      if(el){ el.textContent = d.v2UpdatingWait || "به‌روزرسانی شد — در انتظار اتصال مجدد…"; el.style.color = "var(--muted)"; }
+      v2WaitUpdated(id, j.version || "", 0);
+      return;
+    }
+    if(j && ((j.code === "old_agent") || /old|legacy|v2\.0\.0|not supported|unsupported|unknown command/i.test((j.error || "")))){
+      var msg = d.v2OldAgent || "این نود روی نسخه v2.0.0 قدیمی است و به‌روزرسانی راه‌ دور RPC را پشتیبانی نمی‌کند. یک بار روی همان نود `panel/update.sh` را اجرا کنید، سپس دوباره به‌روزرسانی را امتحان کنید.";
       if(el) el.innerHTML = '<span style="color:var(--bad);font-size:11px">⚠ ' + esc(msg) + '</span>';
       else alert(msg);
     }
   });
 }
 function v2NodeClean(id,btn){
-  if(!confirm((d && d.v2CleanConfirm) || "واحدهای تانل سرگردان (بدون متا) پاک شوند؟ فقط مالکیت-jooony.")) return;
+  var d = I18N[lang] || {};
+  if(!confirm(d.v2CleanConfirm || "واحدهای تانل سرگردان (بدون متا) پاک شوند؟ فقط مالکیت-jooony.")) return;
   v2NodePost("/api/nodes/v2/clean-tunnels", id, {id:id}, btn, function(j){
     var el = document.getElementById("v2Msg_"+esc(id));
-    if(el && j && Array.isArray(j.cleaned)) el.textContent = ((d && d.v2Cleaned) || "پاک‌شده") + ": " + (j.cleaned.length ? j.cleaned.join(", ") : "هیچ‌کدام");
+    if(el && j && Array.isArray(j.cleaned)) el.textContent = (d.v2Cleaned || "پاک‌شده") + ": " + (j.cleaned.length ? j.cleaned.join(", ") : "هیچ‌کدام");
   });
 }
 function renderV2Nodes(){
@@ -6357,7 +6455,7 @@ function renderV2Nodes(){
     el.innerHTML = '<div class="empty">' + esc(v2T("هنوز نود v2 متصل نیست — از «افزودن سرور» دستور نصب را بگیرید.", "No v2 nodes yet — use Add Server to get the install command.")) + '</div>';
     return;
   }
-  el.innerHTML = '<div class="grid g4 srv-grid">' + nodes.map(v2NodeCardHtml).join("") + '</div>';
+  el.innerHTML = '<div class="grid srv-grid">' + nodes.map(v2NodeCardHtml).join("") + '</div>';
 }
 function loadV2Nodes(){
   var el = document.getElementById("v2NodesList");
@@ -6847,7 +6945,16 @@ function renderDashServersGrid(){
   var el = document.getElementById("dashServersGrid");
   if(!el) return;
   var d = I18N[lang] || {};
-  var nodes = Array.isArray(_serversCache) ? _serversCache : [];
+  var nodes = (Array.isArray(_serversCache) ? _serversCache.slice() : []);
+  (_v2Nodes || []).forEach(function(v){
+    if(!v || !v.id) return;
+    nodes.push({
+      id: "v2:" + v.id, name: v.name || v.id, ip: v.ip || "", role: v.role || "",
+      online: v.online === true, cpu_load: v.cpu_load, ram_used_pct: v.ram_used_pct,
+      uptime: v.uptime, tx_bytes: v.tx_bytes, rx_bytes: v.rx_bytes,
+      version: v.version, is_v2: true, is_self: false
+    });
+  });
   if(!nodes.length){ el.innerHTML = '<div class="empty">' + esc(d.srvNone || "—") + '</div>'; return; }
   var html = "";
   nodes.forEach(function(n){
