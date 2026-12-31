@@ -1176,7 +1176,8 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"updated": m.Updated, "created": m.Created,
 			"stripe_lanes": jcMetaLanes(m), "ratio_balance": m.RatioBalance,
 			"target_rx_ratio": m.TargetRxRatio, "ratio_cap_mb_per_hour": m.RatioCapMBPerHour,
-		}
+			"proxy_protocol": m.ProxyProtocol,
+			}
 		for k, v := range live {
 			row[k] = v
 		}

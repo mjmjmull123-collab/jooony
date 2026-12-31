@@ -1,3 +1,10 @@
+## panel v2.1.8 — jooony-panel (جووونی‌پنل)
+
+- **Edit-tunnel Node v2 Iran server fix (هسته):** the Edit form's "سرور ایران / سرور خارج" pre-selection now resolves stored `v2:<id>` (prefixed) or bare ids correctly, including stale IDs matched to an online Node v2 by host/IP, and creates missing options so the dropdown is never blank. Previously a tunnel stored with `entry_node = "v2:<id>"` opened with "سرور ایران" blank, and save failed with "سرور ایران و سرور خارج را انتخاب کنید". Submit now validates against the actual live selection and passes `v2:<id>`, `self`, and legacy ids identically.
+- **PPv2 persistence fix:** `/api/core/tunnels` now returns `proxy_protocol` per tunnel, so the PPv2 checkbox survives reload + reopening Edit (was silently off).
+- **Tests:** `TestV218EditTunnelV2IranPersistsPPv2`, `TestV218EditTunnelMissingMetaGraceful`, `TestV218EditTunnelStaleV2ByIPFallback`; updated `TestV215EditTunnelStaleNodePreselection` for the robust pre-selection path.
+- **No changes to core-v0.6.2, sing-box, support-bot/, or any live server.** coreTagDefault stays `core-v0.6.2`.
+
 ## panel v2.1.7 — jooony-panel (جووونی‌پنل)
 
 - **Node v2 in the jooony-core Install Target dropdown:** online Node v2 agent servers now appear (name + IP + `Node v2` badge + installed core version when known), selectable as `v2:<id>`. Remote core install/update on a Node v2 server routes through the agent WS `core_install` command (downloads the prebuilt binary from GitHub Releases, version-checks, swaps into place) and returns clear status/error feedback. Legacy SSH servers keep the HTTP remote-install path.
