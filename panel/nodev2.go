@@ -41,6 +41,7 @@ import (
 const (
 	nodeV2BootstrapTTL = 15 * time.Minute
 	nodeV2RPCTimeout   = 12 * time.Second
+	nodeV2ApplyTimeout = 90 * time.Second
 	nodeV2Heartbeat    = 15 * time.Second
 	nodeV2ReadWait     = 45 * time.Second
 	nodeV2ClockSkew    = 90 * time.Second
@@ -563,7 +564,12 @@ func (h *nodeV2Hub) isOnline(nodeID string) bool {
 
 // Send performs one request/response RPC to a node with the default timeout.
 func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (map[string]interface{}, error) {
-	return h.SendWithTimeout(nodeID, cmd, payload, nodeV2RPCTimeout)
+	timeout := nodeV2RPCTimeout
+	switch strings.ToLower(cmd) {
+	case "apply", "action", "core_install", "update":
+		timeout = nodeV2ApplyTimeout
+	}
+	return h.SendWithTimeout(nodeID, cmd, payload, timeout)
 }
 
 // SendWithTimeout performs one request/response RPC with a caller timeout

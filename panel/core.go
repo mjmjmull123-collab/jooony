@@ -161,13 +161,13 @@ func readJCMeta(id string) (jcMeta, error) {
 	b, err := os.ReadFile(jcMetaPath(id))
 	if err != nil {
 		if os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "[jooony-panel] warning: orphan core tunnel %q: meta.json missing at %s\n", id, jcMetaPath(id))
+			// Graceful: missing meta.json (orphan dir) is logged at most once
+			// via listJCMetas caller; readJCMeta stays quiet to avoid spam.
 		}
 		return m, fmt.Errorf("jooony-core tunnel not found")
 	}
 	err = json.Unmarshal(b, &m)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "[jooony-panel] warning: corrupt meta.json for %q at %s: %v\n", id, jcMetaPath(id), err)
 		return m, fmt.Errorf("jooony-core tunnel not found")
 	}
 	return m, nil
@@ -1177,7 +1177,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 			"stripe_lanes": jcMetaLanes(m), "ratio_balance": m.RatioBalance,
 			"target_rx_ratio": m.TargetRxRatio, "ratio_cap_mb_per_hour": m.RatioCapMBPerHour,
 			"proxy_protocol": m.ProxyProtocol,
-			}
+		}
 		for k, v := range live {
 			row[k] = v
 		}

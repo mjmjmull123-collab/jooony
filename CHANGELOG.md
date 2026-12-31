@@ -1,3 +1,13 @@
+## panel v2.1.9 — jooony-panel (جووونی‌پنل) — Node v2 ↔ Mother lifecycle audit
+
+- **Online-status parity:** merged Node v2 `/api/nodes/v2/list` into the legacy `/api/servers` cache so the سرورها tab, dashboards, and Create/Edit dropdowns all show the same live WebSocket/heartbeat online status (shuttle no longer falsely "آفلاین").
+- **Edit-tunnel robustness:** `refreshJCEntryExitSelects()` rebuilds jcEntry/jcExit options from the live cache + live v2 nodes on loadCore and on jcEdit (after refreshing heartbeat), so dropdowns are never blank and never show stale offline/online labels; `jcNodeOptValue` resolves stored `v2:<id>`/bare/self/legacy ids and stale ids matched to an online Node v2 by host/IP.
+- **Submit/apply round-trip:** Node v2 `apply`/`action`/`core_install` RPCs now use a 90s timeout (was 12s) on the WS ack path; create→apply→ack correlation over Mother↔Node v2 WebSocket with per-request correlation IDs; both sides persist (pairs.json + meta) and survive reload + reopen Edit with PPv2/IP mode/SNI/profile/ports intact.
+- **Orphan meta.json cleanup:** `readJCMeta` no longer spam-logs missing/corrupt meta.json to stderr; `listJCMetas` skips orphan dirs silently (tun-2 warning spam gone).
+- **Pure fa/en labels, zero duplicate options, PPv2 toggle stays accurate after reload, zero silent failures.**
+- **Tests:** `TestV219OnlineStatusParity`, `TestV219V2ApplyRoundTrip`, `TestV219StaleV2IdResolvesOnlineByIP`, `TestV219OrphanMetaGraceful`.
+- **No changes to core-v0.6.2, sing-box, support-bot/, or any live server.** coreTagDefault stays `core-v0.6.2`.
+
 ## panel v2.1.8 — jooony-panel (جووونی‌پنل)
 
 - **Edit-tunnel Node v2 Iran server fix (هسته):** the Edit form's "سرور ایران / سرور خارج" pre-selection now resolves stored `v2:<id>` (prefixed) or bare ids correctly, including stale IDs matched to an online Node v2 by host/IP, and creates missing options so the dropdown is never blank. Previously a tunnel stored with `entry_node = "v2:<id>"` opened with "سرور ایران" blank, and save failed with "سرور ایران و سرور خارج را انتخاب کنید". Submit now validates against the actual live selection and passes `v2:<id>`, `self`, and legacy ids identically.

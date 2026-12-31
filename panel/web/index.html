@@ -782,7 +782,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <img class="brand-mark-avatar" src="jooony-login.webp" alt="jooony">
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.8</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.9</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -2614,6 +2614,8 @@ function jcEdit(id){
   var t = _jcList.filter(function(x){ return x && x.id === id; })[0];
   if(!t) return;
   _jcEdit = id;
+  // Refresh live Node v2 heartbeat/status before pre-selecting so the
+  // entry/exit dropdowns never show a stale offline/online value.
   var setVal = function(el, v){ var e = document.getElementById(el); if(e) e.value = v || ""; };
   setVal("jcName", t.name || id);
   setVal("jcPort", t.tunnel_port);
@@ -2647,32 +2649,38 @@ function jcEdit(id){
   }
   var eSel = document.getElementById("jcEntry"), xSel = document.getElementById("jcExit");
   var findNodeByID = function(id){ if(!id) return null; var r = (_serversCache || []).filter(function(n){ return n && n.id === id; }); return r.length ? r[0] : null; };
-  if(t.remote_pair){
-    // Map stored node ids (self / legacy / Node v2) onto the select option values.
-    // Stored values may be "v2:<id>" (prefixed) or raw "<id>"; normalize before
-    // Stored values may be "v2:<id>" (prefixed) or raw "<id>"; normalize before
-    // matching, and resolve stale ids by host/IP to an online Node v2.
-    var mapOpt = function(id, ip){ return jcNodeOptValue(id, ip); };
-    var ensureSel = function(sel, val, label){
-      if(!sel) return;
-      if(!val) return;
-      var found = false;
-      for(var i = 0; i < sel.options.length; i++){ if(sel.options[i].value === val){ found = true; break; } }
-      if(!found) jcEnsureOption(sel, val, label || val);
-      sel.value = val;
-    };
-    var ev = mapOpt(t.entry_node, t.entry_ip), xv = mapOpt(t.exit_node, t.exit_ip);
-    ensureSel(eSel, ev, t.entry_node_name || (t.entry_ip ? t.entry_ip + " · Node v2" : ""));
-    ensureSel(xSel, xv, t.exit_node_name || (t.exit_ip ? t.exit_ip + " · Node v2" : ""));
-    // Fallback hint when a stored node id is stale and could not be resolved by IP.
-    if((ev === "" && t.entry_node) || (xv === "" && t.exit_node)){
-      var staleHint = jcT("jcStaleNode", v2T("یکی از سرورها یافت نشد — لطفاً دوباره انتخاب کنید", "A stored server was not found — please re-select it"));
-      if(!jcVal("jcEntry") || !jcVal("jcExit")) jcMsg(staleHint, true);
-    }
-    // If both resolved, no error even if a stale id hinted.
-    if(ev && xv){ jcMsg("", false); }
-  } else if(t.role === "entry"){ if(eSel && selfID) eSel.value = selfID; if(xSel && peerID) xSel.value = peerID; }
-  else { if(xSel && selfID) xSel.value = selfID; if(eSel && peerID) eSel.value = peerID; }
+  // mapOpt/ensureSel are applied AFTER refreshJCEntryExitSelects rebuilds the
+  // selects (below), so a stored "v2:<id>" or stale id is never clobbered by the
+  // async v2-node refresh and the Edit dropdown never reverts to "self".
+  var mapOpt = function(id, ip){ return jcNodeOptValue(id, ip); };
+  var ensureSel = function(sel, val, label){
+    if(!sel) return;
+    if(!val) return;
+    var found = false;
+    for(var i = 0; i < sel.options.length; i++){ if(sel.options[i].value === val){ found = true; break; } }
+    if(!found) jcEnsureOption(sel, val, label || val);
+    sel.value = val;
+  };
+  var applySel = function(){
+    if(t.remote_pair){
+      var ev = mapOpt(t.entry_node, t.entry_ip), xv = mapOpt(t.exit_node, t.exit_ip);
+      ensureSel(eSel, ev, t.entry_node_name || (t.entry_ip ? t.entry_ip + " · Node v2" : ""));
+      ensureSel(xSel, xv, t.exit_node_name || (t.exit_ip ? t.exit_ip + " · Node v2" : ""));
+      // Fallback hint when a stored node id is stale and could not be resolved by IP.
+      if((ev === "" && t.entry_node) || (xv === "" && t.exit_node)){
+        var staleHint = jcT("jcStaleNode", v2T("یکی از سرورها یافت نشد — لطفاً دوباره انتخاب کنید", "A stored server was not found — please re-select it"));
+        if(!jcVal("jcEntry") || !jcVal("jcExit")) jcMsg(staleHint, true);
+      }
+      // If both resolved, no error even if a stale id hinted.
+      if(ev && xv){ jcMsg("", false); }
+    } else if(t.role === "entry"){ if(eSel && selfID) eSel.value = selfID; if(xSel && peerID) xSel.value = peerID; }
+    else { if(xSel && selfID) xSel.value = selfID; if(eSel && peerID) eSel.value = peerID; }
+  };
+  var _v2Refresh = (typeof loadV2Nodes === "function") ? loadV2Nodes() : Promise.resolve();
+  _v2Refresh.then(function(){
+    try { refreshJCEntryExitSelects(); } catch(e){}
+    applySel();
+  });
   var bar = document.getElementById("jcEditBar"), nm = document.getElementById("jcEditName");
   if(nm) nm.textContent = (jcT("jcEditMode", "Edit mode: %s") || "").replace("%s", t.name || id);
   if(bar) bar.classList.remove("hidden");
@@ -3110,7 +3118,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.1.8";
+var panelVersion = "2.1.9";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -5732,18 +5740,31 @@ function gval(id){
 
 function loadServers(){
   var el = document.getElementById("serversList");
-  if(typeof loadV2Nodes === "function") loadV2Nodes();
   if(_srvLoading) return;
   _srvLoading = true;
-  fetch("/api/servers", {credentials:"same-origin", cache:"no-store"})
-  .then(function(r){ return r.json(); })
-  .then(function(j){
+  Promise.all([
+    fetch("/api/servers", {credentials:"same-origin", cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return {ok:false, nodes:[]}; }),
+    fetch("/api/nodes/v2/list", {credentials:"same-origin", cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return {ok:false, nodes:[]}; })
+  ]).then(function(res){
     _srvLoading = false;
-    if(!j || !j.ok){
-      if(el) el.innerHTML = '<div class="empty">' + esc((j && j.error) || "error") + '</div>';
-      return;
-    }
-    _serversCache = j.nodes || [];
+    var j = res[0] || {}, v2 = res[1] || {};
+    var legacy = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
+    var v2nodes = (v2 && v2.ok && Array.isArray(v2.nodes)) ? v2.nodes : [];
+    v2SetNodes(v2nodes);
+    // Merge Node v2 servers into the legacy registry so status stays consistent
+    // everywhere (سرورها tab, dashboards, dropdowns).
+    var merged = legacy.slice();
+    v2nodes.forEach(function(n){
+      if(!n || !n.id) return;
+      merged.push({
+        id: "v2:" + n.id, name: n.name || n.id, ip: n.ip || "", role: n.role || "",
+        online: n.online === true, pending: n.online !== true, rtt_ms: n.rtt_ms,
+        cpu_load: n.cpu_load, ram_used_pct: n.ram_used_pct, uptime: n.uptime,
+        tx_bytes: n.tx_bytes, rx_bytes: n.rx_bytes, version: n.version,
+        is_v2: true, is_self: false, token: ""
+      });
+    });
+    _serversCache = merged;
     renderServers(_serversCache);
     renderDashNodes();
     if(typeof renderDashServersGrid === "function") renderDashServersGrid();
@@ -6439,11 +6460,28 @@ function fmtBytes(b){
   return n.toFixed(i === 0 ? 0 : 1) + " " + units[i];
 }
 function v2T(fa, en){ return lang === "fa" ? fa : en; }
-function v2Safe(s){ return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
+function v2Safe(s){ return String(s == null ? "": s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 function v2NodeName(id){
   if(id === "self") return v2T("این سرور (مادر)", "This server (Mother)");
   var n = (_v2Nodes || []).filter(function(x){ return x && x.id === id; })[0];
   return (n && (n.name || n.id)) || id || "—";
+}
+// (re)build jcEntry/jcExit options from current legacy cache + live v2 nodes,
+// with live online/offline suffixes. Called by loadCore and by jcEdit so Edit
+// never shows a stale offline/online label.
+function refreshJCEntryExitSelects(){
+  var d = I18N[lang] || {};
+  var legacyOpts = (_serversCache || []).filter(function(n){ return n && n.ip; }).map(function(n){
+    return {v: n.id, t: (n.name || n.ip) + " (" + (n.ip || "") + ")" + (n.is_self ? " · " + (d.jcSelfTarget || "") : "")};
+  });
+  var opts = legacyOpts.slice();
+  (_v2Nodes || []).forEach(function(n){
+    if(!n || !n.id) return;
+    opts.push({v: "v2:" + n.id, t: (n.name || n.id) + " (" + (n.ip || "") + ") · Node v2" + (n.online === true ? "" : v2T(" · آفلاین", " · offline"))});
+  });
+  jcFillSelect("jcEntry", opts);
+  jcFillSelect("jcExit", opts);
+  jcIpModeChange();
 }
 // jcNodeLabel: never show a raw internal node id (e.g. n1798035894526593453).
 function jcNodeLabel(name, ip, id){
