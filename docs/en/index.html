@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Jooony documentation: install, protocols, troubleshooting, commands, support.">
+<title>Jooony — Documentation</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23C26A27'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'%3EJ%3C/text%3E%3C/svg%3E">
+<style>
+:root{--bg:#FAF7F2;--card:#FFFFFF;--border:#E8DFD3;--amber:#C26A27;--emerald:#059669;--text:#1F1A14;--muted:#6B5E52;--shadow:0 8px 24px rgba(31,26,20,.06);}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;overflow-x:hidden}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;overflow-x:hidden;line-height:1.7}
+a{color:var(--amber);text-decoration:none}
+a:hover{text-decoration:underline}
+.progress{position:fixed;top:0;left:0;right:0;height:4px;background:transparent;z-index:1000}
+.progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--amber),#E89A5A);transition:width .1s linear}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+nav{position:sticky;top:0;background:rgba(250,247,242,.85);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);z-index:50}
+nav .row{display:flex;align-items:center;justify-content:space-between;padding:12px 0;gap:12px;flex-wrap:wrap}
+.brand{font-weight:800;font-size:1.15rem;color:var(--text)}
+.brand span{color:var(--amber)}
+.navlinks{display:flex;gap:14px;flex-wrap:wrap;font-size:.95rem}
+.lang{border:1px solid var(--border);background:#fff;border-radius:999px;padding:6px 12px;font-weight:600}
+.hero{padding:56px 0 32px;display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:center}
+.hero h1{font-size:2.2rem;margin:0 0 12px}
+.hero p{color:var(--muted);margin:0 0 18px}
+.badge{display:inline-block;background:#FFF1E3;color:var(--amber);border:1px solid #F1D6BF;padding:4px 10px;border-radius:999px;font-size:.85rem;margin:0 6px 6px 0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:var(--shadow);transition:transform .25s ease,box-shadow .25s ease}
+.card:hover{transform:translateY(-4px);box-shadow:0 14px 32px rgba(31,26,20,.09)}
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}
+.reveal.in{opacity:1;transform:none}
+.grid{display:grid;gap:16px}
+.grid-2{grid-template-columns:repeat(2,1fr)}
+.grid-3{grid-template-columns:repeat(3,1fr)}
+section{padding:40px 0}
+h2{font-size:1.6rem;margin:0 0 12px}
+h3{margin:0 0 8px}
+.muted{color:var(--muted)}
+svg.hero-svg{width:100%;height:auto}
+.packet{animation:packet 3s linear infinite;transform-box:fill-box;transform-origin:center}
+.packet.b{animation-delay:1s}
+.packet.c{animation-delay:2s}
+@keyframes packet{from{transform:translateX(0)}to{transform:translateX(260px)}}
+details{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:8px 0}
+details summary{cursor:pointer;font-weight:700;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details[open] summary{color:var(--amber)}
+details[open] .faq-body{animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.faq-body{margin-top:8px;color:var(--muted)}
+.cmd code{min-width:0;flex:1;overflow:auto;white-space:nowrap}
+.cmd{background:#1F1A14;color:#F5EFE6;border-radius:12px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88rem;min-width:0;overflow:auto}
+.copy{border:none;background:var(--amber);color:#fff;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:700;min-width:64px}
+.copy.copied{background:var(--emerald)}
+.copy .check{display:none}
+.copy.copied .copytxt{display:none}
+.copy.copied .check{display:inline}
+table{width:100%;border-collapse:collapse;margin:12px 0}
+th,td{border:1px solid var(--border);padding:10px;text-align:left}
+th{background:#FFF1E3}
+.donate{background:#FFF7ED;border:1px dashed #E8B88A;border-radius:12px;padding:14px;margin:8px 0}
+@media(max-width:860px){.hero{grid-template-columns:1fr}.grid-2,.grid-3{grid-template-columns:1fr}}
+@media(max-width:390px){.wrap{padding:0 14px}.hero h1{font-size:1.85rem}}
+@media(prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.card:hover{transform:none}.packet{animation:none}details[open] .faq-body{animation:none}}
+</style>
+</head>
+<body>
+<div class="progress" aria-hidden="true"><span id="prog"></span></div>
+<nav><div class="wrap row">
+<div class="brand">Joo<span>ony</span></div>
+<div class="navlinks">
+<a href="#quick">Quick Start</a>
+<a href="#protocols">Protocols</a>
+<a href="#trouble">Troubleshooting</a>
+<a href="#commands">Commands</a>
+<a href="#support">Support</a>
+</div>
+<a class="lang" href="../fa/index.html">فارسی</a>
+</div></nav>
+
+<main class="wrap">
+<section class="hero">
+<div>
+<span class="badge">Panel v2.1.3</span><span class="badge">Core v0.6.1</span>
+<h1>Jooony Documentation</h1>
+<p>Single-binary web panel for Iran ⇄ Foreign tunnels, powered by sing-box and the optional Jooony Core (Rust). This page uses light animations and no heavy dependencies.</p>
+<a class="copy" style="display:inline-block;text-decoration:none" href="#quick">Get started</a>
+</div>
+<div>
+<svg class="hero-svg" viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Iran to Foreign tunnel flow">
+<rect x="10" y="50" width="90" height="60" rx="12" fill="#fff" stroke="#E8DFD3"/>
+<text x="55" y="85" text-anchor="middle" font-size="14" fill="#1F1A14">Iran</text>
+<rect x="220" y="50" width="90" height="60" rx="12" fill="#fff" stroke="#E8DFD3"/>
+<text x="265" y="85" text-anchor="middle" font-size="14" fill="#1F1A14">Foreign</text>
+<line x1="100" y1="80" x2="220" y2="80" stroke="#C26A27" stroke-width="3" stroke-dasharray="6 6"/>
+<g class="packet"><circle cx="100" cy="80" r="6" fill="#C26A27"/></g>
+<g class="packet b"><circle cx="100" cy="80" r="6" fill="#059669"/></g>
+<g class="packet c"><circle cx="100" cy="80" r="6" fill="#C26A27"/></g>
+</svg>
+</div>
+</section>
+
+<section id="quick" class="reveal">
+<h2>Quick Start</h2>
+<p class="muted">Beginner-friendly steps. No private IPs — only public commands.</p>
+<div class="grid grid-3">
+<div class="card"><h3>1. Install the Mother Panel</h3><p>Run on the Mother server:</p>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash"><span class="copytxt">Copy</span><span class="check">✓</span></button></div></div>
+<div class="card"><h3>2. Pair a Node v2</h3><p>Create a node in the Mother panel and paste the join code on the Iran/Foreign server. Existing tunnels stay untouched.</p></div>
+<div class="card"><h3>3. Support Bot (optional)</h3><p>Interactive install for the support & donate bot:</p>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash"><span class="copytxt">Copy</span><span class="check">✓</span></button></div></div>
+</div>
+</section>
+
+<section id="protocols" class="reveal">
+<h2>Protocols & Profiles</h2>
+<p class="muted">Accurate comparison of Jooony Core (Rust) vs the sing-box tab. No core is 100% invisible to DPI.</p>
+<div class="tabs" role="tablist">
+<button class="tab active" data-tab="core" role="tab">Jooony Core</button>
+<button class="tab" data-tab="singbox" role="tab">sing-box tab</button>
+</div>
+<div class="tabpanel active" id="tab-core">
+<div class="card">
+<h3>Transports</h3>
+<p>tcp, httpupgrade (+TLS, auto-enabled when SNI is set), kcp. auto picks a working transport.</p>
+<h3>Profiles</h3>
+<p>adaptive (default), balanced, ultra_speed, gaming. direct and reverse modes; always TCP+UDP (both).</p>
+</div>
+</div>
+<div class="tabpanel" id="tab-singbox">
+<div class="card">
+<h3>sing-box engines</h3>
+<p>VLESS + Reality, Hysteria2, AnyTLS, SNI-Spoofing-Go.</p>
+<p class="muted">No core is 100% invisible to DPI; these increase camouflage and resilience.</p>
+</div>
+</div>
+<table>
+<tr><th>Feature</th><th>Jooony Core</th><th>sing-box tab</th></tr>
+<tr><td>Engine</td><td>Rust (optional)</td><td>sing-box</td></tr>
+<tr><td>Transport</td><td>tcp / httpupgrade+TLS / kcp</td><td>Reality / Hysteria2 / AnyTLS / SNI-Spoof</td></tr>
+<tr><td>Mode</td><td>direct / reverse</td><td>direct</td></tr>
+</table>
+</section>
+
+<section id="trouble" class="reveal">
+<h2>Troubleshooting</h2>
+<details open><summary>Panel does not open</summary><div class="faq-body">Check the service: <code>systemctl status jooony-panel</code>. Verify the port and firewall, and ensure the panel port is open.</div></details>
+<details><summary>Node v2 ping / firewall</summary><div class="faq-body">Check tunnel ports and firewall on both servers; for kcp/UDP the UDP port must also be open.</div></details>
+<details><summary>Safe updates without damaging tunnels</summary><div class="faq-body">Use only update.sh (never uninstall.sh to upgrade):</div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash"><span class="copytxt">Copy</span><span class="check">✓</span></button></div></details>
+<details><summary>HTTPS / Let's Encrypt</summary><div class="faq-body">Point the domain to the foreign IP and enable the certificate from the panel; keep ports 80/443 open.</div></details>
+<details><summary>Iran server TX/RX monitor</summary><div class="faq-body">Only servers tagged Iran are summed in the dashboard; with zero Iran servers, usage shows zero.</div></details>
+</section>
+
+<section id="commands" class="reveal">
+<h2>Commands & Support</h2>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash"><span class="copytxt">Copy</span><span class="check">✓</span></button></div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash"><span class="copytxt">Copy</span><span class="check">✓</span></button></div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash"><span class="copytxt">Copy</span><span class="check">✓</span></button></div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash"><span class="copytxt">Copy</span><span class="check">✓</span></button></div>
+<p><a href="https://github.com/mjmjmull123-collab/jooony">GitHub repository</a> · <a href="https://t.me/Ss124support_bot">Support bot</a></p>
+<div class="donate">
+<p><strong>Donate (USDT):</strong></p>
+<p>BEP20: <code>0xA4427887465Debc20534641A1F2A035C8141097b</code></p>
+<p>TRC20: <code>TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6</code></p>
+</div>
+</section>
+
+<section id="support" class="reveal">
+<h2>Support</h2>
+<p>Report bugs or suggestions via the support bot or GitHub Issues.</p>
+</section>
+</main>
+<footer class="wrap muted" style="padding:24px 0 40px">© Jooony — v2.1.3 / core-v0.6.1</footer>
+<script>
+(function(){
+const prog=document.getElementById('prog');
+window.addEventListener('scroll',()=>{const h=document.documentElement;const p=(h.scrollTop/(h.scrollHeight-h.clientHeight))*100;prog.style.width=p+'%';});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)e.target.classList.add('in');}),{threshold:.12});
+document.querySelectorAll('.reveal').forEach(e=>io.observe(e));
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{const t=b.getAttribute('data-copy');try{await navigator.clipboard.writeText(t);}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}b.classList.add('copied');setTimeout(()=>b.classList.remove('copied'),1600);}));
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.tabpanel').forEach(x=>x.classList.remove('active'));t.classList.add('active');document.getElementById('tab-'+t.dataset.tab).classList.add('active');}));
+})();
+</script>
+</body>
+</html>

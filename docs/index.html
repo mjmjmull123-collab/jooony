@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="مستندات جووونی: نصب، پروتکل‌ها، رفع مشکل، دستورها و پشتیبانی.">
+<title>جووونی — مستندات</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23C26A27'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'%3EJ%3C/text%3E%3C/svg%3E">
+<style>
+:root{--bg:#FAF7F2;--card:#FFFFFF;--border:#E8DFD3;--amber:#C26A27;--emerald:#059669;--text:#1F1A14;--muted:#6B5E52;--shadow:0 8px 24px rgba(31,26,20,.06);}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;overflow-x:hidden}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;overflow-x:hidden;line-height:1.8}
+a{color:var(--amber);text-decoration:none}
+a:hover{text-decoration:underline}
+.progress{position:fixed;top:0;left:0;right:0;height:4px;background:transparent;z-index:1000}
+.progress span{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--amber),#E89A5A);transition:width .1s linear}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+nav{position:sticky;top:0;background:rgba(250,247,242,.85);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);z-index:50}
+nav .row{display:flex;align-items:center;justify-content:space-between;padding:12px 0;gap:12px;flex-wrap:wrap}
+.brand{font-weight:800;font-size:1.15rem;color:var(--text)}
+.brand span{color:var(--amber)}
+.navlinks{display:flex;gap:14px;flex-wrap:wrap;font-size:.95rem}
+.lang{border:1px solid var(--border);background:#fff;border-radius:999px;padding:6px 12px;font-weight:600}
+.hero{padding:56px 0 32px;display:grid;grid-template-columns:1.1fr 1fr;gap:28px;align-items:center}
+.hero h1{font-size:2.2rem;margin:0 0 12px}
+.hero p{color:var(--muted);margin:0 0 18px}
+.badge{display:inline-block;background:#FFF1E3;color:var(--amber);border:1px solid #F1D6BF;padding:4px 10px;border-radius:999px;font-size:.85rem;margin:0 6px 6px 0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:var(--shadow);transition:transform .25s ease,box-shadow .25s ease}
+.card:hover{transform:translateY(-4px);box-shadow:0 14px 32px rgba(31,26,20,.09)}
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}
+.reveal.in{opacity:1;transform:none}
+.grid{display:grid;gap:16px}
+.grid-2{grid-template-columns:repeat(2,1fr)}
+.grid-3{grid-template-columns:repeat(3,1fr)}
+section{padding:40px 0}
+h2{font-size:1.6rem;margin:0 0 12px}
+h3{margin:0 0 8px}
+.muted{color:var(--muted)}
+svg.hero-svg{width:100%;height:auto}
+.packet{animation:packet 3s linear infinite;transform-box:fill-box;transform-origin:center}
+.packet.b{animation-delay:1s}
+.packet.c{animation-delay:2s}
+@keyframes packet{from{transform:translateX(0)}to{transform:translateX(260px)}}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.card:hover{transform:none}.packet{animation:none}}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tab{border:1px solid var(--border);background:#fff;border-radius:999px;padding:8px 14px;cursor:pointer;font-weight:600}
+.tab.active{background:var(--amber);color:#fff;border-color:var(--amber)}
+.tabpanel{display:none}
+.tabpanel.active{display:block}
+.cmd code{min-width:0;flex:1;overflow:auto;white-space:nowrap}
+.cmd{background:#1F1A14;color:#F5EFE6;border-radius:12px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88rem;min-width:0;overflow:auto}
+.copy{border:none;background:var(--amber);color:#fff;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:700;min-width:64px}
+.copy.copied{background:var(--emerald)}
+.copy .check{display:none}
+.copy.copied .copytxt{display:none}
+.copy.copied .check{display:inline}
+details{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:8px 0}
+details summary{cursor:pointer;font-weight:700;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details[open] summary{color:var(--amber)}
+.faq-body{margin-top:8px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;margin:12px 0}
+th,td{border:1px solid var(--border);padding:10px;text-align:right}
+th{background:#FFF1E3}
+.donate{background:#FFF7ED;border:1px dashed #E8B88A;border-radius:12px;padding:14px;margin:8px 0}
+@media(max-width:860px){.hero{grid-template-columns:1fr}.grid-2,.grid-3{grid-template-columns:1fr}}
+@media(max-width:390px){.wrap{padding:0 14px}.hero h1{font-size:1.85rem}}
+</style>
+</head>
+<body>
+<div class="progress" aria-hidden="true"><span id="prog"></span></div>
+<nav><div class="wrap row">
+<div class="brand">جوو<span>ونی</span></div>
+<div class="navlinks">
+<a href="#quick">شروع سریع</a>
+<a href="#protocols">پروتکل‌ها</a>
+<a href="#trouble">رفع مشکل</a>
+<a href="#commands">دستورها</a>
+<a href="#support">پشتیبانی</a>
+</div>
+<a class="lang" href="en/index.html">English</a>
+</div></nav>
+
+<main class="wrap">
+<section class="hero">
+<div>
+<span class="badge">پنل v2.1.3</span><span class="badge">هسته v0.6.1</span>
+<h1>مستندات جووونی</h1>
+<p>پنل وب تک‌فایلی برای تانل‌های ایران ⇄ خارج، بر پایه sing-box و در صورت نیاز هسته جووونی (Rust). این صفحه با انیمیشن‌های سبک و بدون وابستگی سنگین ساخته شده است.</p>
+<a class="copy" style="display:inline-block;text-decoration:none" href="#quick">شروع کنید</a>
+</div>
+<div>
+<svg class="hero-svg" viewBox="0 0 320 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="جریان تانل ایران به خارج">
+<rect x="10" y="50" width="90" height="60" rx="12" fill="#fff" stroke="#E8DFD3"/>
+<text x="55" y="85" text-anchor="middle" font-size="14" fill="#1F1A14">ایران</text>
+<rect x="220" y="50" width="90" height="60" rx="12" fill="#fff" stroke="#E8DFD3"/>
+<text x="265" y="85" text-anchor="middle" font-size="14" fill="#1F1A14">خارج</text>
+<line x1="100" y1="80" x2="220" y2="80" stroke="#C26A27" stroke-width="3" stroke-dasharray="6 6"/>
+<g class="packet"><circle cx="100" cy="80" r="6" fill="#C26A27"/></g>
+<g class="packet b"><circle cx="100" cy="80" r="6" fill="#059669"/></g>
+<g class="packet c"><circle cx="100" cy="80" r="6" fill="#C26A27"/></g>
+</svg>
+</div>
+</section>
+
+<section id="quick" class="reveal">
+<h2>شروع سریع و نصب</h2>
+<p class="muted">گام‌به‌گام برای تازه‌کارها. هیچ IP خصوصی در این صفحه نیست؛ فقط دستورهای عمومی.</p>
+<div class="grid grid-3">
+<div class="card"><h3>۱. نصب پنل مادر</h3><p>روی سرور مادر اجرا کنید:</p>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash"><span class="copytxt">کپی</span><span class="check">✓</span></button></div></div>
+<div class="card"><h3>۲. جفت‌سازی Node v2</h3><p>از پنل مادر یک نود جدید بسازید و کد اتصال را روی سرور ایران/خارج جفت کنید. سرویس‌های تانل دست‌نخورده می‌مانند.</p></div>
+<div class="card"><h3>۳. ربات پشتیبانی (اختیاری)</h3><p>نصب تعاملی ربات پشتیبانی و دونیت:</p>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash"><span class="copytxt">کپی</span><span class="check">✓</span></button></div></div>
+</div>
+</section>
+
+<section id="protocols" class="reveal">
+<h2>پروتکل‌ها و پروفایل‌ها</h2>
+<p class="muted">مقایسهٔ دقیق جووونی‌کور (هسته Rust) با تب sing-box. هیچ هسته‌ای ۱۰۰٪ در برابر DPI نامرئی نیست.</p>
+<div class="tabs" role="tablist">
+<button class="tab active" data-tab="core" role="tab">جووونی‌کور</button>
+<button class="tab" data-tab="singbox" role="tab">تب sing-box</button>
+</div>
+<div class="tabpanel active" id="tab-core">
+<div class="card">
+<h3>ترنسپورت‌ها</h3>
+<p>tcp، httpupgrade (+TLS، خودکار وقتی SNI تنظیم باشد)، kcp. حالت auto یک ترنسپورت کارکرده را انتخاب می‌کند.</p>
+<h3>پروفایل‌ها</h3>
+<p>adaptive (پیش‌فرض)، balanced، ultra_speed، gaming. حالت‌های direct و reverse؛ فورواردینگ همیشه TCP+UDP (both).</p>
+</div>
+</div>
+<div class="tabpanel" id="tab-singbox">
+<div class="card">
+<h3>موتورهای تب sing-box</h3>
+<p>VLESS + Reality، Hysteria2، AnyTLS، SNI-Spoofing-Go.</p>
+<p class="muted">هیچ هسته‌ای ۱۰۰٪ در برابر DPI نامرئی نیست؛ این پروتکل‌ها استتار و مقاومت را افزایش می‌دهند.</p>
+</div>
+</div>
+<table>
+<tr><th>ویژگی</th><th>جووونی‌کور</th><th>تب sing-box</th></tr>
+<tr><td>موتور</td><td>Rust (اختیاری)</td><td>sing-box</td></tr>
+<tr><td>ترنسپورت</td><td>tcp / httpupgrade+TLS / kcp</td><td>Reality / Hysteria2 / AnyTLS / SNI-Spoof</td></tr>
+<tr><td>حالت</td><td>direct / reverse</td><td>direct</td></tr>
+</table>
+</section>
+
+<section id="trouble" class="reveal">
+<h2>رفع مشکل‌های رایج</h2>
+<div class="accordion">
+<details open><summary>پنل باز نمی‌شود</summary><div class="faq-body">سرویس را بررسی کنید: <code>systemctl status jooony-panel</code>. پورت و فایروال را چک کنید و مطمئن شوید پورت پنل باز است.</div></details>
+<details><summary>Node v2 پینگ نمی‌دهد / فایروال</summary><div class="faq-body">پورت تانل و فایروال دو سرور را بررسی کنید؛ برای kcp/UDP پورت UDP نیز باید باز باشد.</div></details>
+<details><summary>به‌روزرسانی امن بدون آسیب به تانل‌ها</summary><div class="faq-body">فقط از update.sh استفاده کنید (هرگز uninstall.sh برای آپدیت):</div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash"><span class="copytxt">کپی</span><span class="check">✓</span></button></div></details>
+<details><summary>HTTPS / Let's Encrypt</summary><div class="faq-body">دامنه را به IP خارج وصل کنید و از پنل گواهی را فعال کنید؛ پورت 80/443 را باز نگه دارید.</div></details>
+<details><summary>مانیتور مصرف سرورهای ایران (TX/RX)</summary><div class="faq-body">در داشبورد فقط سرورهای تگ‌شدهٔ ایران جمع می‌شوند؛ اگر سرور ایرانی نباشد مصرف صفر نمایش داده می‌شود.</div></details>
+</div>
+</section>
+
+<section id="commands" class="reveal">
+<h2>دستورها و پشتیبانی</h2>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/install.sh | bash"><span class="copytxt">کپی</span><span class="check">✓</span></button></div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/update.sh | bash"><span class="copytxt">کپی</span><span class="check">✓</span></button></div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash"><span class="copytxt">کپی</span><span class="check">✓</span></button></div>
+<div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash</code><button class="copy" data-copy="curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/support-bot/install.sh | bash"><span class="copytxt">کپی</span><span class="check">✓</span></button></div>
+<p><a href="https://github.com/mjmjmull123-collab/jooony">مخزن GitHub</a> · <a href="https://t.me/Ss124support_bot">ربات پشتیبانی</a></p>
+<div class="donate">
+<p><strong>حمایت مالی (USDT):</strong></p>
+<p>BEP20: <code>0xA4427887465Debc20534641A1F2A035C8141097b</code></p>
+<p>TRC20: <code>TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6</code></p>
+</div>
+</section>
+
+<section id="support" class="reveal">
+<h2>پشتیبانی</h2>
+<p>برای گزارش باگ یا پیشنهاد، از ربات پشتیبانی یا صفحه Issues گیت‌هاب استفاده کنید.</p>
+</section>
+</main>
+<footer class="wrap muted" style="padding:24px 0 40px">© جووونی — v2.1.3 / core-v0.6.1</footer>
+<script>
+(function(){
+const prog=document.getElementById('prog');
+window.addEventListener('scroll',()=>{const h=document.documentElement;const p=(h.scrollTop/(h.scrollHeight-h.clientHeight))*100;prog.style.width=p+'%';});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)e.target.classList.add('in');}),{threshold:.12});
+document.querySelectorAll('.reveal').forEach(e=>io.observe(e));
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{const t=b.getAttribute('data-copy');try{await navigator.clipboard.writeText(t);}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}b.classList.add('copied');setTimeout(()=>b.classList.remove('copied'),1600);}));
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));document.querySelectorAll('.tabpanel').forEach(x=>x.classList.remove('active'));t.classList.add('active');document.getElementById('tab-'+t.dataset.tab).classList.add('active');}));
+})();
+</script>
+</body>
+</html>
