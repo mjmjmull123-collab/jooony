@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Jooony Panel</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon-64.png">
+<link rel="apple-touch-icon" href="favicon-64.png">
 <style>
 :root{
   --bg:#FAF7F2;
@@ -69,6 +72,9 @@ input::placeholder,textarea::placeholder{color:#9A9389}
   display:flex;align-items:center;justify-content:center;
   color:#fff;font-weight:800;font-size:16px;
 }
+/* cyber mascot logo (login + header mini-avatar) */
+.login-logo{width:58px;height:58px;border-radius:16px;object-fit:cover;flex:0 0 auto;box-shadow:0 8px 22px rgba(31,36,33,.16);border:2px solid #FFFFFF}
+.brand-mark-avatar{width:26px;height:26px;border-radius:9px;object-fit:cover;flex:0 0 auto;box-shadow:0 2px 8px rgba(31,36,33,.18)}
 .login-card h1{font-size:21px;font-weight:800;margin:22px 0 6px;letter-spacing:-.02em}
 .login-card p.sub{color:var(--muted);font-size:13.5px;margin-bottom:22px}
 .field label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:7px}
@@ -742,7 +748,7 @@ details.acc[open] > summary{margin-bottom:10px}
 <!-- ===== LOGIN ===== -->
 <div id="loginView" class="login-wrap hidden">
   <form id="loginForm" class="login-card" autocomplete="off">
-    <div class="brand"><div class="mark">J</div><span>jooony panel</span></div>
+    <div class="brand"><img class="login-logo" src="jooony-login.webp" alt="jooony"><span>jooony panel</span></div>
     <h1 data-i18n="loginTitle">ورود به پنل</h1>
     <p class="sub" data-i18n="loginSub">مدیریت تانل‌ها و وضعیت سرور</p>
     <div class="field">
@@ -774,9 +780,9 @@ details.acc[open] > summary{margin-bottom:10px}
       <button type="button" class="btn btn-ghost" onclick="logout()" data-i18n="logout">خروج</button>
     </div>
     <div class="brand">
-      <div class="mark">J</div>
+      <img class="brand-mark-avatar" src="jooony-login.webp" alt="jooony">
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.4</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.5</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -1024,7 +1030,6 @@ details.acc[open] > summary{margin-bottom:10px}
           <div class="card adv-card">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
               <span style="font-weight:800;color:var(--accent);font-size:12.5px" data-i18n="jcAdvTitle">تنظیمات پیشرفته (اختیاری)</span>
-              <span style="font-size:11px;color:var(--muted);font-weight:600">/ Advanced (Optional)</span>
             </div>
             <div class="field"><label data-i18n="jcStripeLanes">TCPMux Stripe (۱..۸ یا خودکار)</label><select id="jcStripeLanes" dir="ltr"><option value="0" data-i18n="jcStripeAuto">Auto (خودکار)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcStripeLanesHint">Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)</div></div>
           </div>
@@ -1459,11 +1464,14 @@ details.acc[open] > summary{margin-bottom:10px}
         <span id="stNetMsg" style="font-size:12px;margin-top:6px;display:block"></span>
       </div>
 
-      <!-- help footer: docs + support bot (compact, uncluttered on mobile) -->
-      <div style="margin-top:10px;font-size:11.5px;color:var(--muted);text-align:center;line-height:1.8">
-        <a href="https://mjmjmull123-collab.github.io/jooony/" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:none" data-i18n="stFooterDocs">📖 مستندات</a>
-        <span style="margin:0 6px">·</span>
-        <a href="https://t.me/Ss124support_bot" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:none" data-i18n="stFooterSupport">🤖 ربات پشتیبانی</a>
+      <!-- help footer: docs + support bot (Warm Daylight card) -->
+      <div class="card section-gap" style="margin-top:12px;border-left:none;">
+        <div class="card-title" data-i18n="stSupportTitle" style="margin-top:0">پیشنهاد، گزارش باگ و حمایت از جووونی</div>
+        <p style="font-size:12px;color:var(--muted);margin:6px 0 10px;line-height:1.7" data-i18n="stSupportSub">جووونی رایگان است و روی سرورهای واقعی تست می‌شود؛ ایده، گزارش باگ یا کمک کوچک شما مستقیماً به سرعتِ آپدیت بعدی کمک می‌کند.</p>
+        <div class="btn-row" style="margin-bottom:8px">
+          <a href="https://t.me/Ss124support_bot" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px" class="btn" data-i18n="stSupportBot">ارسال ایده یا حمایت در ربات</a>
+          <a href="https://mjmjmull123-collab.github.io/jooony/" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center;gap:8px" class="btn btn-ghost" data-i18n="stSupportDocs">مشاهده مستندات</a>
+        </div>
       </div>
     </section>
 
@@ -1544,8 +1552,7 @@ var I18N = {
     jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده", jcIpModeL:"حالت IP", jcIpModeAuto:"Auto (خودکار)", jcIpModeV4:"IPv4", jcIpModeV6:"IPv6",
     jcHealthBtn:"سلامت", jcDelConfirm:"تانل هسته جووونی حذف شود؟", jcSelfTarget:"همین سرور", jcRemoteShort:"ریموت", jcRemoteBadge:"تونل ریموت بین دو نود (از پنل مادر)",
     jcRec:"ایران: %s هسته/%s مگ · خارج: %s هسته/%s مگ", jcNoServers:"ابتدا سرورها را در تب سرورها اضافه/ثبت کنید",
-    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto (پیشنهادی · ۹۹٪ خودکار)", jcTrKcp:"kcp (مقاوم در برابر پکت‌لاس · UDP)", jcRandom:"🎲 تصادفی",
-    jcRandom:"🎲 تصادفی", jcTlsNote:"فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)", jcEditBtn:"ویرایش", jcSaveBtn:"ذخیره تغییرات", jcCancelEdit:"انصراف از ویرایش", jcEditMode:"حالت ویرایش: %s",
+    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto (پیشنهادی · ۹۹٪ خودکار)", jcTrKcp:"kcp (مقاوم در برابر پکت‌لاس · UDP)",    jcRandom:"🎲 تصادفی", jcTlsNote:"فقط روی httpupgrade اعمال می‌شود (SNI تنظیم شده → فعال خودکار)", jcEditBtn:"ویرایش", jcSaveBtn:"ذخیره تغییرات", jcCancelEdit:"انصراف از ویرایش", jcEditMode:"حالت ویرایش: %s", jcStaleNode:"سرور ایران یافت نشد — لطفاً دوباره انتخاب کنید", jcStaleNode2:"سرور خارج یافت نشد — لطفاً دوباره انتخاب کنید", jcSelfNode:"این سرور",
     jcRegen:"تولید مجدد کلیدها (نشست فعلی قطع می‌شود)",
     jcPingBtn:"پینگ / دسترسی", jcNoSess:"بدون نشست",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"خاموش",
@@ -1562,7 +1569,7 @@ var I18N = {
     dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
     jcCdnScanBtn:"تست اتصال CDN", jcCdnScanning:"در حال تست CDN…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
-    jcStripeLanes:"TCPMux Stripe (۱..۸ یا خودکار)", jcStripeLanesHint:"Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)", jcStripeAuto:"Auto (خودکار)", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
+    jcStripeLanes:"TCPMux Stripe (۱..۸ یا خودکار)", jcStripeLanesHint:"Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)", jcStripeAuto:"Auto (خودکار)", jcAdvTitle:"تنظیمات پیشرفته (اختیاری)", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
     jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
@@ -1629,7 +1636,7 @@ var I18N = {
     stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
     stUpdateMirrorDown:"سرور به‌روزرسانی گیت‌هاب در دسترس نیست",
     stUpdateNote:"به‌روزرسانی فقط باینری پنل است؛ تانل‌ها، کانفیگ، رمز عبور و ایجنت‌های Node v2 دست نمی‌خورند و نیازی به SSH نیست.",
-    stUninstallTitle:"حذف پنل / Uninstall Panel", stUninstallDesc:"حذف پنل پیش‌نمایش موارد را نشان می‌دهد و قبل از پاک‌سازی تأیید می‌پرسد. به‌روزرسانی را هرگز با uninstall انجام ندهید.",
+    stUninstallTitle:"حذف پنل", stUninstallDesc:"حذف پنل پیش‌نمایش موارد را نشان می‌دهد و قبل از پاک‌سازی تأیید می‌پرسد. به‌روزرسانی را هرگز با uninstall انجام ندهید.",
     stUninstallCmd:"دستور حذف (curl)", stUninstallCopy:"کپی دستور",
     srvTx:"آپلود", srvRx:"دانلود", srvTxRx:"آپلود/دانلود",
     v2Cpu:"بار CPU", v2Ram:"رم", v2Disk:"دیسک", v2Uptime:"آپ‌تایم",
@@ -1728,7 +1735,7 @@ var I18N = {
     s5SniOnePort:"موتور sni-spoof فقط از یک پورت فوروارد پشتیبانی می‌کند؛ لطفاً یک پورت وارد کنید.",
     s5FwdAdded:"پورت آزاد اضافه شد: %s",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
-    loginDocs:"📖 مستندات", loginSupport:"🤖 پشتیبانی", stFooterDocs:"📖 مستندات", stFooterSupport:"🤖 ربات پشتیبانی", srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی / دامنه سرور", srvPanelPort:"پورت پنل",
+    loginDocs:"📖 مستندات", loginSupport:"🤖 پشتیبانی", stFooterDocs:"📖 مستندات", stFooterSupport:"🤖 ربات پشتیبانی", stSupportTitle:"پیشنهاد، گزارش باگ و حمایت از جووونی", stSupportSub:"جووونی رایگان است و روی سرورهای واقعی تست می‌شود؛ ایده، گزارش باگ یا کمک کوچک شما مستقیماً به سرعتِ آپدیت بعدی کمک می‌کند.", stSupportBot:"ارسال ایده یا حمایت در ربات", stSupportDocs:"مشاهده مستندات", srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی / دامنه سرور", srvPanelPort:"پورت پنل",
     srvTabQuick:"نصب سریع (تک خطی)", srvTabManual:"اتصال دستی", srvQuickHint:"فقط نام را وارد کنید؛ دستور عضویت یک‌خطی ساخته می‌شود. آی‌پی، معماری و پورت آزاد روی سرور جدید به‌صورت خودکار تشخیص داده می‌شود.", srvGenCmd:"ساخت دستور عضویت", srvCmdTitle:"دستور عضویت یک‌خطی", srvConnectBtn:"اتصال سرور", srvSaveEdit:"ذخیره تغییرات", srvNodeToken:"توکن نود (NODE_TOKEN)", srvRole:"نقش", srvRestart:"راه‌اندازی مجدد", srvRestarting:"در حال راه‌اندازی مجدد…", srvRestartOk:"راه‌اندازی مجدد انجام شد", srvRestartErr:"خطا در راه‌اندازی مجدد", srvMakeCode:"ساخت کد عضویت", srvCopyCmd:"کپی دستور", srvCopyDone:"کپی شد ✓", srvSave:"ذخیره تغییرات", srvEdit:"ویرایش", srvPing:"پینگ",
     srvCpu:"بار CPU", srvRam:"رم", srvUptime:"آپ‌تایم",
     tunName:"نام", tunEngine:"موتور", tunStart:"راه‌اندازی", tunStop:"توقف", tunRestart:"ری‌استارت", tunEditCard:"ویرایش", tunDeleteCard:"حذف",
@@ -1750,8 +1757,7 @@ var I18N = {
     jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet", jcIpModeL:"IP Mode", jcIpModeAuto:"Auto", jcIpModeV4:"IPv4", jcIpModeV6:"IPv6",
     jcHealthBtn:"Health", jcDelConfirm:"Delete jooony-core tunnel?", jcSelfTarget:"This server", jcRemoteShort:"Remote", jcRemoteBadge:"Remote node-to-node via mother panel",
     jcRec:"Iran: %s vCPU/%s MB · Exit: %s vCPU/%s MB", jcNoServers:"Register servers in the Servers tab first",
-    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto (recommended · 99% automatic)", jcTrKcp:"kcp (loss-resilient · UDP)", jcRandom:"🎲 Random",
-    jcRandom:"🎲 Random", jcTlsNote:"Applies to httpupgrade only (SNI set → auto-enabled)", jcEditBtn:"Edit", jcSaveBtn:"Save changes", jcCancelEdit:"Cancel edit", jcEditMode:"Edit mode: %s",
+    jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto (recommended · 99% automatic)", jcTrKcp:"kcp (loss-resilient · UDP)", jcRandom:"🎲 Random", jcTlsNote:"Applies to httpupgrade only (SNI set → auto-enabled)", jcEditBtn:"Edit", jcSaveBtn:"Save changes", jcCancelEdit:"Cancel edit", jcEditMode:"Edit mode: %s", jcStaleNode:"Entry server not found — please re-select it", jcStaleNode2:"Exit server not found — please re-select it", jcSelfNode:"This server",
     jcRegen:"Regenerate keys (drops the current session)",
     jcPingBtn:"Ping / Reachability", jcNoSess:"no session",
     jcPad:"Padding", jcFrag:"Fragmentation", jcChaff:"Chaff", jcSess:"Sessions", jcOff:"off",
@@ -1768,7 +1774,7 @@ var I18N = {
     dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
     jcCdnScanBtn:"Test CDN", jcCdnScanning:"Testing CDN…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
-    jcStripeLanes:"TCPMux Stripe (1..8 or Auto)", jcStripeLanesHint:"Auto = per-profile default (gaming 1, others 4)", jcStripeAuto:"Auto", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
+    jcStripeLanes:"TCPMux Stripe (1..8 or Auto)", jcStripeLanesHint:"Auto = per-profile default (gaming 1, others 4)", jcStripeAuto:"Auto", jcAdvTitle:"Advanced (Optional)", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
     jcCdnWarn:"⚠️ Before using: 1) orange-cloud A record → Exit IP  2) Cloudflare SSL/TLS = Full (no Origin Rule needed) 3) Allowed Cloudflare ports: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
@@ -1833,7 +1839,7 @@ var I18N = {
     stUpdateAvail:"Update available", stUpdateSuccess:"Panel restarting…",
     stUpdateMirrorDown:"Update server unreachable",
     stUpdateNote:"Panel update only replaces the panel binary — tunnels, config, password, and Node v2 agents are untouched; no SSH required.",
-    stUninstallTitle:"Uninstall Panel / حذف پنل", stUninstallDesc:"Uninstall previews what will be removed and asks before deleting. Never update via uninstall.",
+    stUninstallTitle:"Uninstall Panel", stUninstallDesc:"Uninstall previews what will be removed and asks before deleting. Never update via uninstall.",
     stUninstallCmd:"Uninstall command (curl)", stUninstallCopy:"Copy command",
     srvTx:"Upload", srvRx:"Download", srvTxRx:"Upload/Download",
     v2Cpu:"CPU load", v2Ram:"RAM", v2Disk:"Disk", v2Uptime:"Uptime",
@@ -1932,7 +1938,7 @@ var I18N = {
     s5SniOnePort:"sni-spoof supports only a single forwarded port; please enter one port.",
     s5FwdAdded:"Free port added: %s",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
-    loginDocs:"📖 Docs", loginSupport:"🤖 Support", stFooterDocs:"📖 Docs", stFooterSupport:"🤖 Support Bot", srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP / Address", srvPanelPort:"Panel Port",
+    loginDocs:"📖 Docs", loginSupport:"🤖 Support", stFooterDocs:"📖 Docs", stFooterSupport:"🤖 Support Bot", stSupportTitle:"Ideas, Bug Reports & Support", stSupportSub:"jooony is free and tested on real servers; your ideas, bug reports, or small contributions directly speed up the next update.", stSupportBot:"Send idea or support in bot", stSupportDocs:"View docs", srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP / Address", srvPanelPort:"Panel Port",
     srvTabQuick:"Quick Join (One-Line)", srvTabManual:"Manual Connect", srvQuickHint:"Enter a name only; the one-line join command is generated. The new server's public IP, arch, and free port are detected automatically.", srvGenCmd:"Generate Join Command", srvCmdTitle:"One-Line Join Command", srvConnectBtn:"Connect Server", srvSaveEdit:"Save Changes", srvNodeToken:"Node Token (NODE_TOKEN)", srvRole:"Role", srvRestart:"Restart", srvRestarting:"Restarting…", srvRestartOk:"Restarted", srvRestartErr:"Restart failed", srvMakeCode:"Generate Join Code", srvCopyCmd:"Copy Command", srvCopyDone:"Copied ✓", srvSave:"Save Changes", srvEdit:"Edit", srvPing:"Ping",
     srvCpu:"CPU Load", srvRam:"RAM", srvUptime:"Uptime",
     tunName:"Name", tunEngine:"Engine", tunStart:"Start", tunStop:"Stop", tunRestart:"Restart", tunEditCard:"Edit", tunDeleteCard:"Delete",
@@ -2042,6 +2048,36 @@ var _jcProfilesAll = [];
 var _jcList = [];
 var _jcEdit = null;
 function jcVal(id){ var el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; }
+
+// ---- edit-tunnel: resolve a select value ("self" | "v2:<id>" | legacy id) to the CURRENT node ----
+function jcResolveNodeRef(value){
+  value = String(value || "").trim();
+  if(!value) return {known:false, raw:value};
+  if(value === "self") return {known:true, raw:value, isSelf:true, name:jcT("jcSelfNode", "This server")};
+  var v2id = value.indexOf("v2:") === 0 ? value.slice(3) : null;
+  var pool = v2id ? (_v2Nodes || []) : (_serversCache || []);
+  var n = pool.filter(function(x){ return x && x.id === (v2id || value); })[0];
+  if(n) return {known:true, raw:value, isV2:!!v2id, name:n.name || n.id, ip:n.ip || "", online:n.online !== false, node:n};
+  return {known:false, raw:value, name:"", ip:"", online:false, node:null};
+}
+// Replace raw hex/node IDs in an error string with their friendly server name when known.
+function jcErrWithNames(msg){
+  msg = String(msg || "");
+  if(!msg) return msg;
+  try{
+    var swaps = {};
+    (_v2Nodes || []).forEach(function(n){ if(n && n.id) swaps[n.id] = (n.name || n.id); });
+    (_serversCache || []).forEach(function(n){ if(n && n.id && !swaps[n.id]) swaps[n.id] = (n.name || n.ip || n.id); });
+    return msg.replace(/\b[0-9a-fA-F]{8,}\b/g, function(hex){
+      var lower = hex.toLowerCase();
+      // map against known ids (accept upper/lower hex from the server)
+      for(var k in swaps){
+        if(k.toLowerCase() === lower) return swaps[k];
+      }
+      return hex;
+    });
+  }catch(e){ return msg; }
+}
 function jcMsg(txt, bad){ var el = document.getElementById("jcMsg"); if(!el) return; el.textContent = txt || ""; el.style.color = bad ? "var(--bad)" : "var(--muted)"; }
 function jcT(k, fb){ var d = I18N[lang] || {}; return (d[k] !== undefined) ? d[k] : fb; }
 function jcProfDesc(name){
@@ -2577,8 +2613,13 @@ function jcEdit(id){
       return "";
     };
     var ev = mapOpt(t.entry_node, t.entry_ip), xv = mapOpt(t.exit_node, t.exit_ip);
-    if(eSel && ev) eSel.value = ev;
-    if(xSel && xv) xSel.value = xv;
+    if(eSel) eSel.value = ev || "";
+    if(xSel) xSel.value = xv || "";
+    // Fallback hint when a stored node id is stale and could not be resolved by IP.
+    if((ev === "" && t.entry_node) || (xv === "" && t.exit_node)){
+      var staleHint = jcT("jcStaleNode", v2T("یکی از سرورها یافت نشد — لطفاً دوباره انتخاب کنید", "A stored server was not found — please re-select it"));
+      if(!jcVal("jcEntry") || !jcVal("jcExit")) jcMsg(staleHint, true);
+    }
   } else if(t.role === "entry"){ if(eSel && selfID) eSel.value = selfID; if(xSel && peerID) xSel.value = peerID; }
   else { if(xSel && selfID) xSel.value = selfID; if(eSel && peerID) eSel.value = peerID; }
   var bar = document.getElementById("jcEditBar"), nm = document.getElementById("jcEditName");
@@ -2624,6 +2665,9 @@ function jcCreate(btn){
       jcMsg(jcT("jcV2Both", v2T("برای جفت Node v2 باید طرفین نود v2 یا این سرور باشند", "Both sides must be a Node v2 node or this server for a v2 pair")), true);
       return;
     }
+    // Validate current selection (never use a stale stored id): both must resolve to CURRENT nodes.
+    if(v2e !== "self"){ var er = jcResolveNodeRef(v2e); if(!er.known){ if(btn) btn.disabled=false; jcMsg(jcT("jcStaleNode", v2T("سرور ایران یافت نشد — لطفاً دوباره انتخاب کنید", "Entry server not found — please re-select it")), true); return; } }
+    if(v2x !== "self"){ var xr = jcResolveNodeRef(v2x); if(!xr.known){ if(btn) btn.disabled=false; jcMsg(jcT("jcStaleNode2", v2T("سرور خارج یافت نشد — لطفاً دوباره انتخاب کنید", "Exit server not found — please re-select it")), true); return; } }
     var normOrch = function(v){ return v === "self" ? "self" : v.slice(3); };
     jcCreateV2(body, normOrch(v2e), normOrch(v2x), btn);
     return;
@@ -2638,7 +2682,7 @@ function jcCreate(btn){
       jcResetForm();
       loadJCTunnels();
     } else {
-      jcMsg((j && j.error) || "error", true);
+      jcMsg(jcErrWithNames((j && j.error) || "error"), true);
     }
   }).catch(function(e){ if(btn) btn.disabled = false; jcMsg((e && e.message) || "error", true); });
 }
@@ -2660,7 +2704,7 @@ function jcCreateV2(body, entryNode, exitNode, btn){
   }).then(function(a){
     if(btn) btn.disabled = false;
     if(!a || !a.ok){
-      jcMsg((a && a.error) || "apply failed", true);
+      jcMsg(jcErrWithNames((a && a.error) || "apply failed"), true);
       loadV2Pairs();
       return;
     }
@@ -2669,7 +2713,7 @@ function jcCreateV2(body, entryNode, exitNode, btn){
     loadV2Pairs();
   }).catch(function(e){
     if(btn) btn.disabled = false;
-    jcMsg(String((e && e.message) || e), true);
+    jcMsg(jcErrWithNames(String((e && e.message) || e)), true);
   });
 }
 function jcDelete(id){
@@ -3013,7 +3057,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.1.4";
+var panelVersion = "2.1.5";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){

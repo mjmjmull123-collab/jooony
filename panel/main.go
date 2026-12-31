@@ -32,6 +32,13 @@ import (
 //go:embed web/index.html
 var pageHTML string
 
+//go:embed web/jooony-login.webp
+var loginLogo []byte
+//go:embed web/favicon-32.png
+var favicon32 []byte
+//go:embed web/favicon-64.png
+var favicon64 []byte
+
 // Decoy page: clean neutral HTML, zero mention of Jooony/tunnel/login
 const decoyHTML = `<!DOCTYPE html>
 <html lang="en">
@@ -73,7 +80,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "2.1.4"
+const panelVersion = "2.1.5"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -3228,6 +3235,23 @@ func main() {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(pageHTML))
 	}
+
+	// Brand assets: favicons + login logo (served from embedded static assets)
+	mux.HandleFunc("/favicon-32.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public,max-age=31536000,immutable")
+		_, _ = w.Write(favicon32)
+	})
+	mux.HandleFunc("/favicon-64.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public,max-age=31536000,immutable")
+		_, _ = w.Write(favicon64)
+	})
+	mux.HandleFunc("/jooony-login.webp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/webp")
+		w.Header().Set("Cache-Control", "public,max-age=31536000,immutable")
+		_, _ = w.Write(loginLogo)
+	})
 
 	// Register tunnel API routes
 	mux.HandleFunc("/api/tunnel", apiTunnelViewHandler)
