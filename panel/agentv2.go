@@ -267,6 +267,16 @@ func agentDefaultExec(cmd string, payload map[string]interface{}) (map[string]in
 		return agentTelemetry(), nil
 	case "update":
 		return agentUpdate(payload)
+	case "core_install":
+		tag := coreTagNorm(asStr(payload["tag"]))
+		if tag == "" {
+			tag = coreTagDefault
+		}
+		res, err := installCoreLocal(tag)
+		if err != nil {
+			return nil, err
+		}
+		return res, nil
 	case "restart_agent":
 		return agentRestartAgent()
 	case "clean_tunnels":

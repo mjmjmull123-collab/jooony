@@ -782,7 +782,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <img class="brand-mark-avatar" src="jooony-login.webp" alt="jooony">
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.6</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.7</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -2328,9 +2328,28 @@ function loadCore(){
       if(!n || !n.id) return;
       opts.push({v: "v2:" + n.id, t: (n.name || n.id) + " (" + (n.ip || "") + ") · Node v2" + (n.online === true ? "" : v2T(" · آفلاین", " · offline"))});
     });
+    // Install/update targets: local self + legacy SSH servers + Node v2 agents.
+    // Self appears exactly once; v2 nodes addressable as "v2:<id>".
+    fetch("/api/core/install-targets", {credentials:"same-origin", cache:"no-store"})
+      .then(function(r){ return r.json().catch(function(){ return {ok:false, targets:[]}; }); })
+      .then(function(j){
+        if(!j || !j.ok || !Array.isArray(j.targets)) return;
+        var opts = j.targets.map(function(t){
+          var base = t.label || ((t.name || t.id) + " (" + (t.ip || "") + ")");
+          var suf = "";
+          if(t.is_self) suf = d.jcSelfTarget || "This server";
+          else if(t.is_v2) suf = "Node v2";
+          if(!t.online) suf += " · " + v2T("آفلاین", "offline");
+          var ver = t.version ? (" · v" + t.version) : "";
+          var lbl = base;
+          if(suf) lbl += " · " + suf;
+          lbl += ver;
+          return {v: t.id, t: lbl};
+        });
+        jcFillSelect("jcTarget", opts);
+      }).catch(function(){});
     jcFillSelect("jcEntry", opts);
     jcFillSelect("jcExit", opts);
-    jcFillSelect("jcTarget", [{v:"", t: d.jcSelfTarget || "This server"}].concat(legacyOpts));
     jcIpModeChange();
     if(!opts.length) jcMsg(d.jcNoServers || "", true);
   }).catch(function(){});
@@ -3070,7 +3089,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.1.6";
+var panelVersion = "2.1.7";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){

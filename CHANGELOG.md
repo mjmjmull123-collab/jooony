@@ -1,3 +1,11 @@
+## panel v2.1.7 — jooony-panel (جووونی‌پنل)
+
+- **Node v2 in the jooony-core Install Target dropdown:** online Node v2 agent servers now appear (name + IP + `Node v2` badge + installed core version when known), selectable as `v2:<id>`. Remote core install/update on a Node v2 server routes through the agent WS `core_install` command (downloads the prebuilt binary from GitHub Releases, version-checks, swaps into place) and returns clear status/error feedback. Legacy SSH servers keep the HTTP remote-install path.
+- **Deduplication of "همین سرور":** the local self server now appears exactly once in the Install Target list (previously shown twice).
+- **Graceful orphan meta.json handling:** a missing/corrupt `meta.json` on an orphan core-tunnel directory (e.g. `tun-2`) no longer throws a raw filesystem path error in the UI; it is logged server-side as a warning and skipped without breaking other tunnels.
+- **Tests:** `TestV217InstallTargetsIncludeV2NodesAndDedupSelf`, `TestV217RemoteCoreInstallRoutesToV2Agent`, `TestV217MissingMetaJSONGraceful`.
+- **No changes to core-v0.6.2, sing-box, support-bot/, or any live server.** coreTagDefault stays `core-v0.6.2`.
+
 ## panel v2.1.6 — jooony-panel (جووونی‌پنل)
 
 - **PROXY Protocol v2 toggle (حفظ IP واقعی کاربر):** new checkbox in the جووونی‌کور create/edit form (default OFF) — "PROXY Protocol v2 (حفظ IP واقعی کاربر)" / "PROXY Protocol v2 (Real Client IP)" with a one-line hint: enable *Accept Proxy Protocol* in 3x-ui / Pasargad first. Wired through panel JSON config generation, meta persistence, edit pre-selection, and a small **PPv2** badge on tunnel cards (only when enabled). Generated core config carries `proxy_protocol` only when enabled (default: zero extra bytes, 100% legacy behavior). Panel default core tag bumped to **core-v0.6.2**.

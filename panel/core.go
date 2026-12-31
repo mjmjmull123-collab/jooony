@@ -160,10 +160,17 @@ func readJCMeta(id string) (jcMeta, error) {
 	}
 	b, err := os.ReadFile(jcMetaPath(id))
 	if err != nil {
-		return m, err
+		if os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "[jooony-panel] warning: orphan core tunnel %q: meta.json missing at %s\n", id, jcMetaPath(id))
+		}
+		return m, fmt.Errorf("jooony-core tunnel not found")
 	}
 	err = json.Unmarshal(b, &m)
-	return m, err
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[jooony-panel] warning: corrupt meta.json for %q at %s: %v\n", id, jcMetaPath(id), err)
+		return m, fmt.Errorf("jooony-core tunnel not found")
+	}
+	return m, nil
 }
 
 func saveJCMeta(m jcMeta) error {
@@ -856,6 +863,8 @@ func apiCoreDispatch(w http.ResponseWriter, r *http.Request, p string) {
 		apiCoreInfoHandler(w, r)
 	case "core/install":
 		apiCoreInstallHandler(w, r)
+	case "core/install-targets":
+		apiCoreInstallTargetsHandler(w, r)
 	case "core/tunnels":
 		apiCoreTunnelsHandler(w, r)
 	case "core/tunnels/create":
@@ -902,7 +911,84 @@ func apiCoreInfoHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// POST /api/core/install {tag?, server_id?} — install locally or on a remote node.
+// GET /api/core/install-targets — list valid install/update targets for
+// jooony-core: local self + registered (legacy SSH) servers + online Node v2
+// agent servers. Self appears exactly once. Each entry carries the installed
+// core version when known. Node v2 targets are addressable as "v2:<id>".
+type coreInstallTarget struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	IP      string `json:"ip"`
+	Label   string `json:"label"`
+	Version string `json:"version"`
+	IsSelf  bool   `json:"is_self"`
+	IsV2    bool   `json:"is_v2"`
+	Online  bool   `json:"online"`
+}
+
+func buildCoreInstallTargets() []coreInstallTarget {
+	out := []coreInstallTarget{}
+	out = append(out, coreInstallTarget{
+		ID: selfNodeID, Name: getHostname(), IP: localOrchIP(),
+		Label:   getHostname() + " (" + localOrchIP() + ")",
+		Version: coreInstalledVersion(), IsSelf: true, Online: true,
+	})
+	res := readServers()
+	nodes, _ := res["nodes"].([]map[string]interface{})
+	for _, n := range nodes {
+		if isSelfNode(n) {
+			continue
+		}
+		id := nodeStr(n, "id")
+		if id == "" {
+			continue
+		}
+		name := nodeStr(n, "name")
+		if name == "" {
+			name = nodeStr(n, "ip")
+		}
+		ip := nodeStr(n, "ip")
+		out = append(out, coreInstallTarget{
+			ID: id, Name: name, IP: ip,
+			Label:   name + " (" + ip + ")",
+			Version: "", IsSelf: false, IsV2: false, Online: true,
+		})
+	}
+	if globalNodeV2 != nil && globalNodeV2.hub != nil {
+		for _, n := range globalNodeV2.hub.List() {
+			id := nodeStr(n, "id")
+			if id == "" {
+				continue
+			}
+			name := nodeStr(n, "name")
+			if name == "" {
+				name = id
+			}
+			ip := nodeStr(n, "ip")
+			online, _ := n["online"].(bool)
+			if !online {
+				continue
+			}
+			out = append(out, coreInstallTarget{
+				ID: "v2:" + id, Name: name, IP: ip,
+				Label:   name + " (" + ip + ")",
+				Version: nodeStr(n, "core_version"), IsSelf: false, IsV2: true, Online: true,
+			})
+		}
+	}
+	return out
+}
+
+func apiCoreInstallTargetsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !authForAPI(w, r) {
+		return
+	}
+	writeJSON(w, map[string]interface{}{"ok": true, "targets": buildCoreInstallTargets()})
+}
 func apiCoreInstallHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -919,6 +1005,28 @@ func apiCoreInstallHandler(w http.ResponseWriter, r *http.Request) {
 	tag := coreTagNorm(body.Tag)
 	sid := strings.TrimSpace(body.ServerID)
 	if sid != "" && sid != selfNodeID {
+		// Node v2 agent servers are reached via the agent WS RPC, not the
+		// panel's own HTTP endpoint.
+		if strings.HasPrefix(sid, "v2:") || strings.HasPrefix(sid, "node:") {
+			id := strings.TrimPrefix(strings.TrimPrefix(sid, "v2:"), "node:")
+			var nh *orchNode
+			if globalNodeV2 != nil && globalNodeV2.hub != nil {
+				nh, _ = globalNodeV2.hub.handle(id)
+			}
+			if nh == nil {
+				w.WriteHeader(http.StatusNotFound)
+				writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
+				return
+			}
+			j, err := nh.Exec("core_install", map[string]interface{}{"tag": tag})
+			if err != nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error(), "node": nh.Name})
+				return
+			}
+			j["node"] = nh.Name
+			writeJSON(w, j)
+			return
+		}
 		node := findRegisteredNode(sid, "")
 		if node == nil {
 			w.WriteHeader(http.StatusNotFound)
