@@ -58,6 +58,11 @@ svg.hero-svg{width:100%;height:auto;max-width:100%}
 .copy .check{display:none}
 .copy.copied .copytxt{display:none}
 .copy.copied .check{display:inline}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;padding:10px 16px;font-weight:700;text-decoration:none;min-width:0;max-width:100%;overflow:hidden}
+.btn.amber{background:var(--amber);color:#fff;border:none;cursor:pointer}
+.btn.outline{background:#fff;color:var(--amber);border:2px solid var(--amber);cursor:pointer}
+.btn.amber:hover{opacity:.92}
+.btn.outline:hover{background:#FFF1E3}
 details{background:#fff;border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:8px 0;min-width:0;max-width:100%;overflow:hidden}
 details summary{cursor:pointer;font-weight:700;list-style:none}
 details summary::-webkit-details-marker{display:none}
@@ -173,13 +178,16 @@ th{background:#FFF1E3}
 </section>
 
 <section id="support" class="reveal">
-<h2>پشتیبانی</h2>
-<p>برای گزارش باگ یا پیشنهاد، از ربات پشتیبانی یا صفحه Issues گیت‌هاب استفاده کنید.</p>
-<p><a href="https://t.me/Ss124support_bot">ربات پشتیبانی و دونیت</a></p>
+<h2>پشتیبانی و حمایت</h2>
+<div class="card">
+<p>جووونی رایگان می‌ماند، روی سرورهای واقعی تست می‌شود و در راه ویژگی‌های آینده (پروفایل هوشمند، PROXY Protocol v2 و خوشه‌ای چند سرور با Failover) است. این مسیر هزینه سرور و توسعه دارد؛ حتی یک پیشنهاد کوچک یا گزارش باگ کاربردی، آپدیت بعدی را سریع‌تر می‌رساند.</p>
+<a href="https://t.me/Ss124support_bot" class="btn amber">ارسال پیشنهاد یا گزارش باگ در ربات</a>
+<a href="https://t.me/Ss124support_bot" class="btn outline">حمایت مالی (کریپتو و کارت‌به‌کارت)</a>
 <div class="donate">
-<p><strong>حمایت مالی (USDT):</strong></p>
-<p>BEP20: <code>0xA4427887465Debc20534641A1F2A035C8141097b</code></p>
-<p>TRC20: <code>TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6</code></p>
+<p><strong>آدرس‌های USDT</strong></p>
+<p>BEP20: <code>0xA4427887465Debc20534641A1F2A035C8141097b</code><button class="copy" data-copy="0xA4427887465Debc20534641A1F2A035C8141097b"><span class="copytxt">کپی</span><span class="check">✓</span></button></p>
+<p>TRC20: <code>TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6</code><button class="copy" data-copy="TW12gL7wawPkd41nJUKhyJLLcLQyR3AbS6"><span class="copytxt">کپی</span><span class="check">✓</span></button></p>
+</div>
 </div>
 </section>
 </main>
