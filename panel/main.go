@@ -34,8 +34,10 @@ var pageHTML string
 
 //go:embed web/jooony-login.webp
 var loginLogo []byte
+
 //go:embed web/favicon-32.png
 var favicon32 []byte
+
 //go:embed web/favicon-64.png
 var favicon64 []byte
 
