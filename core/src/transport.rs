@@ -951,6 +951,7 @@ mod tests {
             peer_v6: "".to_string(),
             listen_v6: "".to_string(),
             overrides: Default::default(),
+            proxy_protocol: false,
         };
         let t = HttpUpgrade::new(&cfg).unwrap();
 
