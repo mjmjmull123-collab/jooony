@@ -1350,8 +1350,12 @@ mod tests {
                 assert_eq!(head[12], 0x21, "v2 PROXY command");
                 assert_eq!(head[13], 0x11, "TCPv4 family");
                 assert_eq!(u16::from_be_bytes([head[14], head[15]]), 12, "v4 addr len");
-                // src = real client addr (127.0.0.2:client_port)
-                assert_eq!(&head[16..20], &[127, 0, 0, 2], "src ip = real client");
+                // src = real client addr (whatever the kernel picked for loopback)
+                let want_ip = match client.local_addr().unwrap().ip() {
+                    std::net::IpAddr::V4(v4) => v4.octets(),
+                    other => panic!("expected IPv4 client, got {other}"),
+                };
+                assert_eq!(&head[16..20], &want_ip, "src ip = real client");
                 let client_port = client.local_addr().unwrap().port();
                 assert_eq!(
                     u16::from_be_bytes([head[24], head[25]]),
