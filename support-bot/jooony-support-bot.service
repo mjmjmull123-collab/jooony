@@ -1,0 +1,21 @@
+[Unit]
+Description=jooony Support & Donate Bot (isolated)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/jooony-support-bot/.env
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/jooony-support-bot
+ExecStart=/opt/jooony-support-bot/jooony-support-bot
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/jooony-support-bot
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

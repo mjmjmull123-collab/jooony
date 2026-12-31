@@ -111,6 +111,7 @@ The node downloads its binary **from the mother panel first**, then GitHub — s
 - [Changelog](CHANGELOG.md) — full per-version history (v1.3.1 → v2.1.3) and core releases
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — binaries (`jooony-panel-linux-amd64|arm64`, `jooony-core-linux-amd64|arm64`) + notes
 - Management: `systemctl status|restart jooony-panel` · `systemctl status jooony-agent` (Node v2 agents) · config/secrets are git-ignored.
+- Telegram support & donate bot: https://t.me/Ss124support_bot (isolated, interactive admin panel).
 
 ## Support (optional — no pressure)
 

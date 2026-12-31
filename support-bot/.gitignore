@@ -1,0 +1,13 @@
+# runtime config & secrets (never commit)
+.env
+config.json
+state.json
+replies.json
+
+# build output / binaries
+jooony-support-bot
+jooony-support-bot-*
+jooony-support-bot.new
+
+# local tooling
+.DS_Store

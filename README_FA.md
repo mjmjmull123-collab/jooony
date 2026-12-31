@@ -112,6 +112,7 @@ curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/pane
 - [تاریخچهٔ نسخه‌ها](CHANGELOG.md) — تاریخچهٔ کامل نسخه‌به‌نسخه (v1.3.1 → v2.1.3) و ریلیزهای هسته
 - [GitHub Releases](https://github.com/mjmjmull123-collab/jooony/releases) — باینری‌ها (`jooony-panel-linux-amd64|arm64`، `jooony-core-linux-amd64|arm64`) و جزئیات
 - مدیریت: `systemctl status|restart jooony-panel` · `systemctl status jooony-agent` (ایجنت‌های Node v2) · فایل‌های محرمانه در گیت نیستند.
+- ربات پشتیبانی و دونیت تلگرام: https://t.me/Ss124support_bot (تنهایی، پنل مدیریت تعاملی).
 
 ## حمایت (اختیاری — الزامی نیست)
 
