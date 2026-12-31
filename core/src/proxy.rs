@@ -1296,13 +1296,13 @@ mod tests {
             let fwd_port = free_port();
 
             // Mock upstream: capture the first bytes (enough for a v2 header),
-            // then keep echoing until it has echoed the whole payload.
+            // then echo captured payload bytes and keep echoing until done.
             let mock = TcpListener::bind(("127.0.0.1", fwd_port)).await.unwrap();
             let mock_jh = tokio::spawn(async move {
                 let (mut s, _) = mock.accept().await.unwrap();
                 let mut head = vec![0u8; 64];
                 let mut got = 0usize;
-                let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
                 while got < head.len() {
                     let n = match tokio::time::timeout_at(deadline, s.read(&mut head[got..])).await {
                         Ok(Ok(0)) | Ok(Err(_)) => break,
@@ -1341,11 +1341,6 @@ mod tests {
             let payload: &[u8] = b"xhttp-separate-download-payload";
             let mut client = TcpStream::connect(("127.0.0.2", fwd_port)).await.unwrap();
             client.write_all(payload).await.unwrap();
-            let mut out = vec![0u8; payload.len()];
-            tokio::time::timeout(Duration::from_secs(8), client.read_exact(&mut out))
-                .await
-                .unwrap_or_else(|_| panic!("ppv2 e2e ({enabled}): echo timeout"))
-                .unwrap();
 
             let (mut up, head, got) = mock_jh.await.unwrap();
             if enabled {
@@ -1366,15 +1361,14 @@ mod tests {
                 // payload follows the header immediately
                 let rest = &head[28..got.min(28 + payload.len())];
                 assert_eq!(rest, &payload[..rest.len()]);
-                // echo whatever payload bytes the mock already captured, then
-                // keep echoing until the client's full payload was returned.
+                // echo the captured payload bytes, then keep echoing until done.
                 let mut echoed = rest.len();
                 if echoed > 0 {
                     up.write_all(rest).await.unwrap();
                 }
                 let mut buf = [0u8; 2048];
                 while echoed < payload.len() {
-                    match tokio::time::timeout(Duration::from_secs(5), up.read(&mut buf)).await {
+                    match tokio::time::timeout(Duration::from_secs(3), up.read(&mut buf)).await {
                         Ok(Ok(0)) | Ok(Err(_)) => break,
                         Ok(Ok(n)) => {
                             up.write_all(&buf[..n]).await.unwrap();
@@ -1383,6 +1377,12 @@ mod tests {
                         Err(_) => break,
                     }
                 }
+                // client must now receive its full payload back
+                let mut out = vec![0u8; payload.len()];
+                tokio::time::timeout(Duration::from_secs(5), client.read_exact(&mut out))
+                    .await
+                    .unwrap_or_else(|_| panic!("ppv2 e2e ({enabled}): echo timeout"))
+                    .unwrap();
                 assert_eq!(&out[..], payload, "bidirectional streaming must stay clean");
             } else {
                 // zero extra bytes: payload starts at byte 0

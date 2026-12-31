@@ -165,9 +165,10 @@ mod tests {
         assert_eq!(&h[20..24], &[198, 51, 100, 9]);
         assert_eq!(u16::from_be_bytes([h[24], h[25]]), 4567);
         assert_eq!(u16::from_be_bytes([h[26], h[27]]), 443);
-        // mixed v4 src + real v6 dst -> v6 form with v4 mapped in
+        // mixed v4 src + REAL v6 dst -> v6 form with v4 mapped in
         let v4: SocketAddr = SocketAddrV4::new([192, 0, 2, 7].into(), 4567).into();
-        let mixed = proxy_header_v2(v4, dst);
+        let realv6: SocketAddr = "[2001:db8::9]:443".parse().unwrap();
+        let mixed = proxy_header_v2(v4, realv6);
         assert_eq!(mixed.len(), 52);
         assert_eq!(mixed[13], 0x21, "mixed must use AF_INET6");
         assert_eq!(&mixed[16..28], &Ipv4Addr::new(192, 0, 2, 7).to_ipv6_mapped().octets()[..12]);
