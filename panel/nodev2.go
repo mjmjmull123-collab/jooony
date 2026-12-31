@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -166,6 +167,105 @@ func (w *wsConn) writePong(data []byte) error {
 	return w.c.WriteControl(websocket.PongMessage, data, time.Now().Add(5*time.Second))
 }
 
+// ---------- IPv4/IPv6 detection helpers ----------
+
+// ipv4FromHello extracts the agent's real global unicast IPv4 from hello,
+// preferring hello.IPv4 over remoteIP. Returns "" when absent/non-global.
+func ipv4FromHello(hello nodeV2HelloMsg, remoteIP string) string {
+	if hello.IPv4 != "" && isGlobalIPv4(hello.IPv4) {
+		return hello.IPv4
+	}
+	if isGlobalIPv4(remoteIP) {
+		return remoteIP
+	}
+	return ""
+}
+
+// ipv6FromHello extracts the agent's real global unicast IPv6 from hello.
+// Returns "" when absent/ULA/link-local (backward-compatible: old agents
+// never send IPv6, so they simply show "no IPv6").
+func ipv6FromHello(hello nodeV2HelloMsg) string {
+	if hello.IPv6 != "" && isGlobalIPv6(hello.IPv6) {
+		return hello.IPv6
+	}
+	return ""
+}
+
+// isGlobalIPv4 reports whether ip is a valid, non-loopback, non-private
+// IPv4 address (excludes 10/8, 172.16/12, 192.168/16, 127/8, CGNAT 100.64/10,
+// link-local 169.254/16, and documentation ranges).
+func isGlobalIPv4(ip string) bool {
+	p := net.ParseIP(ip)
+	if p == nil {
+		return false
+	}
+	v4 := p.To4()
+	if v4 == nil {
+		return false
+	}
+	if v4[0] == 10 || v4[0] == 127 || (v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31) ||
+		(v4[0] == 192 && v4[1] == 168) || (v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127) ||
+		(v4[0] == 169 && v4[1] == 254) {
+		return false
+	}
+	return true
+}
+
+// isGlobalIPv6 reports whether ip is a valid, non-loopback, non-ULA,
+// non-link-local global unicast IPv6 address (excludes fe80::/10 and fc00::/7).
+func isGlobalIPv6(ip string) bool {
+	p := net.ParseIP(ip)
+	if p == nil || p.To4() != nil {
+		return false
+	}
+	if p.IsLoopback() || p.IsUnspecified() {
+		return false
+	}
+	if p.IsLinkLocalUnicast() || p.IsLinkLocalMulticast() {
+		return false
+	}
+	if filterPrivateIPv6(p) {
+		return false
+	}
+	return true
+}
+
+// ipModeAuto picks "IPv6" only when both endpoints have real global IPv6,
+// otherwise "IPv4" (Auto fallback).
+func ipModeAuto(ipv4a, ipv6a, ipv4b, ipv6b string) string {
+	if isGlobalIPv6(ipv6a) && isGlobalIPv6(ipv6b) {
+		return "IPv6"
+	}
+	_ = ipv4a
+	_ = ipv4b
+	return "IPv4"
+}
+
+// formatEndpoint renders host:port with IPv6 bracketed: 1.2.3.4:443, [::1]:443.
+func formatEndpoint(host, port string) string {
+	if host == "" || port == "" {
+		return host + ":" + port
+	}
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		return "[" + host + "]:" + port
+	}
+	return host + ":" + port
+}
+
+// applyHelloIPs updates a record's IPv4/IPv6 from hello when provided, falling
+// back to remoteIP when it is the real global unicast address. Safe on
+// reconnect: only overwrites when hello carries a valid value.
+func applyHelloIPs(rec *nodeV2Record, hello nodeV2HelloMsg, remoteIP string) {
+	if hello.IPv4 != "" && isGlobalIPv4(hello.IPv4) {
+		rec.IPv4 = hello.IPv4
+	} else if rec.IPv4 == "" && isGlobalIPv4(remoteIP) {
+		rec.IPv4 = remoteIP
+	}
+	if hello.IPv6 != "" && isGlobalIPv6(hello.IPv6) {
+		rec.IPv6 = hello.IPv6
+	}
+}
+
 // ---------- registry ----------
 
 type nodeV2Record struct {
@@ -176,6 +276,8 @@ type nodeV2Record struct {
 	Version   string                 `json:"version,omitempty"`
 	CoreVer   string                 `json:"core_version,omitempty"`
 	IP        string                 `json:"ip,omitempty"`
+	IPv4      string                 `json:"ipv4,omitempty"`
+	IPv6      string                 `json:"ipv6,omitempty"`
 	Role      string                 `json:"role,omitempty"`
 	QuotaGB   int                    `json:"quota_gb,omitempty"`
 	CreatedAt string                 `json:"created_at"`
@@ -197,6 +299,8 @@ type nodeV2HelloMsg struct {
 	Arch    string `json:"arch,omitempty"`
 	Version string `json:"version,omitempty"`
 	CoreVer string `json:"core_version,omitempty"`
+	IPv4    string `json:"ipv4,omitempty"`
+	IPv6    string `json:"ipv6,omitempty"`
 }
 
 type nodeV2HelloAck struct {
@@ -337,6 +441,8 @@ func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2R
 			Version:   hello.Version,
 			CoreVer:   hello.CoreVer,
 			IP:        remoteIP,
+			IPv4:      ipv4FromHello(hello, remoteIP),
+			IPv6:      ipv6FromHello(hello),
 			CreatedAt: now.UTC().Format(time.RFC3339),
 		}
 		b.Used = true
@@ -358,6 +464,14 @@ func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2R
 			}
 			if remoteIP != "" {
 				rec.IP = remoteIP
+			}
+			if hello.IPv4 != "" {
+				rec.IPv4 = hello.IPv4
+			} else if rec.IPv4 == "" && isGlobalIPv4(remoteIP) {
+				rec.IPv4 = remoteIP
+			}
+			if hello.IPv6 != "" {
+				rec.IPv6 = hello.IPv6
 			}
 			rec.LastSeen = now.UTC().Format(time.RFC3339)
 			h.saveLocked()
@@ -504,6 +618,7 @@ func (h *nodeV2Hub) recordOut(r *nodeV2Record) map[string]interface{} {
 	out := map[string]interface{}{
 		"id": r.ID, "name": r.Name, "arch": r.Arch, "version": r.Version,
 		"core_version": r.CoreVer, "ip": r.IP,
+		"ipv4": r.IPv4, "ipv6": r.IPv6,
 		"role": r.Role, "quota_gb": r.QuotaGB,
 		"created_at": r.CreatedAt, "last_seen": r.LastSeen,
 	}

@@ -154,7 +154,8 @@ func agentSession(opts agentOptions, state *agentSecret) error {
 	if tok == "" {
 		tok = opts.Bootstrap
 	}
-	hello := nodeV2HelloMsg{Token: tok, Name: opts.Name, Arch: runtime.GOARCH, Version: panelVersion, CoreVer: agentCoreVersion()}
+	v4, v6 := detectLocalIPs()
+	hello := nodeV2HelloMsg{Token: tok, Name: opts.Name, Arch: runtime.GOARCH, Version: panelVersion, CoreVer: agentCoreVersion(), IPv4: v4, IPv6: v6}
 	if err := ws.writeJSON(hello); err != nil {
 		return err
 	}

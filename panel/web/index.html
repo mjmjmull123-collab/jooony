@@ -754,7 +754,11 @@ details.acc[open] > summary{margin-bottom:10px}
     <div style="margin-top:18px;text-align:center">
       <button type="button" class="btn btn-ghost" id="loginLangBtn" onclick="toggleLang()">EN</button>
     </div>
-    <div style="margin-top:10px;text-align:center">
+    <div style="margin-top:10px;text-align:center;font-size:11.5px;color:var(--muted)">
+      <a href="https://mjmjmull123-collab.github.io/jooony/" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:none;margin:0 6px" data-i18n="loginDocs">📖 مستندات</a>
+      <a href="https://t.me/Ss124support_bot" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:none;margin:0 6px" data-i18n="loginSupport">🤖 پشتیبانی</a>
+    </div>
+    <div style="margin-top:8px;text-align:center">
       <button type="button" class="btn btn-ghost" onclick="openDonate()" title="حمایت از جووونی" data-i18n="donateBtn">♥ حمایت از جووونی</button>
     </div>
   </form>
@@ -772,7 +776,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <div class="mark">J</div>
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.3</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.4</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -1012,8 +1016,9 @@ details.acc[open] > summary{margin-bottom:10px}
           </div>
           <div class="jc-full hidden" id="jcCdnResBox"><div id="jcCdnRes" class="hint"></div></div>
           <div class="jc-full hidden" id="jcCdnWarn" style="font-size:11.5px;color:var(--warn);background:var(--warn-tint);border:1px solid #F1D6BF;border-radius:10px;padding:8px 10px;line-height:1.9" data-i18n="jcCdnWarn">⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443</div>
-          <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry"></select></div>
-          <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit"></select></div>
+          <div class="field"><label data-i18n="jcEntryL">سرور ایران</label><select id="jcEntry" onchange="jcIpModeChange()"></select></div>
+          <div class="field"><label data-i18n="jcExitL">سرور خارج</label><select id="jcExit" onchange="jcIpModeChange()"></select></div>
+          <div class="field"><label data-i18n="jcIpModeL">IP Mode</label><select id="ipModeSel" onchange="jcIpModeChange()"><option value="auto" data-i18n="jcIpModeAuto">Auto</option><option value="ipv4" data-i18n="jcIpModeV4">IPv4</option><option value="ipv6" data-i18n="jcIpModeV6">IPv6</option></select><div id="jcIpModeMsg" style="font-size:11.5px;color:var(--muted);margin-top:4px"></div></div>
           <div class="jc-full hidden" id="jcRegenRow" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="jcRegenKeys" style="width:auto;height:auto"><label for="jcRegenKeys" data-i18n="jcRegen">تولید مجدد کلیدها (نشست فعلی قطع می‌شود)</label></div>
           <div class="jc-full hint" id="jcProfHint" style="white-space:pre-line"></div>
           <div class="card adv-card">
@@ -1308,10 +1313,24 @@ details.acc[open] > summary{margin-bottom:10px}
             <button class="btn" id="updInstallBtn" style="width:auto;height:40px;margin-top:0;opacity:.55;pointer-events:none" onclick="applyUpdate()" data-i18n="stUpdateInstall">نصب به‌روزرسانی</button>
           </div>
           <span id="updMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+          <div style="margin-top:8px;font-size:11.5px;color:var(--muted)" data-i18n="stUpdateNote">به‌روزرسانی فقط باینری پنل است؛ تانل‌ها، کانفیگ، رمز عبور و ایجنت‌های Node v2 دست نمی‌خورند و نیازی به SSH نیست.</div>
         </div>
       </details>
 
-      <!-- ۲. امنیت، پورت و رمز عبور -->
+      <!-- حذف پنل / Uninstall Panel -->
+      <details class="acc">
+        <summary data-i18n="stUninstallTitle">حذف پنل / Uninstall Panel</summary>
+        <div class="card section-gap">
+          <div class="card-title" data-i18n="stUninstallTitle">حذف پنل / Uninstall Panel</div>
+          <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px;line-height:1.8" data-i18n="stUninstallDesc">حذف پنل پیش‌نمایش موارد را نشان می‌دهد و قبل از پاک‌سازی تأیید می‌پرسد. به‌روزرسانی را هرگز با uninstall انجام ندهید.</p>
+          <div class="proto-field"><label data-i18n="stUninstallCmd">دستور حذف (curl)</label><code id="stUninstallCmdCode" class="ltr-num" style="display:block;background:var(--bg2);padding:8px 10px;border-radius:8px;font-size:12px;word-break:break-all">curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/panel/uninstall.sh | bash</code></div>
+          <div class="btn-row" style="margin-top:8px">
+            <button class="btn btn-ghost copyUninstall" style="width:auto;height:36px;margin-top:0" onclick="copyUninstallCmd(this)" data-i18n="stUninstallCopy">کپی دستور</button>
+          </div>
+          <div style="margin-top:8px;font-size:11.5px;color:var(--muted)">--dry-run · [0] Cancel · [1] Full wipe (y/N) · [2] Keep config backup</div>
+          <span id="stUninstallMsg" style="font-size:12px;margin-top:6px;display:block"></span>
+        </div>
+      </details>
       <details class="acc">
         <summary>امنیت، پورت و رمز عبور</summary>
         <div class="card section-gap">
@@ -1439,6 +1458,13 @@ details.acc[open] > summary{margin-bottom:10px}
         <div style="margin-top:6px;font-size:12px;color:var(--muted)" data-i18n="stNetThreshNote">اگر نسبت آپلود به دانلود از این عدد بیشتر باشد نشان هشدار نمایش داده می‌شود.</div>
         <span id="stNetMsg" style="font-size:12px;margin-top:6px;display:block"></span>
       </div>
+
+      <!-- help footer: docs + support bot (compact, uncluttered on mobile) -->
+      <div style="margin-top:10px;font-size:11.5px;color:var(--muted);text-align:center;line-height:1.8">
+        <a href="https://mjmjmull123-collab.github.io/jooony/" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:none" data-i18n="stFooterDocs">📖 مستندات</a>
+        <span style="margin:0 6px">·</span>
+        <a href="https://t.me/Ss124support_bot" target="_blank" rel="noopener" style="color:var(--muted);text-decoration:none" data-i18n="stFooterSupport">🤖 ربات پشتیبانی</a>
+      </div>
     </section>
 
     <!-- Reports -->
@@ -1515,7 +1541,7 @@ var I18N = {
     jcInstall:"نصب / به‌روزرسانی", jcInstalled:"نصب‌شده", jcNotInstalled:"نصب نشده", jcInstallOk:"نصب شد ✓", jcInstalling:"در حال دانلود و نصب…",
     jcNewTitle:"+ تانل هسته جووونی جدید", jcName:"نام", jcMode:"جهت", jcDirect:"مستقیم (ایران → خارج)", jcReverse:"معکوس (خارج → ایران)",
     jcTransport:"ترنسپورت", jcProfile:"پروفایل", jcTunPort:"پورت تانل", jcPorts:"پورت‌های فوروارد", jcSniL:"SNI (اختیاری)", jcWsL:"ws_path (اختیاری)",
-    jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده",
+    jcEntryL:"سرور ایران", jcExitL:"سرور خارج", jcCreateBtn:"ساخت تانل هسته", jcNone:"هیچ تانل هسته‌ای ساخته نشده", jcIpModeL:"حالت IP", jcIpModeAuto:"Auto (خودکار)", jcIpModeV4:"IPv4", jcIpModeV6:"IPv6",
     jcHealthBtn:"سلامت", jcDelConfirm:"تانل هسته جووونی حذف شود؟", jcSelfTarget:"همین سرور", jcRemoteShort:"ریموت", jcRemoteBadge:"تونل ریموت بین دو نود (از پنل مادر)",
     jcRec:"ایران: %s هسته/%s مگ · خارج: %s هسته/%s مگ", jcNoServers:"ابتدا سرورها را در تب سرورها اضافه/ثبت کنید",
     jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (پیشنهادی برای Cloudflare/CDN)", jcTrAuto:"auto (پیشنهادی · ۹۹٪ خودکار)", jcTrKcp:"kcp (مقاوم در برابر پکت‌لاس · UDP)", jcRandom:"🎲 تصادفی",
@@ -1602,6 +1628,9 @@ var I18N = {
     stUpdateInstalling:"در حال نصب…", stUpdateNone:"بدون یادداشت", stUpdateUpToDate:"به‌روز هستید",
     stUpdateAvail:"به‌روزرسانی موجود است", stUpdateSuccess:"پنل ری‌استارت می‌شود…",
     stUpdateMirrorDown:"سرور به‌روزرسانی گیت‌هاب در دسترس نیست",
+    stUpdateNote:"به‌روزرسانی فقط باینری پنل است؛ تانل‌ها، کانفیگ، رمز عبور و ایجنت‌های Node v2 دست نمی‌خورند و نیازی به SSH نیست.",
+    stUninstallTitle:"حذف پنل / Uninstall Panel", stUninstallDesc:"حذف پنل پیش‌نمایش موارد را نشان می‌دهد و قبل از پاک‌سازی تأیید می‌پرسد. به‌روزرسانی را هرگز با uninstall انجام ندهید.",
+    stUninstallCmd:"دستور حذف (curl)", stUninstallCopy:"کپی دستور",
     srvTx:"آپلود", srvRx:"دانلود", srvTxRx:"آپلود/دانلود",
     v2Cpu:"بار CPU", v2Ram:"رم", v2Disk:"دیسک", v2Uptime:"آپ‌تایم",
     v2Ping:"پینگ", v2Edit:"ویرایش", v2RestartSvc:"ریستارت سرویس", v2UpdateNode:"به‌روزرسانی نود", v2CleanOrphans:"پاک‌سازی سرگردان", roleEdit:"✎", roleChangePrompt:"نقش سرور (ایران / خارج):", roleInvalid:"نقش نامعتبر", srvQuota:"سقف ترافیک", srvQuotaEdit:"ویرایش سقف", srvQuotaReset:"ریست ماهانه", dashSlimDetails:"مشاهده جزئیات ←", dashSlimReset:"ریست ماهانه", netResetConfirm:"آمار ترافیک جمع‌آوری شده به صفر بازنشانی شود؟", netResetDone:"بازنشانی شد", dashSlimNoIran:"سرور ایران ثبت نشده", v2Updated:"به‌روزرسانی شد", v2UpdatingWait:"به‌روزرسانی شد — در انتظار اتصال مجدد…", v2OldAgent:"این نود روی نسخه v2.0.0 قدیمی است و به‌روزرسانی راه‌ راه RPC را پشتیبانی نمی‌کند. یک بار روی همان نود `panel/update.sh` را اجرا کنید، سپس دوباره به‌روزرسانی را امتحان کنید.",
@@ -1699,7 +1728,7 @@ var I18N = {
     s5SniOnePort:"موتور sni-spoof فقط از یک پورت فوروارد پشتیبانی می‌کند؛ لطفاً یک پورت وارد کنید.",
     s5FwdAdded:"پورت آزاد اضافه شد: %s",
     srvJoinTitle:"افزودن نود با دستور تک‌خطی", srvJoinFetch:"دریافت دستور", srvJoinCopy:"کپی دستور", srvJoinCmd:"دستور اتصال نود", srvJoinErr:"خطا در دریافت دستور",
-    srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی / دامنه سرور", srvPanelPort:"پورت پنل",
+    loginDocs:"📖 مستندات", loginSupport:"🤖 پشتیبانی", stFooterDocs:"📖 مستندات", stFooterSupport:"🤖 ربات پشتیبانی", srvAddServer:"+ افزودن سرور", srvModalTitle:"افزودن سرور", srvEditTitle:"ویرایش سرور", srvServerName:"نام سرور", srvServerIp:"آی‌پی / دامنه سرور", srvPanelPort:"پورت پنل",
     srvTabQuick:"نصب سریع (تک خطی)", srvTabManual:"اتصال دستی", srvQuickHint:"فقط نام را وارد کنید؛ دستور عضویت یک‌خطی ساخته می‌شود. آی‌پی، معماری و پورت آزاد روی سرور جدید به‌صورت خودکار تشخیص داده می‌شود.", srvGenCmd:"ساخت دستور عضویت", srvCmdTitle:"دستور عضویت یک‌خطی", srvConnectBtn:"اتصال سرور", srvSaveEdit:"ذخیره تغییرات", srvNodeToken:"توکن نود (NODE_TOKEN)", srvRole:"نقش", srvRestart:"راه‌اندازی مجدد", srvRestarting:"در حال راه‌اندازی مجدد…", srvRestartOk:"راه‌اندازی مجدد انجام شد", srvRestartErr:"خطا در راه‌اندازی مجدد", srvMakeCode:"ساخت کد عضویت", srvCopyCmd:"کپی دستور", srvCopyDone:"کپی شد ✓", srvSave:"ذخیره تغییرات", srvEdit:"ویرایش", srvPing:"پینگ",
     srvCpu:"بار CPU", srvRam:"رم", srvUptime:"آپ‌تایم",
     tunName:"نام", tunEngine:"موتور", tunStart:"راه‌اندازی", tunStop:"توقف", tunRestart:"ری‌استارت", tunEditCard:"ویرایش", tunDeleteCard:"حذف",
@@ -1718,7 +1747,7 @@ var I18N = {
     jcInstall:"Install / Update", jcInstalled:"Installed", jcNotInstalled:"Not installed", jcInstallOk:"Installed ✓", jcInstalling:"Downloading & installing…",
     jcNewTitle:"+ New jooony-core tunnel", jcName:"Name", jcMode:"Direction", jcDirect:"direct (Iran → Foreign)", jcReverse:"reverse (Foreign → Iran)",
     jcTransport:"Transport", jcProfile:"Profile", jcTunPort:"Tunnel port", jcPorts:"Forward ports", jcSniL:"SNI (optional)", jcWsL:"ws_path (optional)",
-    jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet",
+    jcEntryL:"Iran server", jcExitL:"Foreign server", jcCreateBtn:"Create core tunnel", jcNone:"No jooony-core tunnels yet", jcIpModeL:"IP Mode", jcIpModeAuto:"Auto", jcIpModeV4:"IPv4", jcIpModeV6:"IPv6",
     jcHealthBtn:"Health", jcDelConfirm:"Delete jooony-core tunnel?", jcSelfTarget:"This server", jcRemoteShort:"Remote", jcRemoteBadge:"Remote node-to-node via mother panel",
     jcRec:"Iran: %s vCPU/%s MB · Exit: %s vCPU/%s MB", jcNoServers:"Register servers in the Servers tab first",
     jcTrTcp:"tcp", jcTrTls:"TLS", jcTrHttp:"httpupgrade (recommended for Cloudflare/CDN)", jcTrAuto:"auto (recommended · 99% automatic)", jcTrKcp:"kcp (loss-resilient · UDP)", jcRandom:"🎲 Random",
@@ -1803,6 +1832,9 @@ var I18N = {
     stUpdateInstalling:"Installing…", stUpdateNone:"No changelog", stUpdateUpToDate:"Up to date",
     stUpdateAvail:"Update available", stUpdateSuccess:"Panel restarting…",
     stUpdateMirrorDown:"Update server unreachable",
+    stUpdateNote:"Panel update only replaces the panel binary — tunnels, config, password, and Node v2 agents are untouched; no SSH required.",
+    stUninstallTitle:"Uninstall Panel / حذف پنل", stUninstallDesc:"Uninstall previews what will be removed and asks before deleting. Never update via uninstall.",
+    stUninstallCmd:"Uninstall command (curl)", stUninstallCopy:"Copy command",
     srvTx:"Upload", srvRx:"Download", srvTxRx:"Upload/Download",
     v2Cpu:"CPU load", v2Ram:"RAM", v2Disk:"Disk", v2Uptime:"Uptime",
     v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans", roleEdit:"✎", roleChangePrompt:"Server role (Iran / Foreign):", roleInvalid:"Invalid role", srvQuota:"Traffic quota", srvQuotaEdit:"Edit quota", srvQuotaReset:"Monthly reset", dashSlimDetails:"Show details ←", dashSlimReset:"Monthly reset", netResetConfirm:"Reset accumulated traffic stats to zero?", netResetDone:"Reset", dashSlimNoIran:"No Iran server registered", v2Updated:"Updated", v2UpdatingWait:"Updated — waiting for reconnect…", v2OldAgent:"This node runs v2.0.0 and does not support node_update RPC yet. Run `panel/update.sh` on that node once, then retry the update.",
@@ -1900,7 +1932,7 @@ var I18N = {
     s5SniOnePort:"sni-spoof supports only a single forwarded port; please enter one port.",
     s5FwdAdded:"Free port added: %s",
     srvJoinTitle:"Add Node via One-Line Command", srvJoinFetch:"Get Join Command", srvJoinCopy:"Copy Command", srvJoinCmd:"Node Join Command", srvJoinErr:"Failed to load join command",
-    srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP / Address", srvPanelPort:"Panel Port",
+    loginDocs:"📖 Docs", loginSupport:"🤖 Support", stFooterDocs:"📖 Docs", stFooterSupport:"🤖 Support Bot", srvAddServer:"+ Add Server", srvModalTitle:"Add Server", srvEditTitle:"Edit Server", srvServerName:"Server Name", srvServerIp:"Server IP / Address", srvPanelPort:"Panel Port",
     srvTabQuick:"Quick Join (One-Line)", srvTabManual:"Manual Connect", srvQuickHint:"Enter a name only; the one-line join command is generated. The new server's public IP, arch, and free port are detected automatically.", srvGenCmd:"Generate Join Command", srvCmdTitle:"One-Line Join Command", srvConnectBtn:"Connect Server", srvSaveEdit:"Save Changes", srvNodeToken:"Node Token (NODE_TOKEN)", srvRole:"Role", srvRestart:"Restart", srvRestarting:"Restarting…", srvRestartOk:"Restarted", srvRestartErr:"Restart failed", srvMakeCode:"Generate Join Code", srvCopyCmd:"Copy Command", srvCopyDone:"Copied ✓", srvSave:"Save Changes", srvEdit:"Edit", srvPing:"Ping",
     srvCpu:"CPU Load", srvRam:"RAM", srvUptime:"Uptime",
     tunName:"Name", tunEngine:"Engine", tunStart:"Start", tunStop:"Stop", tunRestart:"Restart", tunEditCard:"Edit", tunDeleteCard:"Delete",
@@ -2196,6 +2228,43 @@ function jcResetForm(){
   jcApplyTransportUI(false);
 }
 function jcCancelEdit(){ jcResetForm(); jcMsg("", false); }
+function jcIpModeChange(){
+  var d = I18N[lang] || {};
+  var sel = document.getElementById("ipModeSel");
+  var msg = document.getElementById("jcIpModeMsg");
+  if(!sel) return;
+  var eVal = jcVal("jcEntry"), xVal = jcVal("jcExit");
+  var findNode = function(v){
+    if(!v) return null;
+    if(v === "self") return (typeof selfNode !== "undefined" && selfNode) ? selfNode : null;
+    if(v.indexOf("v2:") === 0){
+      var id = v.slice(3);
+      return (_v2Nodes || []).filter(function(n){ return n && n.id === id; })[0] || null;
+    }
+    return (_serversCache || []).filter(function(n){ return n && n.id === v; })[0] || null;
+  };
+  var en = findNode(eVal), xn = findNode(xVal);
+  var e6 = !!(en && (en.ipv6 || en.IPv6 || (en.ip && en.ip.indexOf(":") >= 0)));
+  var x6 = !!(xn && (xn.ipv6 || xn.IPv6 || (xn.ip && xn.ip.indexOf(":") >= 0)));
+  // legacy nodes only carry ip (v4) so treat as no global IPv6 unless ip is v6
+  if(en && !en.ipv6 && !en.IPv6 && en.ip && en.ip.indexOf(":") < 0) e6 = false;
+  if(xn && !xn.ipv6 && !xn.IPv6 && xn.ip && xn.ip.indexOf(":") < 0) x6 = false;
+  var v6opt = sel.querySelector('option[value="ipv6"]');
+  if(v6opt){ v6opt.disabled = !(e6 && x6); }
+  if(!(e6 && x6)){
+    if(sel.value === "ipv6") sel.value = "auto";
+    if(msg){
+      var who = (!e6 && !x6) ? v2T("هر دو سرور", "both servers") : (!e6 ? (en && en.name || v2T("سرور ورودی", "entry server")) : (xn && xn.name || v2T("سرور خروجی", "exit server")));
+      msg.textContent = v2T("IPv6 عمومی ندارد — " + who + "؛ Auto به IPv4 می‌رود.", "No public IPv6 on " + who + " — Auto uses IPv4.");
+    }
+  } else {
+    if(msg) msg.textContent = "";
+  }
+  // Auto fallback: if one side lacks IPv6, ensure Auto picks IPv4
+  if(sel.value === "auto" && !(e6 && x6)){
+    // Auto resolves to IPv4 — no extra action needed, server handles via IP
+  }
+}
 function loadCore(){
   loadJCInfo();
   loadJCTunnels();
@@ -2218,6 +2287,7 @@ function loadCore(){
     jcFillSelect("jcEntry", opts);
     jcFillSelect("jcExit", opts);
     jcFillSelect("jcTarget", [{v:"", t: d.jcSelfTarget || "This server"}].concat(legacyOpts));
+    jcIpModeChange();
     if(!opts.length) jcMsg(d.jcNoServers || "", true);
   }).catch(function(){});
 }
@@ -2535,7 +2605,7 @@ function jcCreate(btn){
     sni: showSni ? jcVal("jcSni") : "", ws_path: showWs ? jcVal("jcWsPath") : "",
     cdn_ip: (tr === "httpupgrade" && jcVal("jcMode") === "direct") ? jcVal("jcCdnIp") : "",
     tls: (tr === "httpupgrade") ? ((document.getElementById("jcTlsToggle") ? document.getElementById("jcTlsToggle").checked : false) || (jcVal("jcSni").trim() !== "")) : false,
-    entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"),
+    entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"), ip_mode: jcVal("ipModeSel"),
     stripe_lanes: parseInt(jcVal("jcStripeLanes"), 10) || 0,
     regen_keys: !!(_jcEdit && rg && rg.checked)
   };
@@ -2943,7 +3013,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.1.3";
+var panelVersion = "2.1.4";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -7259,6 +7329,17 @@ function copyDonate(addr, btn){
       navigator.clipboard.writeText(addr).then(done, function(){ _fallbackCopy(addr); done(); });
     } else { _fallbackCopy(addr); done(); }
   }catch(e){ _fallbackCopy(addr); done(); }
+}
+
+function copyUninstallCmd(btn){
+  var el = document.getElementById("stUninstallCmdCode");
+  var txt = el ? el.textContent.trim() : "";
+  var d = I18N[lang] || {};
+  function done(){ if(!btn) return; btn.textContent = d.stUninstallCopy || "کپی"; setTimeout(function(){ btn.textContent = d.stUninstallCopy || "کپی دستور"; }, 1600); }
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(done, function(){ _fallbackCopy(txt); done(); }); }
+    else { _fallbackCopy(txt); done(); }
+  }catch(e){ _fallbackCopy(txt); done(); }
 }
 
 document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeDonate(); });
