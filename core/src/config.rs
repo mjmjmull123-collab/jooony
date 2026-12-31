@@ -143,6 +143,12 @@ pub struct Config {
     pub listen_v6: String,
     #[serde(default)]
     pub overrides: Overrides,
+    /// Optional HAProxy PROXY Protocol v2 (binary) header on every new
+    /// upstream TCP connection from the exit side (real client IP
+    /// preservation for 3x-ui / Pasargad / XHTTP Separate Download).
+    /// Default false = zero extra bytes (exact legacy behavior).
+    #[serde(default)]
+    pub proxy_protocol: bool,
 }
 
 impl Config {
@@ -639,6 +645,30 @@ mod tests {
         .unwrap();
         assert_eq!(cfg.fwd_listen, "0.0.0.0");
         cfg.validate().unwrap();
+    }
+
+    /// core 0.6.2: proxy_protocol defaults to false (zero extra bytes on the
+    /// wire) for 100% backward compatibility with existing configs/tunnels.
+    #[test]
+    fn proxy_protocol_defaults_off() {
+        let cfg: Config = serde_json::from_value(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080",
+        }))
+        .unwrap();
+        assert!(!cfg.proxy_protocol, "proxy_protocol must default to false");
+        cfg.validate().unwrap();
+
+        let on: Config = serde_json::from_value(serde_json::json!({
+            "role": "entry", "mode": "direct", "transport": "tcp",
+            "listen": "", "peer": "1.2.3.4:8443",
+            "key": "k", "peer_key": "p", "fwd_ports": "8080",
+            "proxy_protocol": true
+        }))
+        .unwrap();
+        assert!(on.proxy_protocol);
+        on.validate().unwrap();
     }
 
     /// core 0.6.0: protocol defaults to "both" (TCP+UDP forwarding always on)

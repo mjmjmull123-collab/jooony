@@ -725,9 +725,10 @@ async fn run_entry(
         println!("[jooony-core] forwarding {addr} -> tunnel port {port}");
         let pool = pool.clone();
         let udp_pool = pool.clone();
+        let pp = cfg.proxy_protocol;
         joins.push(tokio::spawn(async move {
             loop {
-                let (client, _) = match lst.accept().await {
+                let (client, client_addr) = match lst.accept().await {
                     Ok(c) => c,
                     Err(_) => {
                         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -744,6 +745,17 @@ async fn run_entry(
                     };
                     let mut client = client;
                     let mut st = st;
+                    if pp {
+                        // Send the real client address to the exit exactly once,
+                        // before any payload bytes (PROXY protocol v2 support).
+                        if st
+                            .write_all(&crate::proxyproto::encode_peer_prefix(client_addr))
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
                     let _ = tokio::io::copy_bidirectional(&mut client, &mut st).await;
                 });
             }
@@ -772,7 +784,7 @@ async fn run_entry(
 /// udp/both, a UDP socket is bound instead and each mux message is one
 /// datagram (reply tunneled back on the same stream). Under "both" the
 /// per-stream kind flag from the opener decides TCP vs UDP.
-async fn serve_exit(mut sess: MuxSession, proto: String) {
+async fn serve_exit(mut sess: MuxSession, proto: String, pp: bool) {
     let proto_l = proto.trim().to_ascii_lowercase();
     let force_udp = proto_l == "udp";
     let per_stream = proto_l == "both";
@@ -805,6 +817,35 @@ async fn serve_exit(mut sess: MuxSession, proto: String) {
                 }
             } else if let Ok(mut tcp) = TcpStream::connect(&target).await {
                 let _ = tcp.set_nodelay(true);
+                if pp {
+                    // Read the real client address the entry sent, then emit
+                    // the v2 PROXY header exactly once BEFORE any payload.
+                    let mut fam = [0u8; 1];
+                    if st.read_exact(&mut fam).await.is_err() {
+                        return;
+                    }
+                    let rest_len: usize = match fam[0] {
+                        0x04 => 6,
+                        0x06 => 18,
+                        _ => return,
+                    };
+                    let mut rest = vec![0u8; rest_len];
+                    if st.read_exact(&mut rest).await.is_err() {
+                        return;
+                    }
+                    let mut b = Vec::with_capacity(1 + rest_len);
+                    b.push(fam[0]);
+                    b.extend_from_slice(&rest);
+                    match crate::proxyproto::decode_peer_prefix(&b) {
+                        Some(src) => {
+                            let hdr = crate::proxyproto::proxy_header_v2(src, target_addr);
+                            if tcp.write_all(&hdr).await.is_err() {
+                                return;
+                            }
+                        }
+                        None => return,
+                    }
+                }
                 let _ = tokio::io::copy_bidirectional(&mut tcp, &mut st).await;
             }
         });
@@ -879,7 +920,7 @@ async fn run_exit(
                                 sessions.fetch_add(1, Ordering::Relaxed);
                                 let _guard = SessionGuard(sessions.clone());
                                 pool.add(sess.handle.clone());
-                                serve_exit(sess, cfg.protocol.clone()).await;
+                                serve_exit(sess, cfg.protocol.clone(), cfg.proxy_protocol).await;
                                 drop(_guard);
                                 if adaptive_on {
                                     eng.record(
@@ -976,7 +1017,7 @@ async fn run_exit(
                         let _guard = SessionGuard(sessions.clone());
                         let sess = mux::spawn_tuned_stats(sec, 0, tune, traffic);
                         pool.add(sess.handle.clone());
-                        serve_exit(sess, cfg.protocol.clone()).await;
+                        serve_exit(sess, cfg.protocol.clone(), cfg.proxy_protocol).await;
                     });
                 }
             }));
@@ -1241,7 +1282,122 @@ mod tests {
         }
     }
 
-    /// UDP echo E2E over tcp transport: entry binds udp 127.0.0.2:<fwd_port>,
+    /// core 0.6.2: PROXY Protocol v2. With proxy_protocol=true the exit must
+    /// send the exact v2 header (with the real client addr) ONCE before the
+    /// payload, and bidirectional streaming must stay clean afterwards.
+    /// With proxy_protocol=false (default) the upstream sees the raw payload
+    /// with zero extra bytes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn proxy_protocol_v2_header_once_before_payload() {
+        for enabled in [false, true] {
+            let a = crate::keygen().unwrap();
+            let b = crate::keygen().unwrap();
+            let tunnel_port = free_port();
+            let fwd_port = free_port();
+
+            // Mock upstream: capture the first bytes (enough for a v2 header),
+            // then keep echoing until it has echoed the whole payload.
+            let mock = TcpListener::bind(("127.0.0.1", fwd_port)).await.unwrap();
+            let mock_jh = tokio::spawn(async move {
+                let (mut s, _) = mock.accept().await.unwrap();
+                let mut head = vec![0u8; 64];
+                let mut got = 0usize;
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                while got < head.len() {
+                    let n = match tokio::time::timeout_at(deadline, s.read(&mut head[got..])).await {
+                        Ok(Ok(0)) | Ok(Err(_)) => break,
+                        Ok(Ok(n)) => n,
+                        Err(_) => break,
+                    };
+                    got += n;
+                }
+                (s, head, got)
+            });
+
+            let entry_cfg = serde_json::from_value::<Config>(json!({
+                "role": "entry", "mode": "direct", "transport": "tcp",
+                "profile": "balanced",
+                "listen": "", "peer": format!("127.0.0.1:{tunnel_port}"),
+                "key": a["key"], "peer_key": b["public"], "psk": a["psk"],
+                "protocol": "tcp", "fwd_ports": fwd_port.to_string(),
+                "fwd_listen": "127.0.0.2",
+                "proxy_protocol": enabled,
+            }))
+            .unwrap();
+            let exit_cfg = serde_json::from_value::<Config>(json!({
+                "role": "exit", "mode": "direct", "transport": "tcp",
+                "profile": "balanced",
+                "listen": format!("127.0.0.1:{tunnel_port}"), "peer": "",
+                "key": b["key"], "peer_key": a["public"], "psk": a["psk"],
+                "protocol": "tcp", "fwd_ports": fwd_port.to_string(),
+                "proxy_protocol": enabled,
+            }))
+            .unwrap();
+
+            let eh = tokio::spawn(run(entry_cfg));
+            let xh = tokio::spawn(run(exit_cfg));
+            tokio::time::sleep(Duration::from_millis(400)).await;
+
+            let payload: &[u8] = b"xhttp-separate-download-payload";
+            let mut client = TcpStream::connect(("127.0.0.2", fwd_port)).await.unwrap();
+            client.write_all(payload).await.unwrap();
+            let mut out = vec![0u8; payload.len()];
+            tokio::time::timeout(Duration::from_secs(8), client.read_exact(&mut out))
+                .await
+                .unwrap_or_else(|_| panic!("ppv2 e2e ({enabled}): echo timeout"))
+                .unwrap();
+
+            let (mut up, head, got) = mock_jh.await.unwrap();
+            if enabled {
+                // 28-byte TCPv4 header must arrive first, then the payload.
+                assert!(got >= 28, "mock upstream must see the full v2 header, got {got}");
+                assert_eq!(&head[..12], &crate::proxyproto::SIG, "v2 signature");
+                assert_eq!(head[12], 0x21, "v2 PROXY command");
+                assert_eq!(head[13], 0x11, "TCPv4 family");
+                assert_eq!(u16::from_be_bytes([head[14], head[15]]), 12, "v4 addr len");
+                // src = real client addr (127.0.0.2:client_port)
+                assert_eq!(&head[16..20], &[127, 0, 0, 2], "src ip = real client");
+                let client_port = client.local_addr().unwrap().port();
+                assert_eq!(
+                    u16::from_be_bytes([head[24], head[25]]),
+                    client_port,
+                    "src port = real client port"
+                );
+                // payload follows the header immediately
+                let rest = &head[28..got.min(28 + payload.len())];
+                assert_eq!(rest, &payload[..rest.len()]);
+                // echo whatever payload bytes the mock already captured, then
+                // keep echoing until the client's full payload was returned.
+                let mut echoed = rest.len();
+                if echoed > 0 {
+                    up.write_all(rest).await.unwrap();
+                }
+                let mut buf = [0u8; 2048];
+                while echoed < payload.len() {
+                    match tokio::time::timeout(Duration::from_secs(5), up.read(&mut buf)).await {
+                        Ok(Ok(0)) | Ok(Err(_)) => break,
+                        Ok(Ok(n)) => {
+                            up.write_all(&buf[..n]).await.unwrap();
+                            echoed += n;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                assert_eq!(&out[..], payload, "bidirectional streaming must stay clean");
+            } else {
+                // zero extra bytes: payload starts at byte 0
+                assert!(got >= 1, "mock upstream saw nothing");
+                let n = got.min(payload.len());
+                assert_eq!(&head[..n], &payload[..n], "no proxy header when disabled");
+            }
+
+            eh.abort();
+            xh.abort();
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    /// UDP E2E over tcp transport: entry binds udp 127.0.0.2:<fwd_port>,
     /// exit echoes on 127.0.0.1:<fwd_port. One mux stream per port, datagram
     /// boundaries preserved via send_msg/recv_msg.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
