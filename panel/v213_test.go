@@ -295,11 +295,11 @@ func TestV213NodeV2MetaAndVersionWait(t *testing.T) {
 	if !srv.waitNodeVersion("n1", "2.1.2", 200*time.Millisecond) {
 		t.Fatal("online node with matching version should satisfy waitNodeVersion")
 	}
-	if srv.waitNodeVersion("n1", "2.1.3", 60*time.Millisecond) {
+	if srv.waitNodeVersion("n1", "2.1.6", 60*time.Millisecond) {
 		t.Fatal("online node with old version must not satisfy waitNodeVersion for new version")
 	}
-	h.nodes["n1"].Version = "2.1.3"
-	if !srv.waitNodeVersion("n1", "2.1.3", 200*time.Millisecond) {
+	h.nodes["n1"].Version = "2.1.6"
+	if !srv.waitNodeVersion("n1", "2.1.6", 200*time.Millisecond) {
 		t.Fatal("reconnected node with new version should satisfy waitNodeVersion")
 	}
 }

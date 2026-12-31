@@ -1,3 +1,13 @@
+## panel v2.1.6 — jooony-panel (جووونی‌پنل)
+
+- **PROXY Protocol v2 toggle (حفظ IP واقعی کاربر):** new checkbox in the جووونی‌کور create/edit form (default OFF) — "PROXY Protocol v2 (حفظ IP واقعی کاربر)" / "PROXY Protocol v2 (Real Client IP)" with a one-line hint: enable *Accept Proxy Protocol* in 3x-ui / Pasargad first. Wired through panel JSON config generation, meta persistence, edit pre-selection, and a small **PPv2** badge on tunnel cards (only when enabled). Generated core config carries `proxy_protocol` only when enabled (default: zero extra bytes, 100% legacy behavior). Panel default core tag bumped to **core-v0.6.2**.
+- **Tests:** `TestV216ProxyProtocolDefaultOff`, `TestV216ProxyProtocolConfigEmittedWhenEnabled`, `TestV216ProxyProtocolPersistenceRoundtrip`, `TestV216ProxyProtocolWiringInUI`. Core tag unchanged from panel perspective: core-v0.6.2.
+
+## core-v0.6.2 — جووونی‌کور
+
+- **HAProxy PROXY Protocol v2 (binary), optional per-tunnel flag `proxy_protocol` (default false):** exit side emits the exact v2 header (12-byte signature `0D 0A 0D 0A 00 0D 0A 51 55 49 54 0A`, command 0x21) once per new upstream TCP connection — 28-byte TCPv4 (0x11, len 12) or 52-byte TCPv6 (0x21, len 36), ports big-endian — BEFORE any payload bytes. IPv4-mapped IPv6 (`::ffff:a.b.c.d`) is normalized to TCPv4 so 3x-ui / Xray / Pasargad always parse cleanly; mixed families use the v6 form. The entry sends the real client address in-band on the mux stream; UDP flows are skipped gracefully. `proxy_protocol: false` (default) sends zero extra bytes — exact legacy behavior.
+- **Tests:** byte-for-byte 28-byte IPv4 and 52-byte IPv6 headers, mapped-v6 normalization, default-off config back-compat, peer-prefix roundtrip, and an end-to-end mock-upstream test (header arrives once before payload, bidirectional streaming stays clean).
+
 ## panel v2.1.5 — jooony-panel (جووونی‌پنل)
 
 - **Cyber Jooony mascot logo (lightweight):** the chibi mascot is embedded as `web/jooony-login.webp` (256×256 WebP, ~16 KB) shown centered at the top of the Login card (rounded, Warm Daylight border, soft shadow) and as a tiny 26px mini-avatar in the top header brand mark. Favicons are embedded 32/64 PNG (3/10 KB) and served from the Go binary via `/favicon-32.png`, `/favicon-64.png`, `/jooony-login.webp` — no extra static files, binary stays small. Tunnel/server cards are NOT cluttered.

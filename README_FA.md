@@ -1,6 +1,6 @@
 # jooony-panel — نسخه 2.1.3 (جووونی‌پنل)
 
-پنل وب تک‌فایلی برای تانل‌های **ایران ⇄ خارج** بر پایهٔ **sing-box** و در صورت نیاز **هسته جووونی** (`core-v0.6.1`، Rust). با یک دستور همه‌چیز نصب می‌شود — بدون Docker و بدون وابستگی اضافه — کنار `3x-ui`، مرزبان یا تانل فعلی بی‌خطر است.
+پنل وب تک‌فایلی برای تانل‌های **ایران ⇄ خارج** بر پایهٔ **sing-box** و در صورت نیاز **هسته جووونی** (`core-v0.6.2`، Rust). با یک دستور همه‌چیز نصب می‌شود — بدون Docker و بدون وابستگی اضافه — کنار `3x-ui`، مرزبان یا تانل فعلی بی‌خطر است.
 
 **لینک‌های سریع:** [📖 مستندات](https://mjmjmull123-collab.github.io/jooony/) · [🤖 ربات پشتیبانی و دونیت](https://t.me/Ss124support_bot) · [📝 تاریخچهٔ تغییرات](CHANGELOG.md) · [📦 ریلیزها](https://github.com/mjmjmull123-collab/jooony/releases) · [English](README.md)
 
@@ -25,7 +25,7 @@ curl -fsSL https://raw.githubusercontent.com/mjmjmull123-collab/jooony/main/pane
 
 ## امکانات کلیدی
 
-- **جووونی‌کور (`core-v0.6.1`، Rust):** تانل‌های جفت ایران ⇄ خارج در `jc-tun-*` — `direct`/`reverse`، همیشه TCP+UDP ("both")، ترنسپورت‌های auto/tcp/httpupgrade+TLS/kcp، پروفایل‌های adaptive/balanced/ultra_speed/gaming.
+- **جووونی‌کور (`core-v0.6.2`، Rust):** تانل‌های جفت ایران ⇄ خارج در `jc-tun-*` — `direct`/`reverse`، همیشه TCP+UDP ("both")، ترنسپورت‌های auto/tcp/httpupgrade+TLS/kcp، پروفایل‌های adaptive/balanced/ultra_speed/gaming.
 - **تب sing-box:** VLESS+REALITY، Hysteria2، AnyTLS، SNI-Spoofing-Go با ویزارد ۵ مرحله‌ای و مسیرسنج پورت زنده.
 - **Node v2:** ایجنت‌های WebSocket معکوس (یک WS خروجی، HMAC امضا شده، توکن یک‌بارمصرف ۱۵ دقیقه‌ای)، هماهنگ‌کنندهٔ یکپارچه با چرخهٔ شنونده-اول + بازگشت، وضعیت/پینگ هر تانل.
 - **مانیتور TX/RX ایران:** داشبورد فقط سرورهای `role=iran` (قدیمی + Node v2) را جمع می‌زند، هرگز eth0 مادر.

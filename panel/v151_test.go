@@ -94,14 +94,14 @@ func TestV151CoreTabUIPolish(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(b)
-	if panelVersion != "2.1.3" {
+	if panelVersion != "2.1.6" {
 		t.Fatalf("panelVersion = %q, want 2.1.3", panelVersion)
 	}
-	if !strings.Contains(html, `var panelVersion = "2.1.3"`) || !strings.Contains(html, `id="hdrVer">v2.1.3<`) {
+	if !strings.Contains(html, `var panelVersion = "2.1.6"`) || !strings.Contains(html, `id="hdrVer">v2.1.6<`) {
 		t.Fatal("UI version not bumped to 1.9.0")
 	}
-	if !strings.Contains(html, `id="jcTag" value="core-v0.6.1"`) {
-		t.Fatal("default core tag not core-v0.6.1")
+	if !strings.Contains(html, `id="jcTag" value="core-v0.6.2"`) {
+		t.Fatal("default core tag not core-v0.6.2")
 	}
 	// Transport dropdown: no ws option offered; httpupgrade labelled for CDN.
 	trBlock := regexp.MustCompile(`(?s)<select id="jcTransport".*?</select>`).FindString(html)

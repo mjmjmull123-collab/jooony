@@ -26,7 +26,7 @@ func TestV160AdaptiveProfileValidationAndDefault(t *testing.T) {
 	if coreProfileDefault != "adaptive" {
 		t.Fatalf("coreProfileDefault = %q", coreProfileDefault)
 	}
-	if coreTagDefault != "core-v0.6.1" {
+	if coreTagDefault != "core-v0.6.2" {
 		t.Fatalf("coreTagDefault = %q", coreTagDefault)
 	}
 	withTmpSB(t)
@@ -44,7 +44,7 @@ func TestV160AdaptiveProfileValidationAndDefault(t *testing.T) {
 	if c := buildJCConfig(m, 9100); c.Profile != "gaming" {
 		t.Fatalf("existing profile changed to %q", c.Profile)
 	}
-	// Legacy aliases are normalized onto the 4 core-v0.6.1 profiles.
+	// Legacy aliases are normalized onto the 4 core-v0.6.2 profiles.
 	m.Profile = "fast"
 	if c := buildJCConfig(m, 9100); c.Profile != "gaming" {
 		t.Fatalf("legacy alias not normalized to gaming: %q", c.Profile)
@@ -75,8 +75,8 @@ func TestV160FallbackProfilesIncludeAdaptive(t *testing.T) {
 	if err := json.Unmarshal([]byte(coreProfilesFallback), &j); err != nil {
 		t.Fatal(err)
 	}
-	if j.Core != "0.6.1" {
-		t.Fatalf("fallback core = %q, want 0.6.1", j.Core)
+	if j.Core != "0.6.2" {
+		t.Fatalf("fallback core = %q, want 0.6.2", j.Core)
 	}
 	if len(j.Profiles) != 4 {
 		t.Fatalf("fallback profiles = %d, want 4", len(j.Profiles))
@@ -141,7 +141,7 @@ func TestV160UIAndCoreSurface(t *testing.T) {
 		`id="jcAdaptNote"`, `jcDescAdaptive`, "هوشمند (تطبیقی)",
 		`jcRenderProfiles("adaptive")`, `jcRenderProfiles(jcVal("jcProfile") || "adaptive")`,
 		"jcGovTier", "jcGovMem", "adaptive: ", "mem_cap_bytes", "mem_used_bytes",
-		`id="jcTag" value="core-v0.6.1"`, `var panelVersion = "2.1.3"`, `id="hdrVer">v2.1.3<`,
+		`id="jcTag" value="core-v0.6.2"`, `var panelVersion = "2.1.6"`, `id="hdrVer">v2.1.6<`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("index.html missing %q", want)
@@ -152,7 +152,7 @@ func TestV160UIAndCoreSurface(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`coreTagDefault  = "core-v0.6.1"`,
+		`coreTagDefault  = "core-v0.6.2"`,
 		`coreProfileDefault = "adaptive"`,
 		`case "adaptive", "balanced", "ultra_speed", "gaming":`,
 		`"name":"adaptive","label_en":"Adaptive","label_fa":"هوشمند (تطبیقی)"`,

@@ -155,7 +155,7 @@ func TestV154UICompactAndCDNWarn(t *testing.T) {
 	if strings.Count(h, "jcCdnWarn:") < 2 {
 		t.Fatal("jcCdnWarn i18n must exist in both languages")
 	}
-	if panelVersion != "2.1.3" {
+	if panelVersion != "2.1.6" {
 		t.Fatalf("panelVersion = %q", panelVersion)
 	}
 }

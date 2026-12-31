@@ -1,6 +1,6 @@
 # jooony-panel — v2.1.3 (جووونی‌پنل)
 
-Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **sing-box** and the optional **jooony-core** (`core-v0.6.1`, Rust). One command installs everything — no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
+Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **sing-box** and the optional **jooony-core** (`core-v0.6.2`, Rust). One command installs everything — no Docker, no bloat — safe next to `3x-ui`, Marzban, or an existing tunnel stack.
 
 **Quick links:** [📖 Docs](https://mjmjmull123-collab.github.io/jooony/) · [🤖 Support & Donate Bot](https://t.me/Ss124support_bot) · [📝 Release History](CHANGELOG.md) · [📦 Releases](https://github.com/mjmjmull123-collab/jooony/releases) · [فارسی](README_FA.md)
 
@@ -25,7 +25,7 @@ Update swaps only the panel binary (backed up to `jooony-panel.bak`) and restart
 
 ## Key Features
 
-- **جووونی‌کور (`core-v0.6.1`, Rust):** paired Iran ⇄ Foreign tunnels in `jc-tun-*` — `direct`/`reverse`, always-on TCP+UDP ("both"), transports auto/tcp/httpupgrade+TLS/kcp, profiles adaptive/balanced/ultra_speed/gaming.
+- **جووونی‌کور (`core-v0.6.2`, Rust):** paired Iran ⇄ Foreign tunnels in `jc-tun-*` — `direct`/`reverse`, always-on TCP+UDP ("both"), transports auto/tcp/httpupgrade+TLS/kcp, profiles adaptive/balanced/ultra_speed/gaming.
 - **sing-box tab:** VLESS+REALITY, Hysteria2, AnyTLS, SNI-Spoofing-Go engines with a 5-step wizard and live port probe.
 - **Node v2:** reverse-WebSocket agents (single outbound WS, HMAC-signed, 15-min one-time bootstrap token), unified orchestrator with listener-first lifecycle + rollback, per-tunnel status/ping.
 - **Iran TX/RX monitor:** dashboard sums only `role=iran` servers (legacy + Node v2), never Mother's eth0.

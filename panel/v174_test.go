@@ -10,7 +10,7 @@ import (
 )
 
 func TestV174Version(t *testing.T) {
-	if panelVersion != "2.1.3" {
+	if panelVersion != "2.1.6" {
 		t.Fatalf("unexpected panelVersion: %s (want 2.1.3)", panelVersion)
 	}
 	b, err := os.ReadFile("web/index.html")
@@ -18,7 +18,7 @@ func TestV174Version(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := string(b)
-	for _, want := range []string{`var panelVersion = "2.1.3"`, `id="hdrVer">v2.1.3<`} {
+	for _, want := range []string{`var panelVersion = "2.1.6"`, `id="hdrVer">v2.1.6<`} {
 		if !strings.Contains(h, want) {
 			t.Fatalf("index.html missing %q", want)
 		}

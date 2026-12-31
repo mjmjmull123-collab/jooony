@@ -323,10 +323,10 @@ func TestV155CoreCarriesAcceptHeaderAndPoolWait(t *testing.T) {
 		t.Fatal("proxy.rs missing bounded pool warm-up wait")
 	}
 	ver, _ := os.ReadFile("../core/src/lib.rs")
-	if !strings.Contains(string(ver), `VERSION: &str = "0.6.1"`) {
-		t.Fatal("core VERSION not bumped to 0.6.1")
+	if !strings.Contains(string(ver), `VERSION: &str = "0.6.2"`) {
+		t.Fatal("core VERSION not bumped to 0.6.2")
 	}
-	if coreTagDefault != "core-v0.6.1" {
+	if coreTagDefault != "core-v0.6.2" {
 		t.Fatalf("coreTagDefault = %q", coreTagDefault)
 	}
 	// UI must downgrade the misleading green when sessions == 0
@@ -337,7 +337,7 @@ func TestV155CoreCarriesAcceptHeaderAndPoolWait(t *testing.T) {
 	for _, want := range []string{
 		`var showCdn = (tr === "httpupgrade" && jcVal("jcMode") === "direct")`,
 		"jcNoSess", "SSL/TLS", "Origin Rule", "SSL/TLS = Full",
-		`var panelVersion = "2.1.3"`,
+		`var panelVersion = "2.1.6"`,
 	} {
 		if !strings.Contains(string(htmlB), want) {
 			t.Fatalf("index.html missing %q", want)

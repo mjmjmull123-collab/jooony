@@ -163,11 +163,11 @@ func TestV170HealthExtrasParsing(t *testing.T) {
 }
 
 func TestV170VersionsAndUISurface(t *testing.T) {
-	if panelVersion != "2.1.3" {
+	if panelVersion != "2.1.6" {
 		t.Fatalf("panelVersion = %q, want 2.1.3", panelVersion)
 	}
-	if coreTagDefault != "core-v0.6.1" {
-		t.Fatalf("coreTagDefault = %q, want core-v0.6.1", coreTagDefault)
+	if coreTagDefault != "core-v0.6.2" {
+		t.Fatalf("coreTagDefault = %q, want core-v0.6.2", coreTagDefault)
 	}
 	html, err := os.ReadFile("web/index.html")
 	if err != nil {
@@ -175,9 +175,9 @@ func TestV170VersionsAndUISurface(t *testing.T) {
 	}
 	h := string(html)
 	for _, want := range []string{
-		`id="hdrVer">v2.1.3<`,
-		`var panelVersion = "2.1.3"`,
-		`id="jcTag" value="core-v0.6.1"`,
+		`id="hdrVer">v2.1.6<`,
+		`var panelVersion = "2.1.6"`,
+		`id="jcTag" value="core-v0.6.2"`,
 		`id="jcStripeLanes"`,
 		`jcStripeLanes:"TCPMux Stripe (1..8 or Auto)"`,
 		`function jcFmtBytes(n)`,
@@ -190,9 +190,9 @@ func TestV170VersionsAndUISurface(t *testing.T) {
 			t.Fatalf("index.html missing %q", want)
 		}
 	}
-	// Fallback profile JSON must stay in sync with core 0.6.1.
-	if !strings.Contains(coreProfilesFallback, `"core": "0.6.1"`) {
-		t.Fatal("coreProfilesFallback core version not 0.6.1")
+	// Fallback profile JSON must stay in sync with core 0.6.2.
+	if !strings.Contains(coreProfilesFallback, `"core": "0.6.2"`) {
+		t.Fatal("coreProfilesFallback core version not 0.6.2")
 	}
 }
 

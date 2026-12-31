@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	coreTagDefault  = "core-v0.6.1"
+	coreTagDefault  = "core-v0.6.2"
 	coreSNIDefault  = "www.microsoft.com"
 	coreWSDefault   = "/jooony"
 	coreALPNDefault = "http/1.1"
@@ -87,6 +87,10 @@ type jcMeta struct {
 	RemotePair        bool    `json:"remote_pair,omitempty"`
 	EntryNode         string  `json:"entry_node,omitempty"`
 	ExitNode          string  `json:"exit_node,omitempty"`
+	// ProxyProtocol: HAProxy PROXY Protocol v2 (binary) header on each new
+	// upstream TCP connection from the exit side (real client IP for 3x-ui /
+	// Pasargad). core-v0.6.2+ only; default false = zero extra bytes.
+	ProxyProtocol bool `json:"proxy_protocol,omitempty"`
 }
 
 // jcConfig mirrors core/src/config.rs Config exactly (field names + defaults).
@@ -117,6 +121,8 @@ type jcConfig struct {
 	RatioBalance      bool    `json:"ratio_balance,omitempty"`
 	TargetRxRatio     float64 `json:"target_rx_ratio,omitempty"`
 	RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour,omitempty"`
+	// ProxyProtocol: v2 PROXY header once per new upstream TCP conn (core-v0.6.2+)
+	ProxyProtocol bool `json:"proxy_protocol,omitempty"`
 }
 
 // jcNormOptions validates/normalizes optional 0.3.0 tuning fields:
@@ -360,6 +366,8 @@ func buildJCConfig(m jcMeta, healthPort int) jcConfig {
 		Sni:      m.Sni,
 		WsPath:   m.WsPath,
 		Alpn:     coreALPNDefault,
+		// core-v0.6.2: optional v2 PROXY header (default false = legacy bytes)
+		ProxyProtocol: m.ProxyProtocol,
 	}
 	// CDN (orange cloud) serves TLS on its HTTPS ports: whenever SNI is set
 	// the httpupgrade/auto listener speaks TLS to Cloudflare (SNI + Host =
@@ -610,7 +618,7 @@ func coreProfiles() map[string]interface{} {
 
 // Same shape as core/src/profiles.rs list_json() (used before install).
 const coreProfilesFallback = `{
-  "core": "0.6.1",
+  "core": "0.6.2",
   "profiles": [
     {"name":"adaptive","label_en":"Adaptive","label_fa":"هوشمند (تطبیقی)","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
     {"name":"balanced","label_en":"Balanced","label_fa":"عادی","padding":{"min":16,"max":96},"fragmentation":{"chunk":0,"jitter_ms":0},"chaff":{"min_ms":0,"max_ms":0},"sessions":2,"frame_size":32768,"mux":{"stream_q":128,"out_q":512,"max_data":32768},"recommended":{"iran":{"vcpu":1,"ram_mb":512},"exit":{"vcpu":1,"ram_mb":512}}},
@@ -1105,6 +1113,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		RatioCapMBPerHour int     `json:"ratio_cap_mb_per_hour"`
 		Protocol          string  `json:"protocol"`
 		Tls               bool    `json:"tls"`
+		ProxyProtocol     bool    `json:"proxy_protocol"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -1185,7 +1194,8 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	opt := jcMeta{
 		RatioBalance:  req.RatioBalance,
 		TargetRxRatio: req.TargetRxRatio, RatioCapMBPerHour: req.RatioCapMBPerHour,
-		Protocol: "both",
+		Protocol:      "both",
+		ProxyProtocol: req.ProxyProtocol,
 	}
 	if req.StripeLanes != nil {
 		opt.StripeLanes = *req.StripeLanes // 0 = auto
@@ -1197,7 +1207,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		opt = jcMeta{
 			StripeLanes: oldLocal.StripeLanes, RatioBalance: oldLocal.RatioBalance,
 			TargetRxRatio: oldLocal.TargetRxRatio, RatioCapMBPerHour: oldLocal.RatioCapMBPerHour,
-			Protocol: "both",
+			Protocol: "both", ProxyProtocol: oldLocal.ProxyProtocol,
 		}
 	}
 	if err := jcNormOptions(&opt); err != nil {
@@ -1271,6 +1281,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		Tls:         req.Tls,
 		StripeLanes: opt.StripeLanes, RatioBalance: opt.RatioBalance,
 		TargetRxRatio: opt.TargetRxRatio, RatioCapMBPerHour: opt.RatioCapMBPerHour,
+		ProxyProtocol: opt.ProxyProtocol,
 	}
 	entryM := common
 	entryM.ID, entryM.Role, entryM.Key, entryM.PeerKey = id, "entry", entryKey, exitPub

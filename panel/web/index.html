@@ -782,7 +782,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <img class="brand-mark-avatar" src="jooony-login.webp" alt="jooony">
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.1.5</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.1.6</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -988,10 +988,10 @@ details.acc[open] > summary{margin-bottom:10px}
         <div class="dash-meta" id="jcSlimMeta" style="margin:8px 0"><span class="ltr-num" id="jcBinPath">—</span></div>
         <div class="jc-row">
           <div class="field"><label data-i18n="jcTarget">هدف نصب</label><select id="jcTarget"></select></div>
-          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.6.1"></div>
+          <div class="field"><label data-i18n="jcTag">تگ انتشار (GitHub Releases)</label><input id="jcTag" value="core-v0.6.2"></div>
         </div>
         <div class="btn-row" style="margin-top:10px;align-items:center">
-          <button class="btn" style="width:auto;height:40px;margin-top:0" id="jcInstallBtn" onclick="jcInstall(this)">نصب هسته جووونی (core-v0.6.1)</button>
+          <button class="btn" style="width:auto;height:40px;margin-top:0" id="jcInstallBtn" onclick="jcInstall(this)">نصب هسته جووونی (core-v0.6.2)</button>
           <span id="jcInstallMsg" class="hint"></span>
         </div>
       </div>
@@ -1032,6 +1032,13 @@ details.acc[open] > summary{margin-bottom:10px}
               <span style="font-weight:800;color:var(--accent);font-size:12.5px" data-i18n="jcAdvTitle">تنظیمات پیشرفته (اختیاری)</span>
             </div>
             <div class="field"><label data-i18n="jcStripeLanes">TCPMux Stripe (۱..۸ یا خودکار)</label><select id="jcStripeLanes" dir="ltr"><option value="0" data-i18n="jcStripeAuto">Auto (خودکار)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select><div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcStripeLanesHint">Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)</div></div>
+            <div class="field" style="margin-top:12px">
+              <label style="display:flex;align-items:center;gap:10px;justify-content:space-between;cursor:pointer">
+                <span data-i18n="jcPpL">PROXY Protocol v2 (حفظ IP واقعی کاربر)</span>
+                <input type="checkbox" id="jcProxyProto" style="width:18px;height:18px;accent-color:var(--accent)">
+              </label>
+              <div class="adv-helper" style="font-size:11.5px;color:var(--muted);margin-top:4px" data-i18n="jcPpHint">قبل از روشن کردن، گزینه Accept Proxy Protocol را در 3x-ui یا پاسارگاد فعال کنید.</div>
+            </div>
           </div>
           <div class="jc-full"><button class="btn" id="jcCreateBtn" style="margin-top:0" onclick="jcCreate(this)" data-i18n="jcCreateBtn">ساخت تانل هسته</button></div>
         </div>
@@ -1544,7 +1551,7 @@ var I18N = {
     loginBtn:"ورود", wrongPass:"رمز عبور اشتباه است", logout:"خروج",
     tabOverview:"داشبورد", tabTunnels:"تانل‌ها", tabServers:"سرورها", tabSettings:"تنظیمات", tabReports:"گزارش‌ها",
     tabCore:"هسته جووونی", jcTitle:"هسته جووونی (jooony-core)", jcTarget:"هدف نصب", jcTag:"تگ انتشار (GitHub Releases)",
-    dashServersTitle:"سرورهای متصل", roadsTitle:"جاده‌ی زنده تانل‌ها", roadsIdle:"آرام · 0 B/s", roadDown:"قطع / خاموش", unifiedTitle:"همه تانل‌ها", dashSearchPh:"جستجوی تانل (نام، IP، پورت)…", badgeJooony:"جووونی", manageBtn:"مدیریت", jcInstallNow:"نصب هسته جووونی (core-v0.6.1)", jcUpdateVersion:"بروزرسانی / تغییر نسخه", jcSlimInstalled:"نصبه", jcEmptyHint:"هسته جووونی روی این سرور نصب نیست. با یک کلیک نصبش کن تا تانل‌های جووونی‌کور فعال بشن.",
+    dashServersTitle:"سرورهای متصل", roadsTitle:"جاده‌ی زنده تانل‌ها", roadsIdle:"آرام · 0 B/s", roadDown:"قطع / خاموش", unifiedTitle:"همه تانل‌ها", dashSearchPh:"جستجوی تانل (نام، IP، پورت)…", badgeJooony:"جووونی", manageBtn:"مدیریت", jcInstallNow:"نصب هسته جووونی (core-v0.6.2)", jcUpdateVersion:"بروزرسانی / تغییر نسخه", jcSlimInstalled:"نصبه", jcEmptyHint:"هسته جووونی روی این سرور نصب نیست. با یک کلیک نصبش کن تا تانل‌های جووونی‌کور فعال بشن.",
     donateBtn:"♥ حمایت از جووونی", donateTitle:"حمایت از جووونی", donateCopy:"کپی", donateCopied:"کپی شد ✓", donateBody:"جووونی رایگان و بدون تبلیغات ساخته شده و دوست داریم همین‌طور بمونه. حمایت شما کمک می‌کنه هزینه‌ی سرورهای تست تأمین بشه و قابلیت‌های جدید سریع‌تر برسن. حتی یک ستاره به ریپوی گیت‌هاب هم کلی انرژی می‌ده!", donateWarn:"فقط روی شبکه‌ی همین آدرس بفرستید.",
     jcInstall:"نصب / به‌روزرسانی", jcInstalled:"نصب‌شده", jcNotInstalled:"نصب نشده", jcInstallOk:"نصب شد ✓", jcInstalling:"در حال دانلود و نصب…",
     jcNewTitle:"+ تانل هسته جووونی جدید", jcName:"نام", jcMode:"جهت", jcDirect:"مستقیم (ایران → خارج)", jcReverse:"معکوس (خارج → ایران)",
@@ -1569,7 +1576,7 @@ var I18N = {
     dirDirect:"مستقیم: ایران ⇄ خارج", dirReverse:"معکوس: خارج ← ایران",
     jcCdnHostL:"دامنه ابر نارنجی کلودفلر (Host / SNI)", jcCdnIpL:"آی‌پی تمیز کلودفلر (CDN IP — اختیاری)",
     jcCdnScanBtn:"تست اتصال CDN", jcCdnScanning:"در حال تست CDN…", jcCdnNoRes:"آی‌پی قابل‌دستیابی پیدا نشد", jcCdnPick:"برای انتخاب کلیک کنید", jcCdnFail:"اسکن ناموفق: ",
-    jcStripeLanes:"TCPMux Stripe (۱..۸ یا خودکار)", jcStripeLanesHint:"Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)", jcStripeAuto:"Auto (خودکار)", jcAdvTitle:"تنظیمات پیشرفته (اختیاری)", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
+    jcStripeLanes:"TCPMux Stripe (۱..۸ یا خودکار)", jcStripeLanesHint:"Auto = خودکار بر اساس پروفایل (گیمینگ ۱، بقیه ۴)", jcStripeAuto:"Auto (خودکار)", jcAdvTitle:"تنظیمات پیشرفته (اختیاری)", jcPpL:"PROXY Protocol v2 (حفظ IP واقعی کاربر)", jcPpHint:"قبل از روشن کردن، گزینه Accept Proxy Protocol را در 3x-ui یا پاسارگاد فعال کنید.", jcLanesL:"لاین‌ها", jcTxRxL:"ارسال/دریافت", jcRekeyL:"چرخش کلید", jcReplayL:"حذف تکراری",
     jcCdnWarn:"⚠️ پیش از استفاده مطمئن شوید: ۱) ابر نارنجی روی IP خارج ۲) حالت SSL/TLS کلودفلر روی Full — نه Full (strict) ۳) پورت‌های مجاز کلودفلر: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"سالم — نشست فعال است", jcVHandshake:"پورت قابل دسترسی است ولی دست‌دادن انجام نشد (کلید/PSK/SNI/پروفایل)", jcVUnreachable:"پورت قابل دسترسی نیست (فایروال/آی‌پی/سرویس مقصد)", jcVWaiting:"لیسنر فعال است ولی نشستی از طرف مقابل نرسیده (فایروال مقصد یا آی‌پی اشتباه)", jcVListenFailed:"هسته روی پورت تانل گوش نمی‌دهد", jcVStopped:"سرویس متوقف است",
     dashLocal:"این سرور", dashPeer:"سرور مقابل", dashNoPeer:"سرور مقابل ثبت نشده", dashOnline:"آنلاین", dashOffline:"آفلاین", dashTunnelsShort:"تانل",
@@ -1749,7 +1756,7 @@ var I18N = {
     loginBtn:"Sign in", wrongPass:"Wrong password", logout:"Logout",
     tabOverview:"Overview", tabTunnels:"Tunnels", tabServers:"Servers", tabSettings:"Settings", tabReports:"Reports",
     tabCore:"Core", jcTitle:"Jooony Core (هسته جووونی)", jcTarget:"Install target", jcTag:"Release tag (GitHub Releases)",
-    dashServersTitle:"Connected servers", roadsTitle:"Live tunnel roads", roadsIdle:"Idle · 0 B/s", roadDown:"Down / off", unifiedTitle:"All tunnels", dashSearchPh:"Search tunnels (name, IP, port)…", badgeJooony:"Jooony", manageBtn:"Manage", jcInstallNow:"Install Jooony Core (core-v0.6.1)", jcUpdateVersion:"Update / change version", jcSlimInstalled:"installed", jcEmptyHint:"Jooony Core is not installed on this server yet. Install it with one click.",
+    dashServersTitle:"Connected servers", roadsTitle:"Live tunnel roads", roadsIdle:"Idle · 0 B/s", roadDown:"Down / off", unifiedTitle:"All tunnels", dashSearchPh:"Search tunnels (name, IP, port)…", badgeJooony:"Jooony", manageBtn:"Manage", jcInstallNow:"Install Jooony Core (core-v0.6.2)", jcUpdateVersion:"Update / change version", jcSlimInstalled:"installed", jcEmptyHint:"Jooony Core is not installed on this server yet. Install it with one click.",
     donateBtn:"♥ Support Jooony", donateTitle:"Support Jooony", donateCopy:"Copy", donateCopied:"Copied ✓", donateBody:"Jooony is free and ad-free, and we want to keep it that way. Your support helps cover test servers and ship new features faster. A star on the GitHub repo also helps a lot!", donateWarn:"Send only on the matching network.",
     jcInstall:"Install / Update", jcInstalled:"Installed", jcNotInstalled:"Not installed", jcInstallOk:"Installed ✓", jcInstalling:"Downloading & installing…",
     jcNewTitle:"+ New jooony-core tunnel", jcName:"Name", jcMode:"Direction", jcDirect:"direct (Iran → Foreign)", jcReverse:"reverse (Foreign → Iran)",
@@ -1774,7 +1781,7 @@ var I18N = {
     dirDirect:"Direct: Iran ⇄ Foreign", dirReverse:"Reverse: Foreign ← Iran",
     jcCdnHostL:"Cloudflare orange-cloud domain (Host / SNI)", jcCdnIpL:"Cloudflare clean IP (CDN IP — optional)",
     jcCdnScanBtn:"Test CDN", jcCdnScanning:"Testing CDN…", jcCdnNoRes:"No reachable IP found", jcCdnPick:"Click to pick", jcCdnFail:"Scan failed: ",
-    jcStripeLanes:"TCPMux Stripe (1..8 or Auto)", jcStripeLanesHint:"Auto = per-profile default (gaming 1, others 4)", jcStripeAuto:"Auto", jcAdvTitle:"Advanced (Optional)", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
+    jcStripeLanes:"TCPMux Stripe (1..8 or Auto)", jcStripeLanesHint:"Auto = per-profile default (gaming 1, others 4)", jcStripeAuto:"Auto", jcAdvTitle:"Advanced (Optional)", jcPpL:"PROXY Protocol v2 (Real Client IP)", jcPpHint:"Enable Accept Proxy Protocol in 3x-ui / Pasargad before turning this on.", jcLanesL:"lanes", jcTxRxL:"tx/rx", jcRekeyL:"rekeys", jcReplayL:"replays dropped",
     jcCdnWarn:"⚠️ Before using: 1) orange-cloud A record → Exit IP  2) Cloudflare SSL/TLS = Full (no Origin Rule needed) 3) Allowed Cloudflare ports: 443, 2053, 2083, 2087, 2096, 8443",
     jcVOk:"Healthy — session active", jcVHandshake:"Port reachable but handshake failed (keys/PSK/SNI/profile)", jcVUnreachable:"Port unreachable (firewall/IP/target service)", jcVWaiting:"Listener up but no session from the peer yet (peer firewall or wrong IP)", jcVListenFailed:"Core is not listening on the tunnel port", jcVStopped:"Service stopped",
     dashLocal:"This server", dashPeer:"Peer server", dashNoPeer:"No peer server registered", dashOnline:"Online", dashOffline:"Offline", dashTunnelsShort:"Tunnels",
@@ -2257,6 +2264,7 @@ function jcResetForm(){
   var ts = document.getElementById("jcTransport"); if(ts) ts.value = "tcp";
   var rg = document.getElementById("jcRegenKeys"); if(rg) rg.checked = false;
   var tg = document.getElementById("jcTlsToggle"); if(tg) tg.checked = false;
+  var ppt = document.getElementById("jcProxyProto"); if(ppt) ppt.checked = false;
   var bar = document.getElementById("jcEditBar"); if(bar) bar.classList.add("hidden");
   var rr = document.getElementById("jcRegenRow"); if(rr) rr.classList.add("hidden");
   var b = document.getElementById("jcCreateBtn"); if(b) b.textContent = jcT("jcCreateBtn", "Create core tunnel");
@@ -2345,7 +2353,7 @@ function loadJCInfo(){
     var jempty = document.getElementById("jcEmptyState");
     var jmeta = document.getElementById("jcSlimMeta");
     var jinstalled = j.installed === true;
-    if(jbtn) jbtn.textContent = jinstalled ? (d.jcUpdateVersion || "Update / change version") : (d.jcInstallNow || "Install Jooony Core (core-v0.6.1)");
+    if(jbtn) jbtn.textContent = jinstalled ? (d.jcUpdateVersion || "Update / change version") : (d.jcInstallNow || "Install Jooony Core (core-v0.6.2)");
     if(jempty) jempty.style.display = jinstalled ? "none" : "block";
     if(jmeta) jmeta.style.display = jinstalled ? "" : "none";
     _jcProfilesAll = Array.isArray(j.profiles) ? j.profiles : [];
@@ -2355,7 +2363,7 @@ function loadJCInfo(){
 }
 function jcInstall(btn){
   var d = I18N[lang], msg = document.getElementById("jcInstallMsg");
-  var tag = jcVal("jcTag") || "core-v0.6.1", sid = jcVal("jcTarget");
+  var tag = jcVal("jcTag") || "core-v0.6.2", sid = jcVal("jcTarget");
   if(btn) btn.disabled = true;
   if(msg){ msg.textContent = d.jcInstalling || "…"; msg.style.color = "var(--muted)"; }
   fetch("/api/core/install", {method:"POST", headers:{"Content-Type":"application/json"}, credentials:"same-origin", body: JSON.stringify({tag: tag, server_id: sid})})
@@ -2396,6 +2404,7 @@ function loadJCTunnels(){
       var chipCls = up ? (sessN > 0 ? "ok" : "warn") : "";
       html += '<div class="dash-meta" style="margin-top:4px"><span class="chip ' + chipCls + '">' + esc(up ? (sessN > 0 ? (d.active || "فعال") : (d.jcNoSess || "بدون نشست")) : (t.state || "inactive")) + '</span>';
       html += '<span class="chip accent">' + esc(t.mode === "reverse" ? (d.jcReverse || "reverse") : (d.jcDirect || "direct")) + '</span>';
+      if(t.proxy_protocol === true) html += '<span class="chip muted-badge" title="PROXY Protocol v2" dir="auto">PPv2</span>';
       if(t.remote_pair) html += '<span class="chip muted-badge" title="' + esc(d.jcRemoteBadge || "Remote node-to-node via mother panel") + '" dir="auto">' + esc(d.jcRemoteShort || "ریموت") + '</span>';
       var at = t.active_transport || "";
       var ap = t.active_profile || "";
@@ -2589,6 +2598,8 @@ function jcEdit(id){
   }
   var tg = document.getElementById("jcTlsToggle");
   if(tg) tg.checked = (t.transport === "httpupgrade" && (t.tls === true || String(t.sni || "").trim() !== ""));
+  var ppt = document.getElementById("jcProxyProto");
+  if(ppt) ppt.checked = (t.proxy_protocol === true);
   jcRenderProfiles(t.profile || "balanced");
   var selfNode = (_serversCache || []).filter(function(n){ return n && n.is_self; })[0];
   var selfID = selfNode ? selfNode.id : "";
@@ -2647,6 +2658,7 @@ function jcCreate(btn){
     cdn_ip: (tr === "httpupgrade" && jcVal("jcMode") === "direct") ? jcVal("jcCdnIp") : "",
     tls: (tr === "httpupgrade") ? ((document.getElementById("jcTlsToggle") ? document.getElementById("jcTlsToggle").checked : false) || (jcVal("jcSni").trim() !== "")) : false,
     entry_id: jcVal("jcEntry"), exit_id: jcVal("jcExit"), ip_mode: jcVal("ipModeSel"),
+    proxy_protocol: !!(document.getElementById("jcProxyProto") && document.getElementById("jcProxyProto").checked),
     stripe_lanes: parseInt(jcVal("jcStripeLanes"), 10) || 0,
     regen_keys: !!(_jcEdit && rg && rg.checked)
   };
@@ -2694,7 +2706,8 @@ function jcCreateV2(body, entryNode, exitNode, btn){
       transport: body.transport, profile: body.profile,
       tunnel_port: String(body.tunnel_port || ""), ports: body.ports || "",
       sni: body.sni || "", ws_path: body.ws_path || "", cdn_ip: body.cdn_ip || "",
-      tls: body.tls === true, stripe_lanes: parseInt(body.stripe_lanes, 10) || 0
+      tls: body.tls === true, stripe_lanes: parseInt(body.stripe_lanes, 10) || 0,
+      proxy_protocol: body.proxy_protocol === true
     };
   };
   var req = {op:"create", id: pid, engine:"core", mode: body.mode, entry_node: entryNode, exit_node: exitNode, sides:{entry: cfg("entry"), exit: cfg("exit")}};
@@ -3057,7 +3070,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.1.5";
+var panelVersion = "2.1.6";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
