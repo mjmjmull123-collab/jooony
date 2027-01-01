@@ -4,6 +4,8 @@ Single-binary web panel for **Iran ⇄ Foreign** tunnels, powered by **sing-box*
 
 **Quick links:** [📖 Docs](https://mjmjmull123-collab.github.io/jooony/) · [🤖 Support & Donate Bot](https://t.me/Ss124support_bot) · [📝 Release History](CHANGELOG.md) · [📦 Releases](https://github.com/mjmjmull123-collab/jooony/releases) · [فارسی](README_FA.md)
 
+> ⚠️ **Temporary Recommendation (prominent):** For the best stability right now, please use **manual (classic) node setup** instead of Node v2. Install the main **Jooony** panel on your Iran server, install the panel/node on each foreign server, and add their address and token manually into the Iran panel. Node v2 is currently experimental / under stabilization and is temporarily not recommended.
+
 ## Quick Install
 
 ```bash
