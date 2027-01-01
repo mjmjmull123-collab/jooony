@@ -168,6 +168,8 @@ func (w *wsConn) writePong(data []byte) error {
 	return w.c.WriteControl(websocket.PongMessage, data, time.Now().Add(5*time.Second))
 }
 
+func (w *wsConn) Close() error { return w.c.Close() }
+
 // ---------- IPv4/IPv6 detection helpers ----------
 
 // ipv4FromHello extracts the agent's real global unicast IPv4 from hello,
@@ -323,16 +325,21 @@ type nodeV2Conn struct {
 // nodeV2Hub owns the server registry, the bootstrap tokens and the live
 // WebSocket connections. Mother is the single source of truth.
 type nodeV2Hub struct {
-	mu      sync.Mutex
-	dir     string
-	nodes   map[string]*nodeV2Record
-	boot    map[string]*nodeV2Bootstrap
-	conns   map[string]*nodeV2Conn
-	pending map[string]chan *rpcReply
-	gen     map[string]int
+	mu        sync.Mutex
+	dir       string
+	nodes     map[string]*nodeV2Record
+	boot      map[string]*nodeV2Bootstrap
+	conns     map[string]*nodeV2Conn
+	pending   map[string]chan *rpcReply
+	gen       map[string]int
+	closed    chan struct{}
+	closeOnce sync.Once
 }
 
 func newNodeV2Hub(dir string) *nodeV2Hub {
+	// The hub owns its state dir: create it once here, so saveLocked can skip
+	// writes after the dir is removed instead of resurrecting it.
+	_ = os.MkdirAll(dir, 0700)
 	h := &nodeV2Hub{
 		dir:     dir,
 		nodes:   map[string]*nodeV2Record{},
@@ -340,9 +347,41 @@ func newNodeV2Hub(dir string) *nodeV2Hub {
 		conns:   map[string]*nodeV2Conn{},
 		pending: map[string]chan *rpcReply{},
 		gen:     map[string]int{},
+		closed:  make(chan struct{}),
 	}
 	h.load()
 	return h
+}
+
+// Close stops the hub for good: drops every live connection and freezes
+// persistence. Without it a late disconnect/heartbeat save can rewrite state
+// files after the state dir was removed (shutdown, test TempDir cleanup).
+func (h *nodeV2Hub) Close() {
+	h.closeOnce.Do(func() {
+		close(h.closed)
+		h.mu.Lock()
+		conns := make([]*nodeV2Conn, 0, len(h.conns))
+		for _, c := range h.conns {
+			conns = append(conns, c)
+		}
+		h.conns = map[string]*nodeV2Conn{}
+		h.mu.Unlock()
+		for _, c := range conns {
+			if c != nil && c.ws != nil {
+				_ = c.ws.Close()
+			}
+		}
+	})
+}
+
+// closedLocked reports whether Close() ran (caller holds h.mu).
+func (h *nodeV2Hub) closedLocked() bool {
+	select {
+	case <-h.closed:
+		return true
+	default:
+		return false
+	}
 }
 
 func (h *nodeV2Hub) nodesFile() string { return filepath.Join(h.dir, "nodes.json") }
@@ -370,7 +409,13 @@ func (h *nodeV2Hub) load() {
 }
 
 func (h *nodeV2Hub) saveLocked() {
-	if err := os.MkdirAll(h.dir, 0700); err != nil {
+	if h.closedLocked() {
+		return
+	}
+	// Never resurrect a state directory that was removed underneath us (test
+	// cleanup, uninstall): a late save from a disconnect goroutine must not
+	// recreate the dir. The dir itself is created once at construction.
+	if _, err := os.Stat(h.dir); err != nil {
 		return
 	}
 	recs := make([]nodeV2Record, 0, len(h.nodes))
@@ -434,6 +479,39 @@ func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2R
 		if name == "" {
 			name = b.Name
 		}
+		// Re-bootstrapping a node that already exists (same name) must reuse its
+		// record id. Minting a second id orphans every pair / core tunnel that
+		// still points at the old id — the node stays online and live in the UI
+		// while every action on it answers "node <old id> offline".
+		for _, old := range h.nodes {
+			if !strings.EqualFold(strings.TrimSpace(old.Name), name) {
+				continue
+			}
+			old.Secret = randToken(32)
+			if hello.Arch != "" {
+				old.Arch = hello.Arch
+			}
+			if hello.Version != "" {
+				old.Version = hello.Version
+			}
+			if hello.CoreVer != "" {
+				old.CoreVer = hello.CoreVer
+			}
+			if remoteIP != "" {
+				old.IP = remoteIP
+			}
+			if v4 := ipv4FromHello(hello, remoteIP); v4 != "" {
+				old.IPv4 = v4
+			}
+			if v6 := ipv6FromHello(hello); v6 != "" {
+				old.IPv6 = v6
+			}
+			old.LastSeen = now.UTC().Format(time.RFC3339)
+			b.Used = true
+			b.NodeID = old.ID
+			h.saveLocked()
+			return old, old.Secret, nil
+		}
 		rec := &nodeV2Record{
 			ID:        newNodeID(),
 			Name:      name,
@@ -445,6 +523,7 @@ func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2R
 			IPv4:      ipv4FromHello(hello, remoteIP),
 			IPv6:      ipv6FromHello(hello),
 			CreatedAt: now.UTC().Format(time.RFC3339),
+			LastSeen:  now.UTC().Format(time.RFC3339),
 		}
 		b.Used = true
 		b.NodeID = rec.ID
@@ -568,6 +647,9 @@ func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (ma
 	switch strings.ToLower(cmd) {
 	case "apply", "action", "core_install", "update":
 		timeout = nodeV2ApplyTimeout
+	case "delete":
+		// Deleting an orphaned tunnel must fail fast, never hang the pair card.
+		timeout = 8 * time.Second
 	}
 	return h.SendWithTimeout(nodeID, cmd, payload, timeout)
 }
@@ -575,6 +657,7 @@ func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (ma
 // SendWithTimeout performs one request/response RPC with a caller timeout
 // (probe_pair needs longer than the default 12s).
 func (h *nodeV2Hub) SendWithTimeout(nodeID, cmd string, payload map[string]interface{}, timeout time.Duration) (map[string]interface{}, error) {
+	nodeID = h.resolveID(nodeID)
 	h.mu.Lock()
 	c := h.conns[nodeID]
 	h.mu.Unlock()
@@ -677,7 +760,12 @@ func (h *nodeV2Hub) setTelemetry(nodeID string, m map[string]interface{}) {
 func (h *nodeV2Hub) telemetryPoller(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	for range ticker.C {
+	for {
+		select {
+		case <-h.closed:
+			return
+		case <-ticker.C:
+		}
 		h.mu.Lock()
 		ids := make([]string, 0, len(h.nodes))
 		for id := range h.nodes {
@@ -872,43 +960,44 @@ func (s *nodeV2Server) updateHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	writeJSON(w, s.updateByID(rec, publicHost(r)))
+}
+
+// updateByID is the shared Node v2 update flow: also called by the unified
+// /api/nodes/update-all route so a Node v2 card's "به‌روزرسانی نود" works.
+func (s *nodeV2Server) updateByID(rec *nodeV2Record, host string) map[string]interface{} {
+	id := rec.ID
 	if !s.hub.isOnline(id) {
-		writeJSON(w, map[string]interface{}{"ok": false, "online": false, "error": v2ErrOffline})
-		return
+		return map[string]interface{}{"ok": false, "online": false, "error": v2ErrOffline}
 	}
 	arch := strings.TrimSpace(rec.Arch)
 	if arch == "" {
 		arch = runtime.GOARCH
 	}
-	url := "http://" + publicHost(r) + "/download/jooony-panel-linux-" + arch
+	url := "http://" + host + "/download/jooony-panel-linux-" + arch
 	data, err := s.hub.Send(id, "update", map[string]interface{}{"url": url, "version": panelVersion})
 	if err == nil && data != nil {
 		if dry, _ := data["dry_run"].(bool); dry {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "نود در حالت آزمایشی اجرا می‌شود (dry-run)؛ به‌روزرسانی باینری انجام نشد"})
-			return
+			return map[string]interface{}{"ok": false, "error": "نود در حالت آزمایشی اجرا می‌شود (dry-run)؛ به‌روزرسانی باینری انجام نشد"}
 		}
 	}
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unknown command") {
-			writeJSON(w, map[string]interface{}{
+			return map[string]interface{}{
 				"ok": false, "code": "old_agent",
 				"error": "نسخه ایجنت قدیمی است و به‌روزرسانی از پنل را پشتیبانی نمی‌کند (old agent / unsupported). یک بار panel/update.sh را روی همین نود اجرا کنید.",
-			})
-			return
+			}
 		}
 		// A v2.1.2 agent restarts synchronously and drops the socket before replying.
 		if s.waitNodeVersion(id, panelVersion, 12*time.Second) {
-			writeJSON(w, map[string]interface{}{"ok": true, "updated": true, "version": panelVersion, "restarted": true})
-			return
+			return map[string]interface{}{"ok": true, "updated": true, "version": panelVersion, "restarted": true}
 		}
-		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-		return
+		return map[string]interface{}{"ok": false, "error": err.Error()}
 	}
 	if !s.waitNodeVersion(id, panelVersion, 15*time.Second) {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "به‌روزرسانی اجرا شد ولی نود تا ۱۵ ثانیه دوباره وصل نشد"})
-		return
+		return map[string]interface{}{"ok": false, "error": "به‌روزرسانی اجرا شد ولی نود تا ۱۵ ثانیه دوباره وصل نشد"}
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "updated": true, "version": panelVersion, "restarted": true})
+	return map[string]interface{}{"ok": true, "updated": true, "version": panelVersion, "restarted": true}
 }
 
 // waitNodeVersion polls until node id is online again and reports want version.
@@ -1044,8 +1133,75 @@ func normalizeRole(s string) string {
 	return strings.ToLower(strings.TrimSpace(s))
 }
 
-// record returns a node record by id, or nil.
+// resolveID maps any node reference ("<id>", "v2:<id>", "node:<id>", name, or
+// IP) onto a registry id. A live connection wins over an offline duplicate so
+// stale pair/tunnel references still reach the node that is actually up.
+func (h *nodeV2Hub) resolveID(ref string) string {
+	ref = strings.TrimSpace(ref)
+	ref = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(ref, "v2:"), "node:"))
+	if ref == "" {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.nodes[ref]; ok {
+		return ref
+	}
+	fallback := ""
+	for id, r := range h.nodes {
+		if !strings.EqualFold(strings.TrimSpace(r.Name), ref) && r.IP != ref && r.IPv4 != ref {
+			continue
+		}
+		if _, online := h.conns[id]; online {
+			return id
+		}
+		if fallback == "" {
+			fallback = id
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return ref
+}
+
+// SetName renames a node record; used by the unified /api/servers/update.
+func (h *nodeV2Hub) SetName(id, name string) bool {
+	id = h.resolveID(id)
+	name = strings.TrimSpace(name)
+	if id == "" || name == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rec := h.nodes[id]
+	if rec == nil {
+		return false
+	}
+	rec.Name = name
+	h.saveLocked()
+	return true
+}
+
+// recordSummary returns one record in the API shape including live online
+// state (nil when unknown). Lock-safe counterpart of recordOut().
+func (h *nodeV2Hub) recordSummary(id string) map[string]interface{} {
+	id = h.resolveID(id)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rec := h.nodes[id]
+	if rec == nil {
+		return nil
+	}
+	_, online := h.conns[id]
+	m := h.recordOut(rec)
+	m["online"] = online
+	return m
+}
+
+// record returns a node record by id or nil.
 func (h *nodeV2Hub) record(id string) *nodeV2Record {
+	id = h.resolveID(id)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.nodes[id]
@@ -1069,6 +1225,7 @@ func (h *nodeV2Hub) byIP(ip string) *nodeV2Record {
 
 // nodeHandle resolves a node id into a callable endpoint for the orchestrator.
 func (h *nodeV2Hub) handle(nodeID string) (*orchNode, error) {
+	nodeID = h.resolveID(nodeID)
 	h.mu.Lock()
 	rec := h.nodes[nodeID]
 	h.mu.Unlock()
@@ -1336,11 +1493,16 @@ func (s *nodeV2Server) pairHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, map[string]interface{}{"ok": true})
 	case "delete":
-		if err := s.orch.Delete(spec); err != nil {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		err := s.orch.Delete(spec)
+		// The Mother-owned pair record is always dropped: an orphaned card whose
+		// node is offline or whose tunnel folder is already gone must never stay
+		// forever. Remote cleanup failures are reported, not fatal.
+		s.orch.RemovePair(req.ID)
+		if err != nil {
+			writeJSON(w, map[string]interface{}{"ok": true, "deleted": true, "warning": err.Error()})
 			return
 		}
-		writeJSON(w, map[string]interface{}{"ok": true})
+		writeJSON(w, map[string]interface{}{"ok": true, "deleted": true})
 	default:
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "unknown op " + req.Op})
 	}

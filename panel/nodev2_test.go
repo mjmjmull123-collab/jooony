@@ -35,6 +35,9 @@ func startV2Mother(t *testing.T) (*nodeV2Server, *nodeV2Hub, *httptest.Server) {
 	mux.HandleFunc("/api/nodes/v2/remove", srv.removeHandler)
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
+	// Close the hub before TempDir removal: drop live WS conns and freeze
+	// persistence so a late disconnect save cannot rewrite files mid-removal.
+	t.Cleanup(srv.hub.Close)
 	return srv, srv.hub, ts
 }
 

@@ -782,7 +782,7 @@ details.acc[open] > summary{margin-bottom:10px}
     <div class="brand">
       <img class="brand-mark-avatar" src="jooony-login.webp" alt="jooony">
       <span class="t">jooony</span>
-      <span class="ver-pill ltr-num" id="hdrVer">v2.2.0</span>
+      <span class="ver-pill ltr-num" id="hdrVer">v2.2.1</span>
     </div>
   </header>
   <div class="cal-row" id="calRow">
@@ -2338,7 +2338,7 @@ function loadCore(){
     var d = I18N[lang];
     _serversCache = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
     v2SetNodes((v2 && v2.ok && Array.isArray(v2.nodes)) ? v2.nodes : []);
-    var legacyOpts = _serversCache.filter(function(n){ return n && n.ip; }).map(function(n){
+    var legacyOpts = _serversCache.filter(function(n){ return n && n.ip && !n.is_v2; }).map(function(n){
       return {v: n.id, t: (n.name || n.ip) + " (" + (n.ip || "") + ")" + (n.is_self ? " · " + (d.jcSelfTarget || "") : "")};
     });
     var opts = legacyOpts.slice();
@@ -3118,7 +3118,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.2.0";
+var panelVersion = "2.2.1";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -3627,6 +3627,7 @@ function loadServersSelects(){
     var opt1 = '<option value="">' + esc(d.s5PickSrv) + '</option>';
     var opt2 = opt1;
     s5Servers.forEach(function(s){
+      if(s.is_v2) return;
       var ip = s.ip || s.addr || "";
       if(!ip) return;
       var name = s.name || ip;
@@ -5751,20 +5752,9 @@ function loadServers(){
     var legacy = (j && j.ok && Array.isArray(j.nodes)) ? j.nodes : [];
     var v2nodes = (v2 && v2.ok && Array.isArray(v2.nodes)) ? v2.nodes : [];
     v2SetNodes(v2nodes);
-    // Merge Node v2 servers into the legacy registry so status stays consistent
-    // everywhere (سرورها tab, dashboards, dropdowns).
-    var merged = legacy.slice();
-    v2nodes.forEach(function(n){
-      if(!n || !n.id) return;
-      merged.push({
-        id: "v2:" + n.id, name: n.name || n.id, ip: n.ip || "", role: n.role || "",
-        online: n.online === true, pending: n.online !== true, rtt_ms: n.rtt_ms,
-        cpu_load: n.cpu_load, ram_used_pct: n.ram_used_pct, uptime: n.uptime,
-        tx_bytes: n.tx_bytes, rx_bytes: n.rx_bytes, version: n.version,
-        is_v2: true, is_self: false, token: ""
-      });
-    });
-    _serversCache = merged;
+    // /api/servers already merges Node v2 records (id "v2:<id>", is_v2:true, with
+    // last_seen/port/telemetry): no client-side merge that drops fields.
+    _serversCache = legacy;
     renderServers(_serversCache);
     renderDashNodes();
     if(typeof renderDashServersGrid === "function") renderDashServersGrid();
@@ -5999,7 +5989,7 @@ function loadTuningTargets(){
     fetch("/api/nodes/v2/list", {credentials:"same-origin", cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return {nodes:[]}; })
   ])
   .then(function(res){
-    var legacy = (res[0] && res[0].nodes) || [];
+    var legacy = ((res[0] && res[0].nodes) || []).filter(function(n){ return n && !n.is_v2; });
     var v2 = ((res[1] && res[1].nodes) || []).map(function(n){
       return {id: "v2:" + n.id, name: n.name || n.id, ip: n.ip || "", role: n.role || "", is_v2: true, online: n.online === true};
     });
@@ -6471,7 +6461,7 @@ function v2NodeName(id){
 // never shows a stale offline/online label.
 function refreshJCEntryExitSelects(){
   var d = I18N[lang] || {};
-  var legacyOpts = (_serversCache || []).filter(function(n){ return n && n.ip; }).map(function(n){
+  var legacyOpts = (_serversCache || []).filter(function(n){ return n && n.ip && !n.is_v2; }).map(function(n){
     return {v: n.id, t: (n.name || n.ip) + " (" + (n.ip || "") + ")" + (n.is_self ? " · " + (d.jcSelfTarget || "") : "")};
   });
   var opts = legacyOpts.slice();
@@ -7151,15 +7141,6 @@ function renderDashServersGrid(){
   if(!el) return;
   var d = I18N[lang] || {};
   var nodes = (Array.isArray(_serversCache) ? _serversCache.slice() : []);
-  (_v2Nodes || []).forEach(function(v){
-    if(!v || !v.id) return;
-    nodes.push({
-      id: "v2:" + v.id, name: v.name || v.id, ip: v.ip || "", role: v.role || "",
-      online: v.online === true, cpu_load: v.cpu_load, ram_used_pct: v.ram_used_pct,
-      uptime: v.uptime, tx_bytes: v.tx_bytes, rx_bytes: v.rx_bytes,
-      version: v.version, is_v2: true, is_self: false
-    });
-  });
   if(!nodes.length){ el.innerHTML = '<div class="empty">' + esc(d.srvNone || "—") + '</div>'; return; }
   var html = "";
   nodes.forEach(function(n){

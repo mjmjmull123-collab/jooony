@@ -140,6 +140,18 @@ func (o *orchestrator) ListPairs() []pairSpec {
 	return out
 }
 
+// RemovePair drops one stored pair record (Mother-owned metadata only).
+func (o *orchestrator) RemovePair(id string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if _, ok := o.pairs[id]; !ok {
+		return false
+	}
+	delete(o.pairs, id)
+	o.savePairs()
+	return true
+}
+
 // DeletePairsForNode drops every stored pair referencing nodeID.
 func (o *orchestrator) DeletePairsForNode(nodeID string) []string {
 	o.mu.Lock()

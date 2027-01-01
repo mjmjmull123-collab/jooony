@@ -48,27 +48,18 @@ func resolveServerRef(ref string) (*ResolvedServer, error) {
 	// --- Node v2 ---
 	if strings.HasPrefix(ref, "v2:") || strings.HasPrefix(ref, "node:") {
 		id := strings.TrimPrefix(strings.TrimPrefix(ref, "v2:"), "node:")
-		if globalNodeV2 != nil && globalNodeV2.hub != nil {
-			on, err := globalNodeV2.hub.handle(id)
-			if err == nil {
-				rec := globalNodeV2.hub.record(id)
-				coreVer := ""
-				if rec != nil {
-					coreVer = rec.CoreVer
-				}
-				return &ResolvedServer{
-					ID:          "v2:" + id,
-					Name:        on.Name,
-					IP:          on.IP,
-					Role:        recRole(rec),
-					Kind:        "v2",
-					Online:      on.Online(),
-					CoreVersion: coreVer,
-					v2ID:        id,
-				}, nil
-			}
+		if srv, ok := resolveV2Ref(id); ok {
+			return srv, nil
 		}
 		return nil, fmt.Errorf("node v2 %q not found", id)
+	}
+	// --- Node v2 bare id (exact registry id wins over legacy) ---
+	if globalNodeV2 != nil && globalNodeV2.hub != nil {
+		if globalNodeV2.hub.record(ref) != nil {
+			if srv, ok := resolveV2Ref(ref); ok {
+				return srv, nil
+			}
+		}
 	}
 	// --- legacy: by id, then by IP fallback ---
 	nodeMu.Lock()
@@ -92,6 +83,12 @@ func resolveServerRef(ref string) (*ResolvedServer, error) {
 		}
 	}
 	if found == nil {
+		// --- Node v2 by name / IP (stale refs after a rename or re-join) ---
+		if globalNodeV2 != nil && globalNodeV2.hub != nil {
+			if srv, ok := resolveV2Ref(ref); ok && (srv.Name != "" && strings.EqualFold(srv.Name, ref) || srv.IP == ref) {
+				return srv, nil
+			}
+		}
 		return nil, fmt.Errorf("legacy server %q not found", ref)
 	}
 	return &ResolvedServer{
@@ -103,6 +100,85 @@ func resolveServerRef(ref string) (*ResolvedServer, error) {
 		Online:    nodeBool(found, "online"),
 		rawLegacy: found,
 	}, nil
+}
+
+// resolveV2Ref builds a ResolvedServer for a Node v2 registry reference
+// (id, v2:<id>, name or IP).
+func resolveV2Ref(ref string) (*ResolvedServer, bool) {
+	if globalNodeV2 == nil || globalNodeV2.hub == nil {
+		return nil, false
+	}
+	on, err := globalNodeV2.hub.handle(ref)
+	if err != nil {
+		return nil, false
+	}
+	rec := globalNodeV2.hub.record(ref)
+	coreVer := ""
+	if rec != nil {
+		coreVer = rec.CoreVer
+	}
+	return &ResolvedServer{
+		ID:          "v2:" + on.ID,
+		Name:        on.Name,
+		IP:          on.IP,
+		Role:        recRole(rec),
+		Kind:        "v2",
+		Online:      on.Online(),
+		CoreVersion: coreVer,
+		v2ID:        on.ID,
+	}, true
+}
+
+// v2NodesAsLegacy returns every Node v2 record in the legacy /api/servers node
+// shape (id "v2:<id>", is_v2:true) so one list feeds the UI, the dropdowns and
+// the dashboards. Server-side merge keeps last_seen/port/telemetry intact —
+// the old client-side merge dropped them.
+func v2NodesAsLegacy() []map[string]interface{} {
+	if globalNodeV2 == nil || globalNodeV2.hub == nil {
+		return nil
+	}
+	list := globalNodeV2.hub.List()
+	out := make([]map[string]interface{}, 0, len(list))
+	for _, n := range list {
+		id := nodeStr(n, "id")
+		if id == "" {
+			continue
+		}
+		m := map[string]interface{}{}
+		for k, v := range n {
+			m[k] = v
+		}
+		online := nodeBool(n, "online")
+		m["id"] = "v2:" + id
+		m["is_v2"] = true
+		m["is_self"] = false
+		m["token"] = ""
+		m["port"] = "WS"
+		m["online"] = online
+		m["pending"] = !online
+		out = append(out, m)
+	}
+	return out
+}
+
+// nodeV2RecordMap returns a Node v2 record in the legacy /api/servers shape.
+func nodeV2RecordMap(id string) map[string]interface{} {
+	if globalNodeV2 == nil || globalNodeV2.hub == nil {
+		return map[string]interface{}{}
+	}
+	m := globalNodeV2.hub.recordSummary(id)
+	if m == nil {
+		return map[string]interface{}{}
+	}
+	bare := nodeStr(m, "id")
+	online := nodeBool(m, "online")
+	m["id"] = "v2:" + bare
+	m["is_v2"] = true
+	m["is_self"] = false
+	m["port"] = "WS"
+	m["online"] = online
+	m["pending"] = !online
+	return m
 }
 
 // recRole returns the role stored on a v2 node record, or "".

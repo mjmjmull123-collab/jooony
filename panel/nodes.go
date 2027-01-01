@@ -244,30 +244,36 @@ func isSelfNode(node map[string]interface{}) bool {
 
 func nodeSummary(node map[string]interface{}) map[string]interface{} {
 	return map[string]interface{}{
-		"id":           nodeID(node),
-		"name":         nodeStr(node, "name"),
-		"ip":           nodeStr(node, "ip"),
-		"port":         nodeStr(node, "port"),
-		"role":         nodeStr(node, "role"),
-		"version":      nodeStr(node, "version"),
-		"token":        nodeStr(node, "token"),
-		"is_self":      isSelfNode(node),
-		"online":       nodeBool(node, "online"),
-		"pending":      nodeBool(node, "pending"),
-		"rtt_ms":       nodeInt(node, "rtt_ms"),
-		"last_seen":    nodeStr(node, "last_seen"),
-		"hostname":     nodeStr(node, "hostname"),
-		"cpu_load":     nodeMetric(node, "cpu_load"),
-		"ram_used_pct": nodeMetric(node, "ram_used_pct"),
-		"ram_used_mb":  nodeMetric(node, "ram_used_mb"),
-		"ram_total_mb": nodeMetric(node, "ram_total_mb"),
-		"uptime":       nodeStr(node, "uptime"),
-		"quota_gb":     nodeMetric(node, "quota_gb"),
-		"tx_bytes":     nodeMetric(node, "tx_bytes"),
-		"rx_bytes":     nodeMetric(node, "rx_bytes"),
-		"tuning_tuned": nodeBool(node, "tuning_tuned"),
-		"tuning_tier":  nodeStr(node, "tuning_tier"),
-		"tuning_label": nodeStr(node, "tuning_label"),
+		"id":            nodeID(node),
+		"name":          nodeStr(node, "name"),
+		"ip":            nodeStr(node, "ip"),
+		"port":          nodeStr(node, "port"),
+		"role":          nodeStr(node, "role"),
+		"version":       nodeStr(node, "version"),
+		"token":         nodeStr(node, "token"),
+		"is_self":       isSelfNode(node),
+		"is_v2":         nodeBool(node, "is_v2"),
+		"online":        nodeBool(node, "online"),
+		"pending":       nodeBool(node, "pending"),
+		"rtt_ms":        nodeInt(node, "rtt_ms"),
+		"last_seen":     nodeStr(node, "last_seen"),
+		"hostname":      nodeStr(node, "hostname"),
+		"cpu_load":      nodeMetric(node, "cpu_load"),
+		"ram_used_pct":  nodeMetric(node, "ram_used_pct"),
+		"ram_used_mb":   nodeMetric(node, "ram_used_mb"),
+		"ram_total_mb":  nodeMetric(node, "ram_total_mb"),
+		"uptime":        nodeStr(node, "uptime"),
+		"quota_gb":      nodeMetric(node, "quota_gb"),
+		"tx_bytes":      nodeMetric(node, "tx_bytes"),
+		"rx_bytes":      nodeMetric(node, "rx_bytes"),
+		"tuning_tuned":  nodeBool(node, "tuning_tuned"),
+		"tuning_tier":   nodeStr(node, "tuning_tier"),
+		"tuning_label":  nodeStr(node, "tuning_label"),
+		"disk_used_pct": nodeMetric(node, "disk_used_pct"),
+		"core_version":  nodeStr(node, "core_version"),
+		"arch":          nodeStr(node, "arch"),
+		"ipv4":          nodeStr(node, "ipv4"),
+		"ipv6":          nodeStr(node, "ipv6"),
 	}
 }
 
@@ -677,6 +683,11 @@ func refreshAllNodes() []map[string]interface{} {
 	for _, n := range nodes {
 		updated = append(updated, nodeSummary(n))
 	}
+	// Node v2 registry rides along in the same list (id "v2:<id>", is_v2:true)
+	// so /api/servers is the single server list the whole UI reads.
+	for _, n := range v2NodesAsLegacy() {
+		updated = append(updated, nodeSummary(n))
+	}
 	return updated
 }
 
@@ -863,6 +874,23 @@ func apiNodesCleanTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 	nid := strings.TrimSpace(body.NodeID)
 	node := findRegisteredNode(nid, "")
 	if node == nil {
+		if srv, err := resolveServerRef(nid); err == nil && srv.Kind == "v2" {
+			if !srv.Online {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": "node " + srv.Name + " is offline"})
+				return
+			}
+			j, errStr := globalNodeV2.hub.Send(srv.v2ID, "clean_tunnels", nil)
+			if errStr != nil {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": errStr.Error()})
+				return
+			}
+			out := map[string]interface{}{"ok": true, "removed": j["cleaned"]}
+			if out["removed"] == nil {
+				out["removed"] = []interface{}{}
+			}
+			writeJSON(w, out)
+			return
+		}
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
 		return
 	}
@@ -1150,11 +1178,6 @@ func apiNodesUpdateAllHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	targetID := strings.TrimSpace(body.NodeID)
 
-	nodeMu.Lock()
-	res := readServers()
-	nodes := res["nodes"].([]map[string]interface{})
-	nodeMu.Unlock()
-
 	type nodeOut struct {
 		ID    string `json:"id"`
 		Name  string `json:"name"`
@@ -1162,6 +1185,40 @@ func apiNodesUpdateAllHandler(w http.ResponseWriter, r *http.Request) {
 		Error string `json:"error,omitempty"`
 	}
 	out := []nodeOut{}
+
+	// Node v2: update through the hub (same flow as /api/nodes/v2/update).
+	if globalNodeV2 != nil && globalNodeV2.hub != nil {
+		if targetID != "" {
+			if srv, err := resolveServerRef(targetID); err == nil && srv.Kind == "v2" {
+				rec := globalNodeV2.hub.record(srv.v2ID)
+				res := globalNodeV2.updateByID(rec, publicHost(r))
+				ok := res["ok"] == true
+				errTxt, _ := res["error"].(string)
+				writeJSON(w, map[string]interface{}{"ok": true, "results": []nodeOut{{
+					ID: srv.ID, Name: srv.Name, Ok: ok, Error: errTxt,
+				}}})
+				return
+			}
+		} else {
+			for _, n := range globalNodeV2.hub.List() {
+				online := nodeBool(n, "online")
+				rec := globalNodeV2.hub.record(nodeStr(n, "id"))
+				if rec == nil || !online {
+					continue
+				}
+				res := globalNodeV2.updateByID(rec, publicHost(r))
+				ok := res["ok"] == true
+				errTxt, _ := res["error"].(string)
+				out = append(out, nodeOut{ID: "v2:" + rec.ID, Name: rec.Name, Ok: ok, Error: errTxt})
+			}
+		}
+	}
+
+	nodeMu.Lock()
+	res := readServers()
+	nodes := res["nodes"].([]map[string]interface{})
+	nodeMu.Unlock()
+
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, n := range nodes {
@@ -1363,6 +1420,19 @@ func apiServersUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid server id"})
 		return
 	}
+	// Node v2: name + role live in the v2 registry; ip/port are agent-owned.
+	if srv, err := resolveServerRef(body.ID); err == nil && srv.Kind == "v2" {
+		if name := strings.TrimSpace(body.Name); name != "" {
+			globalNodeV2.hub.SetName(srv.v2ID, name)
+		}
+		if globalNodeV2.hub.SetMeta(srv.v2ID, body.Role, nil) || strings.TrimSpace(body.Name) != "" {
+			writeJSON(w, map[string]interface{}{"ok": true, "v2": true, "node": nodeSummary(nodeV2RecordMap(srv.v2ID))})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
+		return
+	}
 	nodeMu.Lock()
 	defer nodeMu.Unlock()
 	res := readServers()
@@ -1409,6 +1479,21 @@ func apiServersPingHandler(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "invalid JSON"})
+		return
+	}
+	// Node v2: reachability is the live WS + a node_ping RPC round-trip.
+	if srv, err := resolveServerRef(body.ID); err == nil && srv.Kind == "v2" {
+		online := srv.Online
+		rtt := 0
+		if online {
+			start := time.Now()
+			if _, serr := globalNodeV2.hub.Send(srv.v2ID, "node_ping", nil); serr == nil {
+				rtt = int(time.Since(start).Milliseconds())
+			} else {
+				online = false
+			}
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "online": online, "rtt_ms": rtt, "node": nodeSummary(nodeV2RecordMap(srv.v2ID))})
 		return
 	}
 	nodeMu.Lock()
@@ -1652,6 +1737,27 @@ func apiNodesRestartHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if node == nil {
+		// Node v2 cards share this button: restart the agent service over the
+		// live WebSocket instead of answering "node not found".
+		if srv, err := resolveServerRef(nid); err == nil && srv.Kind == "v2" {
+			if !srv.Online {
+				w.WriteHeader(http.StatusBadGateway)
+				writeJSON(w, map[string]interface{}{"ok": false, "error": "node " + srv.Name + " is offline"})
+				return
+			}
+			_, serr := globalNodeV2.hub.Send(srv.v2ID, "restart_agent", nil)
+			if serr != nil && (strings.Contains(serr.Error(), "disconnect") || strings.Contains(serr.Error(), "EOF") || strings.Contains(serr.Error(), "closed")) && globalNodeV2.waitNodeVersion(srv.v2ID, "", 10*time.Second) {
+				writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(nodeV2RecordMap(srv.v2ID)), "restarted": true, "reconnected": true})
+				return
+			}
+			if serr != nil {
+				w.WriteHeader(http.StatusBadGateway)
+				writeJSON(w, map[string]interface{}{"ok": false, "error": serr.Error(), "node": nodeSummary(nodeV2RecordMap(srv.v2ID))})
+				return
+			}
+			writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(nodeV2RecordMap(srv.v2ID)), "restarted": true})
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
 		return

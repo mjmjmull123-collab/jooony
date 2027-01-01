@@ -225,15 +225,18 @@ func agentSession(opts agentOptions, state *agentSecret) error {
 		if len(env.Payload) > 0 {
 			_ = json.Unmarshal(env.Payload, &pl)
 		}
-		data, execErr := opts.Exec(env.Cmd, pl)
-		rep := rpcReply{OK: execErr == nil, Error: errString(execErr)}
-		if data != nil {
-			rep.Data = mustJSON(data)
-		}
-		renv := makeEnv(state.Secret, env.ID, "reply", mustJSON(rep))
-		if err := ws.writeJSON(renv); err != nil {
-			return err
-		}
+		// One goroutine per request: a slow command (apply, clean, delete on a
+		// systemd-less/loaded box) must never head-of-line block pings, telemetry
+		// or another delete into RPC timeouts. writeJSON is mutex-serialised.
+		go func(e rpcEnvelope, p map[string]interface{}) {
+			data, execErr := opts.Exec(e.Cmd, p)
+			rep := rpcReply{OK: execErr == nil, Error: errString(execErr)}
+			if data != nil {
+				rep.Data = mustJSON(data)
+			}
+			renv := makeEnv(state.Secret, e.ID, "reply", mustJSON(rep))
+			_ = ws.writeJSON(renv)
+		}(env, pl)
 	}
 }
 

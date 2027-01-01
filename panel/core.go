@@ -546,13 +546,21 @@ func removeJCLocal(id string) error {
 		return fmt.Errorf("invalid tunnel id")
 	}
 	unit := jcUnitName(id)
-	if isLiveServer() {
-		systemctlWithTimeout(20*time.Second, "disable", "--now", unit)
-		systemctlWithTimeout(20*time.Second, "stop", unit)
+	unitFile := filepath.Join(unitDir(), unit)
+	// Orphan delete: when the unit file is already gone there is nothing for
+	// systemd to stop — skip those calls (and cap them) so the RPC never eats
+	// the hub timeout and the pair card stops hanging on "timeout waiting".
+	hadUnit := false
+	if _, err := os.Stat(unitFile); err == nil {
+		hadUnit = true
 	}
-	_ = os.Remove(filepath.Join(unitDir(), unit))
-	if isLiveServer() {
-		systemctlWithTimeout(20*time.Second, "daemon-reload")
+	if isLiveServer() && hadUnit {
+		systemctlWithTimeout(6*time.Second, "disable", "--now", unit)
+		systemctlWithTimeout(6*time.Second, "stop", unit)
+	}
+	_ = os.Remove(unitFile)
+	if isLiveServer() && hadUnit {
+		systemctlWithTimeout(6*time.Second, "daemon-reload")
 	}
 	return os.RemoveAll(jcDir(id))
 }

@@ -82,7 +82,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "2.2.0"
+const panelVersion = "2.2.1"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -2967,6 +2967,25 @@ func apiServersDeleteHandler(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 	if !requireAuth(w, r) {
+		return
+	}
+	// Node v2 ids ("v2:<id>") live in the hub registry, not servers.json.
+	if strings.HasPrefix(id, "v2:") || strings.HasPrefix(id, "node:") {
+		vid := strings.TrimPrefix(strings.TrimPrefix(id, "v2:"), "node:")
+		if globalNodeV2 == nil || globalNodeV2.hub == nil || !globalNodeV2.hub.Remove(vid) {
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
+			return
+		}
+		removed := globalNodeV2.orch.DeletePairsForNode(vid)
+		if removed == nil {
+			removed = []string{}
+		}
+		unlinked := unlinkNodeTunnels("v2:"+vid, "")
+		if unlinked == nil {
+			unlinked = []string{}
+		}
+		writeJSON(w, map[string]interface{}{"ok": true, "id": id, "unlinked_tunnels": unlinked, "removed_pairs": removed})
 		return
 	}
 	unlinked, err := deleteServerNode(id)
