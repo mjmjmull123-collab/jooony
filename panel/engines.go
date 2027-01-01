@@ -1121,7 +1121,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 func directResult(mode, role, port, sni, code string, files []string) map[string]interface{} {
 	return map[string]interface{}{
 		"ok": true, "mode": mode, "role": role, "port": port, "sni": sni,
-		"connect_code": code, "files": files, 
+		"connect_code": code, "files": files,
 	}
 }
 
@@ -1310,9 +1310,8 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 		"ok": true, "mode": "sni-spoof", "role": "iran", "port": cf["PORT"],
 		"sni": cf["SNI_FIRST"], "fake_sni": fakeSNI, "fragment": fragment, "connect_ip": connectHost,
 		"sgo_port": sgoPort, "connect_code": req.ConnectCode,
-		"files":    []string{sbPath("config.json"), sbPath("sgo.ini"), up},
-		"units":    []string{"sb-tunnel.service", "sb-tunnel-sgo.service"},
-		
+		"files": []string{sbPath("config.json"), sbPath("sgo.ini"), up},
+		"units": []string{"sb-tunnel.service", "sb-tunnel-sgo.service"},
 	}, nil
 }
 
@@ -1456,7 +1455,6 @@ func applyWS(req *tunnelReq) (map[string]interface{}, error) {
 			"connect_code": code,
 			"files":        []string{sbPath("config.json")},
 			"units":        []string{"sb-tunnel.service"},
-			
 		}, nil
 	}
 
@@ -1519,7 +1517,6 @@ func applyWS(req *tunnelReq) (map[string]interface{}, error) {
 		"connect_code": code,
 		"files":        []string{sbPath("config.json")},
 		"units":        []string{"sb-tunnel.service"},
-		
 	}, nil
 }
 
@@ -1708,9 +1705,8 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 		return map[string]interface{}{
 			"ok": true, "mode": "backpack", "role": "iran", "port": port, "ip": ip,
 			"token": token, "transport": transport, "connect_code": code,
-			"files":    []string{sbPath("backpack.toml")},
-			"units":    units,
-			
+			"files": []string{sbPath("backpack.toml")},
+			"units": units,
 		}, nil
 	}
 
@@ -1781,7 +1777,7 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 	return map[string]interface{}{
 		"ok": true, "mode": "backpack", "role": "foreign", "port": port,
 		"connect_code": code, "files": []string{sbPath("backpack.toml")},
-		"units": units, 
+		"units": units,
 	}, nil
 }
 
