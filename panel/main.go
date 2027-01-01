@@ -74,9 +74,6 @@ var (
 	sessions = map[string]time.Time{}
 	// sbDirOverride: set via SB_DIR env, empty = default /opt/sb-tunnel
 	sbDirOverride string
-	// globalNodeV2 is the live Node v2 server, used by probe/sing-box helpers
-	// to resolve v2 agents. Nil before boot (and in isolated unit tests).
-	globalNodeV2 *nodeV2Server
 )
 
 const sessionTTL = 24 * time.Hour
@@ -972,33 +969,6 @@ func iranTrafficSummary() map[string]interface{} {
 			}
 		}
 	}
-	if globalNodeV2 != nil && globalNodeV2.hub != nil {
-		hub := globalNodeV2.hub
-		hub.mu.Lock()
-		for _, rec := range hub.nodes {
-			if rec.Role != "iran" {
-				continue
-			}
-			count++
-			if rec.Telemetry != nil {
-				if v := metricFloat(rec.Telemetry["tx_bytes"]); v > 0 {
-					tx += int64(v)
-				}
-				if v := metricFloat(rec.Telemetry["rx_bytes"]); v > 0 {
-					rx += int64(v)
-				}
-				if iface == "" {
-					if s, ok := rec.Telemetry["iface"].(string); ok && s != "" {
-						iface = s
-					}
-				}
-			}
-			if rec.QuotaGB > 0 {
-				quota += float64(rec.QuotaGB)
-			}
-		}
-		hub.mu.Unlock()
-	}
 	if count == 0 {
 		iface = ""
 	}
@@ -1225,9 +1195,6 @@ func apiNetStatsResetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	netStatsMu.Lock()
 	defer netStatsMu.Unlock()
-	// Also tell every online Node v2 Iran node to reset its own counters so
-	// the aggregated quota is clean across Mother + all iran nodes.
-	resetTrafficNodeV2()
 	// Re-seed the in-memory baseline to the current counters so the UI does not
 	// show a huge jump after reset, then zero the totals (and persist).
 	if iface, rx, tx := netIfaceCounters(); iface != "" {
@@ -1243,26 +1210,6 @@ func apiNetStatsResetHandler(w http.ResponseWriter, r *http.Request) {
 	lines = panelConfSet(lines, "NET_TX_TIME", "0")
 	_ = writePanelConf(lines)
 	writeJSON(w, map[string]interface{}{"ok": true})
-}
-
-func resetTrafficNodeV2() {
-	if globalNodeV2 == nil || globalNodeV2.hub == nil {
-		return
-	}
-	globalNodeV2.hub.mu.Lock()
-	ids := []string{}
-	for id, rec := range globalNodeV2.hub.nodes {
-		if rec.Role == "iran" {
-			ids = append(ids, id)
-		}
-	}
-	globalNodeV2.hub.mu.Unlock()
-	for _, id := range ids {
-		if srv, err := resolveServerRef(id); err == nil && srv.Kind == "v2" && srv.Online {
-			// best-effort; timeout via sendRPC default; ignore failure
-			globalNodeV2.hub.Send(id, "reset_traffic", nil)
-		}
-	}
 }
 
 // POST /api/role {role:"iran"|"foreign"} — manual override, persisted to panel.conf
@@ -3092,25 +3039,6 @@ func apiServersDeleteHandler(w http.ResponseWriter, r *http.Request, id string) 
 	if !requireAuth(w, r) {
 		return
 	}
-	// Node v2 ids ("v2:<id>") live in the hub registry, not servers.json.
-	if strings.HasPrefix(id, "v2:") || strings.HasPrefix(id, "node:") {
-		vid := strings.TrimPrefix(strings.TrimPrefix(id, "v2:"), "node:")
-		if globalNodeV2 == nil || globalNodeV2.hub == nil || !globalNodeV2.hub.Remove(vid) {
-			w.WriteHeader(http.StatusNotFound)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
-			return
-		}
-		removed := globalNodeV2.orch.DeletePairsForNode(vid)
-		if removed == nil {
-			removed = []string{}
-		}
-		unlinked := unlinkNodeTunnels("v2:"+vid, "")
-		if unlinked == nil {
-			unlinked = []string{}
-		}
-		writeJSON(w, map[string]interface{}{"ok": true, "id": id, "unlinked_tunnels": unlinked, "removed_pairs": removed})
-		return
-	}
 	unlinked, err := deleteServerNode(id)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -3318,17 +3246,6 @@ func filterPrivateIPv6(ip net.IP) bool {
 }
 
 func main() {
-	// Node v2 agent mode: `jooony-panel agent --mother ... --token ...`.
-	// Runs before any panel password/config bootstrap so a node can run the
-	// same binary purely as an agent.
-	if len(os.Args) > 1 && os.Args[1] == "agent" {
-		if err := runAgentV2Flags(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "agent:", err)
-			os.Exit(1)
-		}
-		return
-	}
-
 	// SB_DIR: if set, use it instead of /opt/sb-tunnel for all data files
 	if env := os.Getenv("SB_DIR"); env != "" {
 		sbDirOverride = env
@@ -3468,17 +3385,6 @@ func main() {
 	mux.HandleFunc("/api/settings/net-threshold", apiSettingsNetThresholdHandler)
 	mux.HandleFunc("/logout", logoutHandler)
 
-	// Node v2 control plane (reverse WebSocket agent transport).
-	nodeV2Srv := newNodeV2Server(filepath.Join(sbDir(), "nodev2"))
-	globalNodeV2 = nodeV2Srv
-	v2API := nodeV2APIRoutes(nodeV2Srv)
-	mux.HandleFunc("/node/v2/ws", nodeV2Srv.wsHandler)
-	for p, h := range v2API {
-		mux.HandleFunc(p, h)
-	}
-	// Any unknown /api/nodes/v2/* path must answer JSON, never the HTML SPA.
-	mux.HandleFunc("/api/nodes/v2/", nodeV2JSONNotFound)
-
 	// PANEL_PATH: if set, secret prefix gates the panel; everything else → decoy
 	pp := os.Getenv("PANEL_PATH")
 	if pp != "" {
@@ -3512,14 +3418,6 @@ func main() {
 						return
 					}
 					panelPage(w, r)
-					return
-				}
-				if strings.HasPrefix(sub, "api/nodes/v2/") {
-					if h, ok := v2API["/"+sub]; ok {
-						h(w, r)
-						return
-					}
-					nodeV2JSONNotFound(w, r)
 					return
 				}
 				switch sub {

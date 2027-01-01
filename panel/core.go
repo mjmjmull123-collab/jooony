@@ -1012,50 +1012,19 @@ func apiCoreInstallHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	tag := coreTagNorm(body.Tag)
 	sid := strings.TrimSpace(body.ServerID)
-	if sid != "" && sid != selfNodeID {
-		// Node v2 agent servers are reached via the agent WS RPC, not the
-		// panel's own HTTP endpoint.
-		if strings.HasPrefix(sid, "v2:") || strings.HasPrefix(sid, "node:") {
-			id := strings.TrimPrefix(strings.TrimPrefix(sid, "v2:"), "node:")
-			var nh *orchNode
-			if globalNodeV2 != nil && globalNodeV2.hub != nil {
-				nh, _ = globalNodeV2.hub.handle(id)
-			}
-			if nh == nil {
-				w.WriteHeader(http.StatusNotFound)
-				writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
-				return
-			}
-			j, err := nh.Exec("core_install", map[string]interface{}{"tag": tag})
-			if err != nil {
-				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error(), "node": nh.Name})
-				return
-			}
-			j["node"] = nh.Name
-			writeJSON(w, j)
-			return
-		}
-		node := findRegisteredNode(sid, "")
-		if node == nil {
-			w.WriteHeader(http.StatusNotFound)
-			writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
-			return
-		}
-		j, errStr := nodePostJSONTimeout(node, "/api/core/install", map[string]interface{}{"tag": tag}, 90*time.Second)
-		if errStr != "" {
-			writeJSON(w, map[string]interface{}{"ok": false, "error": errStr, "node": nodeStr(node, "name")})
-			return
-		}
-		j["node"] = nodeStr(node, "name")
-		writeJSON(w, j)
+	node := findRegisteredNode(sid, "")
+	if node == nil {
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
 		return
 	}
-	res, err := installCoreLocal(tag)
-	if err != nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+	j, errStr := nodePostJSONTimeout(node, "/api/core/install", map[string]interface{}{"tag": tag}, 90*time.Second)
+	if errStr != "" {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": errStr, "node": nodeStr(node, "name")})
 		return
 	}
-	writeJSON(w, res)
+	j["node"] = nodeStr(node, "name")
+	writeJSON(w, j)
 }
 
 // GET /api/core/tunnels — list local jooony-core tunnels with state.

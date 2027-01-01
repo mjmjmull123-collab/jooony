@@ -1235,34 +1235,6 @@ func apiNodesUpdateAllHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []nodeOut{}
 
-	// Node v2: update through the hub (same flow as /api/nodes/v2/update).
-	if globalNodeV2 != nil && globalNodeV2.hub != nil {
-		if targetID != "" {
-			if srv, err := resolveServerRef(targetID); err == nil && srv.Kind == "v2" {
-				rec := globalNodeV2.hub.record(srv.v2ID)
-				res := globalNodeV2.updateByID(rec, publicHost(r))
-				ok := res["ok"] == true
-				errTxt, _ := res["error"].(string)
-				writeJSON(w, map[string]interface{}{"ok": true, "results": []nodeOut{{
-					ID: srv.ID, Name: srv.Name, Ok: ok, Error: errTxt,
-				}}})
-				return
-			}
-		} else {
-			for _, n := range globalNodeV2.hub.List() {
-				online := nodeBool(n, "online")
-				rec := globalNodeV2.hub.record(nodeStr(n, "id"))
-				if rec == nil || !online {
-					continue
-				}
-				res := globalNodeV2.updateByID(rec, publicHost(r))
-				ok := res["ok"] == true
-				errTxt, _ := res["error"].(string)
-				out = append(out, nodeOut{ID: "v2:" + rec.ID, Name: rec.Name, Ok: ok, Error: errTxt})
-			}
-		}
-	}
-
 	nodeMu.Lock()
 	res := readServers()
 	nodes := res["nodes"].([]map[string]interface{})
@@ -1786,27 +1758,6 @@ func apiNodesRestartHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if node == nil {
-		// Node v2 cards share this button: restart the agent service over the
-		// live WebSocket instead of answering "node not found".
-		if srv, err := resolveServerRef(nid); err == nil && srv.Kind == "v2" {
-			if !srv.Online {
-				w.WriteHeader(http.StatusBadGateway)
-				writeJSON(w, map[string]interface{}{"ok": false, "error": "node " + srv.Name + " is offline"})
-				return
-			}
-			_, serr := globalNodeV2.hub.Send(srv.v2ID, "restart_agent", nil)
-			if serr != nil && (strings.Contains(serr.Error(), "disconnect") || strings.Contains(serr.Error(), "EOF") || strings.Contains(serr.Error(), "closed")) && globalNodeV2.waitNodeVersion(srv.v2ID, "", 10*time.Second) {
-				writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(nodeV2RecordMap(srv.v2ID)), "restarted": true, "reconnected": true})
-				return
-			}
-			if serr != nil {
-				w.WriteHeader(http.StatusBadGateway)
-				writeJSON(w, map[string]interface{}{"ok": false, "error": serr.Error(), "node": nodeSummary(nodeV2RecordMap(srv.v2ID))})
-				return
-			}
-			writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(nodeV2RecordMap(srv.v2ID)), "restarted": true})
-			return
-		}
 		w.WriteHeader(http.StatusNotFound)
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
 		return
@@ -1825,4 +1776,14 @@ func apiNodesRestartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]interface{}{"ok": true, "node": nodeSummary(node), "remote": j})
+}
+
+func normalizeRole(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "iran", "ایران", "ir", "inside":
+		return "iran"
+	case "foreign", "خارج", "abroad", "outside":
+		return "foreign"
+	}
+	return strings.ToLower(strings.TrimSpace(s))
 }
