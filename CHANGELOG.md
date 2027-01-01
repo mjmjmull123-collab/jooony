@@ -1,3 +1,10 @@
+## panel v2.2.2 — jooony-panel (جووونی‌پنل) — reconnect churn no longer kills live RPCs
+
+- **Root cause:** while a Node v2 agent stays online (fresh `last_seen`, live telemetry) and churns reconnects — either two agent processes sharing one state dir, or a socket reset mid-RPC — Mother's `registerConn` closed the old `done` channel with an unguarded `close()` that could race a concurrent `dropConn` and panic, killing the new connection's handler. Worse, `Send`/`SendWithTimeout` was bound to the *old* connection: when `c.done` closed it returned `node … disconnected` even though a newer connection had already been registered under the same id, so `entry apply failed: node n… disconnected` during tunnel creation.
+- **Fixes:** guarded `closeConnDone` (single close, never panics); `dropConn`/`Remove`/`Kick` only mutate the registry when they are the current connection; `SendWithTimeout` now captures the connection generation and retries up to 3 times on the live connection when its conn was superseded (waiting briefly for the reconnect to register), instead of failing the whole operation. Inbound requests are still served per-goroutine so pings/telemetry never block.
+- **Tests:** `TestNodeV2ReconnectDuringApply` (reconnect mid-apply → no "disconnected", node stays online); full suite green; real-process E2E from v2.2.1 still valid.
+- **No changes to core-v0.6.2, sing-box, support-bot/, or any live server.** coreTagDefault stays `core-v0.6.2`.
+
 ## panel v2.2.1 — jooony-panel (جووونی‌پنل) — Node v2 resolution & orphan cleanup
 
 - **Root cause of "node not found" / "node … offline" on a live Node v2 card:** Node v2 records exist only in the hub's `nodes.json`, never in `servers.json`, yet the merged cards in "مدیریت نودها" posted `v2:<id>` to legacy-only routes: `/api/nodes/restart` (404 `node not found`), `/api/nodes/update-all`, `/api/nodes/clean-tunnels`, `/api/servers/ping`, `/api/servers/update`, `DELETE /api/servers/<id>`. Additionally the re-bootstrap branch of `acceptHello` always minted a new `n<id>`, leaving pairs/tunnels pointing at the dead old id while the fresh record was online.

@@ -576,3 +576,53 @@ func TestNodeV2PairListAndRemove(t *testing.T) {
 		t.Fatalf("second remove should fail: %v", r2)
 	}
 }
+
+// TestNodeV2ReconnectDuringApply asserts that a reconnect mid-RPC never drops
+// the node: an in-flight apply that overlaps a connection replacement is
+// retried on the live connection instead of failing with "disconnected".
+func TestNodeV2ReconnectDuringApply(t *testing.T) {
+	_, hub, ts := startV2Mother(t)
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	dir := t.TempDir()
+	ev := &eventLog{}
+	rec := &v2RecExec{node: "reconnect-node", ev: ev}
+	b := hub.NewBootstrap("reconnect-node")
+	stateDir := filepath.Join(dir, "rn")
+	wrapped := func(cmd string, pl map[string]interface{}) (map[string]interface{}, error) {
+		if cmd == "apply" {
+			time.Sleep(1200 * time.Millisecond)
+		}
+		return rec.Exec(cmd, pl)
+	}
+	startV2Agent(t, ctx1, ts.URL, b.Token, "reconnect-node", stateDir, wrapped)
+	ids := waitV2Nodes(t, hub, 1)
+	nodeID := ids["reconnect-node"]
+	if nodeID == "" {
+		t.Fatal("node did not register")
+	}
+	resCh := make(chan error, 1)
+	go func() {
+		time.Sleep(350 * time.Millisecond)
+		cancel1() // drop the first connection; no reconnect from this ctx
+		time.Sleep(100 * time.Millisecond)
+		startV2Agent(t, context.Background(), ts.URL, "", "reconnect-node", stateDir, wrapped) // reconnect
+	}()
+	go func() {
+		_, err := hub.Send(nodeID, "apply", map[string]interface{}{"engine": "core", "id": "t1"})
+		resCh <- err
+	}()
+	select {
+	case err := <-resCh:
+		if err != nil && strings.Contains(err.Error(), "disconnected") {
+			t.Fatalf("apply failed with disconnected: %v", err)
+		}
+		t.Logf("apply result: %v", err)
+	case <-time.After(15 * time.Second):
+		t.Fatal("apply hung")
+	}
+	time.Sleep(1 * time.Second)
+	if !hub.isOnline(nodeID) {
+		t.Fatal("node offline after reconnect")
+	}
+}

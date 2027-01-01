@@ -23,6 +23,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -569,8 +570,15 @@ func (h *nodeV2Hub) registerConn(rec *nodeV2Record, secret string, ws *wsConn) *
 	h.gen[rec.ID]++
 	h.mu.Unlock()
 	if old != nil {
-		close(old.done)
-		_ = old.ws.c.Close()
+		// Guard the close: a concurrent dropConn for the same conn may already
+		// have closed old.done. Closing twice panics and kills the new
+		// connection's handler — exactly the "node offline" flip during reconnect.
+		select {
+		case <-old.done:
+		default:
+			close(old.done)
+		}
+		_ = old.ws.Close()
 	}
 	return c
 }
@@ -580,6 +588,20 @@ func (h *nodeV2Hub) ConnGen(nodeID string) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.gen[nodeID]
+}
+
+var errConnReplaced = errors.New("connection replaced by a newer session")
+
+// closeConnDone closes a conn's done channel exactly once.
+func closeConnDone(c *nodeV2Conn) {
+	if c == nil {
+		return
+	}
+	select {
+	case <-c.done:
+	default:
+		close(c.done)
+	}
 }
 
 func (h *nodeV2Hub) dropConn(c *nodeV2Conn) {
@@ -592,11 +614,7 @@ func (h *nodeV2Hub) dropConn(c *nodeV2Conn) {
 		h.saveLocked()
 	}
 	h.mu.Unlock()
-	select {
-	case <-c.done:
-	default:
-		close(c.done)
-	}
+	closeConnDone(c)
 }
 
 // Remove drops a node from the registry and closes any live connection.
@@ -611,13 +629,9 @@ func (h *nodeV2Hub) Remove(nodeID string) bool {
 	delete(h.conns, nodeID)
 	h.saveLocked()
 	h.mu.Unlock()
+	closeConnDone(c)
 	if c != nil {
-		select {
-		case <-c.done:
-		default:
-			close(c.done)
-		}
-		_ = c.ws.c.Close()
+		_ = c.ws.Close()
 	}
 	return true
 }
@@ -630,7 +644,8 @@ func (h *nodeV2Hub) Kick(nodeID string) bool {
 	if c == nil {
 		return false
 	}
-	_ = c.ws.c.Close()
+	closeConnDone(c)
+	_ = c.ws.Close()
 	return true
 }
 
@@ -658,12 +673,52 @@ func (h *nodeV2Hub) Send(nodeID, cmd string, payload map[string]interface{}) (ma
 // (probe_pair needs longer than the default 12s).
 func (h *nodeV2Hub) SendWithTimeout(nodeID, cmd string, payload map[string]interface{}, timeout time.Duration) (map[string]interface{}, error) {
 	nodeID = h.resolveID(nodeID)
-	h.mu.Lock()
-	c := h.conns[nodeID]
-	h.mu.Unlock()
-	if c == nil {
-		return nil, fmt.Errorf("node %s offline", nodeID)
+	deadline := time.Now().Add(timeout)
+	attempts := 0
+	for {
+		h.mu.Lock()
+		c := h.conns[nodeID]
+		gen := h.gen[nodeID]
+		h.mu.Unlock()
+		if c == nil {
+			return nil, fmt.Errorf("node %s offline", nodeID)
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			remaining = time.Second
+		}
+		out, err := h.sendRPC(c, nodeID, cmd, payload, remaining)
+		if err == nil {
+			return out, nil
+		}
+		// If this node reconnected mid-flight, our conn was superseded: retry on
+		// the live connection (a few times — reconnects can churn a few times
+		// before settling) instead of failing the operation as "disconnected".
+		h.mu.Lock()
+		nowGen := h.gen[nodeID]
+		h.mu.Unlock()
+		// If the node hasn't registered a newer conn yet (reconnect backoff),
+		// briefly wait for one before giving up.
+		if nowGen == gen {
+			select {
+			case <-time.After(400 * time.Millisecond):
+			case <-time.After(time.Until(deadline)):
+			}
+			h.mu.Lock()
+			nowGen = h.gen[nodeID]
+			h.mu.Unlock()
+		}
+		if attempts < 3 && nowGen > gen && time.Until(deadline) > 3*time.Second && errors.Is(err, errConnReplaced) {
+			attempts++
+			continue
+		}
+		return nil, err
 	}
+}
+
+// sendRPC writes one request to c and waits for its reply. Returns errConnReplaced
+// (wrapped) when the connection dies mid-flight.
+func (h *nodeV2Hub) sendRPC(c *nodeV2Conn, nodeID, cmd string, payload map[string]interface{}, timeout time.Duration) (map[string]interface{}, error) {
 	id := newReqID()
 	raw := mustJSON(payload)
 	if payload == nil {
@@ -680,7 +735,7 @@ func (h *nodeV2Hub) SendWithTimeout(nodeID, cmd string, payload map[string]inter
 		h.mu.Unlock()
 	}()
 	if err := c.ws.writeJSON(env); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errConnReplaced, err)
 	}
 	select {
 	case r := <-ch:
@@ -698,7 +753,7 @@ func (h *nodeV2Hub) SendWithTimeout(nodeID, cmd string, payload map[string]inter
 	case <-time.After(timeout):
 		return nil, fmt.Errorf("timeout waiting for %s on node %s", cmd, nodeID)
 	case <-c.done:
-		return nil, fmt.Errorf("node %s disconnected", nodeID)
+		return nil, fmt.Errorf("%w: node %s disconnected", errConnReplaced, nodeID)
 	}
 }
 
