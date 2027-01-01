@@ -1654,6 +1654,7 @@ var I18N = {
     v2CleanConfirm:"واحدهای تانل سرگردان (بدون متا) پاک شوند؟ فقط مالکیت-jooony.",
     v2Cleaned:"پاک‌شده",
     txrxTitle:"آپلود / دانلود زنده", ratioUp:"آپلود", ratioDown:"دانلود", netWarn:"هشدار آپلود نوسان‌ناپذیر",
+    netStale:"آمار قدیمی — اتصال قطع",
     netThresholdTitle:"آستانه هشدار آپلود (%)", netThresholdNote:"اگر نسبت آپلود به دانلود از این عدد بیشتر باشد نشان هشدار نمایش داده می‌شود.",
     httpsTitle:"SSL / HTTPS (Let's Encrypt)", httpsDomain:"دامنه (رکورد A این سرور)", httpsEnable:"فعال‌سازی HTTPS", httpsDisable:"غیرفعال‌سازی HTTPS",
     httpsOn:"روشن", httpsOff:"خاموش", httpsSaving:"در حال فعال‌سازی…",
@@ -1857,6 +1858,7 @@ var I18N = {
     v2CleanConfirm:"Clean orphan tunnel units (no meta)? jooony-owned only.",
     v2Cleaned:"Cleaned",
     txrxTitle:"Live Upload / Download", ratioUp:"Upload", ratioDown:"Download", netWarn:"Asymmetric upload warning",
+    netStale:"Stats stale — connection lost",
     netThresholdTitle:"Upload warning threshold (%)", netThresholdNote:"Amber badge when upload share exceeds this value.",
     httpsTitle:"SSL / HTTPS (Let's Encrypt)", httpsDomain:"Domain (A record → this server)", httpsEnable:"Enable HTTPS", httpsDisable:"Disable HTTPS",
     httpsOn:"On", httpsOff:"Off", httpsSaving:"Enabling…",
@@ -2871,6 +2873,7 @@ function populateLogUnits(data){
   var units = (data && data.tunnel && data.tunnel.units) || [];
   var names = units.map(function(u){ return u.name; });
   if(names.indexOf("sb-tunnel.service") === -1) names.push("sb-tunnel.service");
+  if(names.indexOf("jooony-agent.service") === -1) names.push("jooony-agent.service");
   var cur = sel.value;
   sel.innerHTML = names.map(function(n){
     return '<option value="' + n + '"' + (n === cur ? " selected" : "") + ">" + n + "</option>";
@@ -3118,7 +3121,7 @@ function saveNetThreshold(){
   }).catch(function(){ msg.textContent = "error"; msg.style.color = "var(--bad)"; });
 }
 
-var panelVersion = "2.2.2";
+var panelVersion = "2.2.3";
 var updState = { hasUpdate: false, url: "" };
 
 function updMsg(txt, bad){
@@ -5102,7 +5105,10 @@ function loadTxRxStats(){
         else { elMsg.textContent = ""; }
       }
     }
-  }).catch(function(){});
+  }).catch(function(){
+    var em = document.getElementById("dashSlimMsg");
+    if(em){ em.textContent = (I18N[lang] && I18N[lang].netStale) || "آمار قدیمی — اتصال قطع"; em.style.color = "var(--warn)"; }
+  });
 }
 
 function openServersTab(){

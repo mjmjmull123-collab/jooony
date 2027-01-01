@@ -121,6 +121,21 @@ if [ "$MAGIC" != "7f454c46" ]; then
   LOG "downloaded file is not an ELF binary — aborting"; exit 1
 fi
 
+# Optional SHA256 verification (safe fallback if the asset is absent).
+SHA_URL="$URL.sha256"
+SHA_TMP="$(mktemp)"
+if fetch "$SHA_URL" "$SHA_TMP" >/dev/null 2>&1 && [ -s "$SHA_TMP" ]; then
+  EXPECTED="$(awk '{print $1}' "$SHA_TMP" | head -1)"
+  ACTUAL="$(sha256sum "$TMP" 2>/dev/null | awk '{print $1}')"
+  if [ -n "$EXPECTED" ] && [ "$EXPECTED" != "$ACTUAL" ]; then
+    rm -f "$SHA_TMP"; LOG "SHA256 mismatch (expected $EXPECTED, got $ACTUAL) — aborting"; exit 1
+  fi
+  LOG "SHA256 verified ($ACTUAL)"
+else
+  LOG "warning: no sha256 asset found for this release — skipping checksum"
+fi
+rm -f "$SHA_TMP"
+
 # --- atomic swap per target --------------------------------------------------
 swap_bin() { # BIN
   local bin="$1" dir base tmp
@@ -162,12 +177,21 @@ restart_unit() { # UNIT
     port="$(grep -o 'PANEL_PORT=[0-9]*' "$(unit_file "$unit" 2>/dev/null)" 2>/dev/null | head -1 | cut -d= -f2)"
     port="${port:-$(grep -o 'PANEL_PORT=[0-9]*' "$SB_DIR/panel.conf" 2>/dev/null | head -1 | cut -d= -f2)}"
     port="${port:-7788}"
+    HEALTHY=0
     for i in $(seq 1 15); do
       if have curl && curl -fsS --max-time 2 "http://127.0.0.1:${port}/api/health" >/dev/null 2>&1; then
-        LOG "panel healthy on port $port ($TAG)"; break
+        LOG "panel healthy on port $port ($TAG)"; HEALTHY=1; break
       fi
       sleep 1
     done
+    if [ "$HEALTHY" != "1" ]; then
+      LOG "panel did not come up healthy on port $port — restoring from .bak"
+      if [ -f "$SB_DIR/bin/jooony-panel.bak" ]; then
+        mv -f "$SB_DIR/bin/jooony-panel.bak" "$SB_DIR/bin/jooony-panel"
+        systemctl restart jooony-panel.service >/dev/null 2>&1 || true
+        LOG "restored previous binary; run systemctl status jooony-panel.service"
+      fi
+    fi
   else
     if systemctl restart "$unit" >/dev/null 2>&1; then
       LOG "restarted $unit"

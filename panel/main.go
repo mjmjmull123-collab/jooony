@@ -82,7 +82,7 @@ var (
 const sessionTTL = 24 * time.Hour
 
 // panelVersion is compared against the GitHub releases/latest tag (semver).
-const panelVersion = "2.2.2"
+const panelVersion = "2.2.3"
 const githubRepo = "mjmjmull123-collab/jooony"
 
 func sbDir() string {
@@ -737,7 +737,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 		Path:     "/",
 		MaxAge:   86400,
-		Secure:   r.TLS != nil,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
 	}
 	http.SetCookie(w, &cookie)
 	w.Header().Set("Content-Type", "application/json")
@@ -812,6 +812,48 @@ var (
 	netStatsMu   sync.Mutex
 )
 
+// netStatsMu guards the in-memory traffic accumulators. GET /api/net/stats is
+// read-only with respect to panel.conf: it samples counters in memory and
+// persists at most once every 30s (background ticker or on reset), so a 3s UI
+// poll cannot rewrite panel.conf every poll.
+var netLastRx, netLastTx, netLastTs, netTotalRx, netTotalTx, netLastPersist int64
+
+func netIfaceCounters() (string, int64, int64) {
+	b, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return "", 0, 0
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 10 {
+			continue
+		}
+		if !strings.HasSuffix(f[0], ":") {
+			continue
+		}
+		iface := strings.TrimSuffix(f[0], ":")
+		if iface == "lo" || strings.HasPrefix(iface, "docker") || strings.HasPrefix(iface, "br-") || strings.HasPrefix(iface, "veth") {
+			continue
+		}
+		rx, _ := strconv.ParseInt(f[1], 10, 64)
+		tx, _ := strconv.ParseInt(f[9], 10, 64)
+		return iface, rx, tx
+	}
+	return "", 0, 0
+}
+
+func netStatsPersistLocked() {
+	lines, _ := panelConfLines()
+	lines = panelConfSet(lines, "NET_RX_LAST", strconv.FormatInt(netLastRx, 10))
+	lines = panelConfSet(lines, "NET_TX_LAST", strconv.FormatInt(netLastTx, 10))
+	lines = panelConfSet(lines, "NET_RX_TIME", strconv.FormatInt(netLastTs, 10))
+	lines = panelConfSet(lines, "NET_TX_TIME", strconv.FormatInt(netLastTs, 10))
+	lines = panelConfSet(lines, "NET_RX_TOTAL", strconv.FormatInt(netTotalRx, 10))
+	lines = panelConfSet(lines, "NET_TX_TOTAL", strconv.FormatInt(netTotalTx, 10))
+	_ = os.MkdirAll(filepath.Dir(panelConfPath()), 0755)
+	_ = writePanelConf(lines)
+}
+
 func netStats() map[string]interface{} {
 	netStatsMu.Lock()
 	defer netStatsMu.Unlock()
@@ -862,13 +904,11 @@ func netStats() map[string]interface{} {
 	out["rx_bytes"] = curRx
 	out["tx_bytes"] = curTx
 
-	// Delta accumulation persisted across reboots via panel.conf.
+	// Delta accumulation in memory; panel.conf is written at most once per
+	// 30s so the 3s dashboard poll never writes on every request.
 	now := time.Now().Unix()
-	lastRx := int64(panelConfGetI("NET_RX_LAST", 0))
-	lastTx := int64(panelConfGetI("NET_TX_LAST", 0))
-	lastTs := int64(panelConfGetI("NET_RX_TIME", 0))
-	totalRx := int64(panelConfGetI("NET_RX_TOTAL", 0))
-	totalTx := int64(panelConfGetI("NET_TX_TOTAL", 0))
+	lastRx, lastTx, lastTs := netLastRx, netLastTx, netLastTs
+	totalRx, totalTx := netTotalRx, netTotalTx
 
 	var deltaRx, deltaTx int64
 	if lastTs > 0 {
@@ -890,18 +930,15 @@ func netStats() map[string]interface{} {
 		out["rx_rate"] = 0
 		out["tx_rate"] = 0
 	}
+	netLastRx, netLastTx, netLastTs = curRx, curTx, now
+	netTotalRx, netTotalTx = totalRx, totalTx
 	out["rx_total"] = totalRx
 	out["tx_total"] = totalTx
 
-	lines, _ := panelConfLines()
-	lines = panelConfSet(lines, "NET_RX_LAST", strconv.FormatInt(curRx, 10))
-	lines = panelConfSet(lines, "NET_TX_LAST", strconv.FormatInt(curTx, 10))
-	lines = panelConfSet(lines, "NET_RX_TIME", strconv.FormatInt(now, 10))
-	lines = panelConfSet(lines, "NET_TX_TIME", strconv.FormatInt(now, 10))
-	lines = panelConfSet(lines, "NET_RX_TOTAL", strconv.FormatInt(totalRx, 10))
-	lines = panelConfSet(lines, "NET_TX_TOTAL", strconv.FormatInt(totalTx, 10))
-	_ = os.MkdirAll(filepath.Dir(panelConfPath()), 0755)
-	_ = writePanelConf(lines)
+	if now-netLastPersist >= 30 {
+		netLastPersist = now
+		netStatsPersistLocked()
+	}
 	return out
 }
 
@@ -914,6 +951,7 @@ func iranTrafficSummary() map[string]interface{} {
 	var tx, rx int64
 	var quota float64
 	iface := ""
+	trafficKnown := true
 	res := readServers()
 	if nodes, ok := res["nodes"].([]map[string]interface{}); ok {
 		for _, n := range nodes {
@@ -921,6 +959,12 @@ func iranTrafficSummary() map[string]interface{} {
 				continue
 			}
 			count++
+			if _, ok := n["tx_bytes"]; !ok {
+				trafficKnown = false
+			}
+			if _, ok := n["rx_bytes"]; !ok {
+				trafficKnown = false
+			}
 			tx += int64(nodeMetric(n, "tx_bytes"))
 			rx += int64(nodeMetric(n, "rx_bytes"))
 			if q := nodeMetric(n, "quota_gb"); q > 0 {
@@ -964,6 +1008,7 @@ func iranTrafficSummary() map[string]interface{} {
 		"rx_total":       rx,
 		"quota_total_gb": quota,
 		"iface":          iface,
+		"traffic_known":  trafficKnown,
 	}
 }
 
@@ -1180,6 +1225,15 @@ func apiNetStatsResetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	netStatsMu.Lock()
 	defer netStatsMu.Unlock()
+	// Also tell every online Node v2 Iran node to reset its own counters so
+	// the aggregated quota is clean across Mother + all iran nodes.
+	resetTrafficNodeV2()
+	// Re-seed the in-memory baseline to the current counters so the UI does not
+	// show a huge jump after reset, then zero the totals (and persist).
+	if iface, rx, tx := netIfaceCounters(); iface != "" {
+		netLastRx, netLastTx, netLastTs = rx, tx, time.Now().Unix()
+	}
+	netTotalRx, netTotalTx = 0, 0
 	lines, _ := panelConfLines()
 	lines = panelConfSet(lines, "NET_RX_TOTAL", "0")
 	lines = panelConfSet(lines, "NET_TX_TOTAL", "0")
@@ -1189,6 +1243,26 @@ func apiNetStatsResetHandler(w http.ResponseWriter, r *http.Request) {
 	lines = panelConfSet(lines, "NET_TX_TIME", "0")
 	_ = writePanelConf(lines)
 	writeJSON(w, map[string]interface{}{"ok": true})
+}
+
+func resetTrafficNodeV2() {
+	if globalNodeV2 == nil || globalNodeV2.hub == nil {
+		return
+	}
+	globalNodeV2.hub.mu.Lock()
+	ids := []string{}
+	for id, rec := range globalNodeV2.hub.nodes {
+		if rec.Role == "iran" {
+			ids = append(ids, id)
+		}
+	}
+	globalNodeV2.hub.mu.Unlock()
+	for _, id := range ids {
+		if srv, err := resolveServerRef(id); err == nil && srv.Kind == "v2" && srv.Online {
+			// best-effort; timeout via sendRPC default; ignore failure
+			globalNodeV2.hub.Send(id, "reset_traffic", nil)
+		}
+	}
 }
 
 // POST /api/role {role:"iran"|"foreign"} — manual override, persisted to panel.conf
@@ -1263,8 +1337,15 @@ func apiSettingsPasswordHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	// Keep the running panel in sync so the new password works immediately.
+	// Keep the running panel in sync so the new password works immediately,
+	// and invalidate every pre-existing session (old passwords must not keep
+	// logged-in sessions alive).
 	config.Password = strings.TrimSpace(body.New)
+	sessMu.Lock()
+	for k := range sessions {
+		delete(sessions, k)
+	}
+	sessMu.Unlock()
 	writeJSON(w, map[string]interface{}{"ok": true})
 }
 
@@ -1612,6 +1693,20 @@ func apiServiceActionHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{"ok": true, "unit": body.Unit, "action": body.Action})
 }
 
+func redactLog(s string) string {
+	for _, re := range []*regexp.Regexp{
+		regexp.MustCompile(`(?i)--token\s+\S+`),
+		regexp.MustCompile(`(?i)token=[^\s&]+`),
+		regexp.MustCompile(`(?i)secret=[^\s&]+`),
+		regexp.MustCompile(`(?i)password=[^\s&]+`),
+		regexp.MustCompile(`(?i)Authorization:\s*Bearer\s+\S+`),
+		regexp.MustCompile(`ssh-(?:rsa|ed25519)\s+[A-Za-z0-9+/=]+`),
+	} {
+		s = re.ReplaceAllString(s, "[REDACTED]")
+	}
+	return s
+}
+
 // GET /api/logs?unit=..&lines=.. — journalctl for allowlisted units
 func apiLogsHandler(w http.ResponseWriter, r *http.Request) {
 	if !requireAuth(w, r) {
@@ -1638,16 +1733,26 @@ func apiLogsHandler(w http.ResponseWriter, r *http.Request) {
 			lines = v
 		}
 	}
-	cmd := exec.Command("journalctl", "-u", unit, "-n", strconv.Itoa(lines), "--no-pager")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "journalctl", "-u", unit, "-n", strconv.Itoa(lines), "--no-pager")
 	out, err := cmd.Output()
 	text := strings.TrimSpace(string(out))
-	if err != nil && text == "" {
-		text = strings.TrimSpace(string(out)) + " (" + err.Error() + ")"
+	if len(text) > 1<<20 {
+		text = text[:1<<20] + "\n... (truncated)"
+	}
+	if err != nil {
+		if text == "" {
+			text = redactLog(err.Error())
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(w, map[string]interface{}{"ok": false, "unit": unit, "lines": lines, "error": redactLog(err.Error()), "log": redactLog(text)})
+		return
 	}
 	if strings.TrimSpace(text) == "" {
 		text = "no log output for " + unit
 	}
-	writeJSON(w, map[string]interface{}{"ok": true, "unit": unit, "lines": lines, "log": text})
+	writeJSON(w, map[string]interface{}{"ok": true, "unit": unit, "lines": lines, "log": redactLog(text)})
 }
 
 // POST /api/benchmark {target} — safe non-destructive probes, ranked recommendations
@@ -2057,9 +2162,22 @@ func buildForeignConfig(mode, port, uuid, priv, pub, sid, sniList, hypass, obfs 
 	// Only emit the inbound the selected engine actually uses: a reality vless
 	// inbound and a hysteria2 inbound on the same port collide at bind time
 	// (sing-box exits loop "address already in use").
+	// Filter empty entries; if filtering empties the whole list, return a
+	// clear error instead of silently producing a config with zero inbounds.
+	filtered := []string{}
+	for _, s := range strings.Split(sniList, ",") {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		filtered = append(filtered, s)
+	}
+	if sniList != "" && len(filtered) == 0 {
+		return nil, fmt.Errorf("sniList filtered to zero inbounds")
+	}
 	var inbounds []map[string]interface{}
-	if mode != "hysteria2" && sniList != "" {
-		for i, sni := range strings.Split(sniList, ",") {
+	if mode != "hysteria2" && len(filtered) > 0 {
+		for i, sni := range filtered {
 			sni = strings.TrimSpace(sni)
 			if sni == "" {
 				continue
@@ -2141,6 +2259,11 @@ func buildIranConfig(mode, peer, port, uuid, pub, sid, sni, sniList, hypass, obf
 		if verr != nil {
 			return nil, verr
 		}
+	}
+	// Reality / sni-spoof need a non-empty server_name or sing-box exits with
+	// an error before the outbound is even built (empty server_name crash).
+	if (mode == "reality" || mode == "sni-spoof") && strings.TrimSpace(sni) == "" {
+		return nil, fmt.Errorf("sni/spoof: server_name must not be empty for mode %q", mode)
 	}
 	inbounds, err := buildForwardInbounds(ports, fwdUdp)
 	if err != nil {
@@ -3232,7 +3355,7 @@ func main() {
 		_, _ = rand.Read(b)
 		config.Password = base64.RawURLEncoding.EncodeToString(b)
 		_ = os.WriteFile(panelConf, []byte(config.Password), 0600)
-		fmt.Printf("Generated password: %s (saved to %s)\n", config.Password, panelConf)
+		fmt.Printf("Generated admin password saved to %s (mode 0600). Read it with: sudo cat %s\n", panelConf, panelConf)
 	}
 
 	// Node auth token (auto-created on first boot) + self node registration.

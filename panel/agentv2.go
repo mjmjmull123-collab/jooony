@@ -229,6 +229,10 @@ func agentSession(opts agentOptions, state *agentSecret) error {
 		// systemd-less/loaded box) must never head-of-line block pings, telemetry
 		// or another delete into RPC timeouts. writeJSON is mutex-serialised.
 		go func(e rpcEnvelope, p map[string]interface{}) {
+			// Long operations (apply/install/scan) can run well beyond the 45s read
+			// deadline; extend it for the duration of the exec so the WS is not
+			// killed mid-operation and the agent does not reconnect-flap.
+			_ = c.SetReadDeadline(time.Now().Add(10 * time.Minute))
 			data, execErr := opts.Exec(e.Cmd, p)
 			rep := rpcReply{OK: execErr == nil, Error: errString(execErr)}
 			if data != nil {
@@ -236,6 +240,7 @@ func agentSession(opts agentOptions, state *agentSecret) error {
 			}
 			renv := makeEnv(state.Secret, e.ID, "reply", mustJSON(rep))
 			_ = ws.writeJSON(renv)
+			_ = c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
 		}(env, pl)
 	}
 }

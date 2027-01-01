@@ -1172,7 +1172,7 @@ func journalErrorLine(unit string) string {
 
 // serviceUnitAllowed reports whether a systemd unit belongs to sb-tunnel.
 func serviceUnitAllowed(name string) bool {
-	return legacyUnitRe.MatchString(name) || tunUnitRe.MatchString(name) || jcUnitRe.MatchString(name) || name == "jooony-panel.service"
+	return legacyUnitRe.MatchString(name) || tunUnitRe.MatchString(name) || jcUnitRe.MatchString(name) || name == "jooony-panel.service" || name == "jooony-agent.service"
 }
 
 // systemdTimeouts constants used by tunnels.go (Restart=on-failure is in units).

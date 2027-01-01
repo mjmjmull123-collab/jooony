@@ -1,3 +1,14 @@
+## panel v2.2.3 — jooony-panel (جووونی‌پنل) — unified 3-phase stability, security & install safety
+
+- **Node v2 stability:** reconnect churn no longer kills live RPCs (guarded closeConnDone, gen-aware SendWithTimeout retries, churn guard on registerConn, ping without blocking on reply write, long-op read deadline on agent). Reverse-tunnel lifecycle (create→apply→status→edit→delete) and lost-reply rollback guard added.
+- **Pairing & rollback:** rollback no longer blindly deletes exit side when entry reply was lost (sideStillApplied probe); deleteSide treats missing meta as already deleted; sideEditID falls back to stored RemoteTunnelID; pairing metadata persisted even when both nodes are remote.
+- **Security & sessions:** admin password no longer printed to journal; /api/logs has 10s timeout + 1MB cap + regex redaction + proper HTTP errors; jooony-agent.service added to log unit allowlist; login sessions invalidated on password change; Secure cookie behind X-Forwarded-Proto: https.
+- **Install/update safety:** install-node.sh no longer repoints an existing jooony-panel.service (panel.conf backed up); update.sh adds SHA256 verification (safe fallback) and auto-restores from .bak if the updated panel fails to come up healthy.
+- **sing-box integration:** buildForeignConfig returns clear error when sniList filters to zero inbounds; buildIranConfig validates non-empty SNI; applySGO restarts isolated sb-tun-<id> units when curTun != nil.
+- **Dashboard & monitoring:** GET /api/net/stats is read-only (panel.conf sampled/persisted at most every 30s); reset also triggers Node v2 reset RPC; missing legacy traffic marked unknown; UI shows stale/error indicator on stats failure.
+- **Tests:** v220/v221/v222 + Phase 1-3 targeted tests; full suite green except pre-existing v1xx version-pin failures (panelVersion now 2.2.3).
+- **No changes to core-v0.6.2, sing-box, support-bot/, or any live server.** coreTagDefault stays `core-v0.6.2`.
+
 ## panel v2.2.2 — jooony-panel (جووونی‌پنل) — reconnect churn no longer kills live RPCs
 
 - **Root cause:** while a Node v2 agent stays online (fresh `last_seen`, live telemetry) and churns reconnects — either two agent processes sharing one state dir, or a socket reset mid-RPC — Mother's `registerConn` closed the old `done` channel with an unguarded `close()` that could race a concurrent `dropConn` and panic, killing the new connection's handler. Worse, `Send`/`SendWithTimeout` was bound to the *old* connection: when `c.done` closed it returned `node … disconnected` even though a newer connection had already been registered under the same id, so `entry apply failed: node n… disconnected` during tunnel creation.

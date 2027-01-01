@@ -246,7 +246,10 @@ func coreActionOn(srv *ResolvedServer, id string, action string) (map[string]int
 			"engine": "core",
 			"id":     id,
 		}
-		j, err := globalNodeV2.hub.Send(srv.v2ID, action, payload)
+		// restart/stop/start can legitimately take tens of seconds (systemctl
+		// under load, core restart); the default 12s produced false
+		// "timeout waiting for action on node" on healthy nodes.
+		j, err := globalNodeV2.hub.SendWithTimeout(srv.v2ID, action, payload, 90*time.Second)
 		if err != nil {
 			return nil, err.Error()
 		}
@@ -306,7 +309,7 @@ func coreHealthOn(srv *ResolvedServer, id string) (map[string]interface{}, strin
 		return out, ""
 	case "v2":
 		payload := map[string]interface{}{"engine": "core", "id": id}
-		j, err := globalNodeV2.hub.Send(srv.v2ID, "health", payload)
+		j, err := globalNodeV2.hub.SendWithTimeout(srv.v2ID, "health", payload, 30*time.Second)
 		if err != nil {
 			return nil, err.Error()
 		}

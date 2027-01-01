@@ -352,7 +352,7 @@ func apiCoreCDNScanHandler(w http.ResponseWriter, r *http.Request) {
 		var errMsg string
 		var res map[string]interface{}
 		if srv.Kind == "v2" {
-			j, err := globalNodeV2.hub.Send(srv.v2ID, "cdn_scan", payload)
+			j, err := globalNodeV2.hub.SendWithTimeout(srv.v2ID, "cdn_scan", payload, 60*time.Second)
 			if err != nil {
 				errMsg = err.Error()
 			} else {

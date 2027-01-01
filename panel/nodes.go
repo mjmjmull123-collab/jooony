@@ -674,7 +674,9 @@ func refreshAllNodes() []map[string]interface{} {
 			node["online"] = online
 			node["pending"] = !online
 			node["rtt_ms"] = rtt
-			node["last_seen"] = now
+			if online {
+				node["last_seen"] = now
+			}
 		}(n)
 	}
 	wg.Wait()
@@ -838,6 +840,10 @@ func deleteSide(node map[string]interface{}, id string) (bool, string) {
 		return false, "node not found"
 	}
 	if isSelfNode(node) {
+		if _, err := readTunnelMeta(id); err != nil {
+			// meta missing / already removed: treat as already deleted.
+			return true, ""
+		}
 		if err := removeTunnel(id); err != nil {
 			return false, err.Error()
 		}
@@ -932,6 +938,33 @@ func apiNodesCleanTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 // Atomic: if Side 1 (entry) fails, the already-created Side 2 (exit) tunnel is
 // deleted so no half-created orphan is left behind.
 // Returns honest per-side success/failure (side1_ok=entry, side2_ok=exit).
+func sideStillApplied(node map[string]interface{}, id string) bool {
+	if id == "" {
+		return false
+	}
+	if isSelfNode(node) {
+		_, err := readTunnelMeta(id)
+		return err == nil
+	}
+	if node == nil {
+		return false
+	}
+	nid := nodeID(node)
+	if strings.HasPrefix(nid, "v2:") {
+		srv, err := resolveServerRef(nid)
+		if err != nil || srv.Kind != "v2" || !srv.Online {
+			return false
+		}
+		j, err := globalNodeV2.hub.SendWithTimeout(srv.v2ID, "health", map[string]interface{}{"engine": "core", "id": id}, 8*time.Second)
+		return err == nil && j != nil
+	}
+	j, errStr := nodePostJSON(node, "/api/core/health", map[string]interface{}{"id": id})
+	if errStr != "" || j == nil {
+		return false
+	}
+	return j["ok"] == true
+}
+
 func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	nodeMu.Lock()
 	res := readServers()
@@ -971,9 +1004,6 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	sideEditID := func(node map[string]interface{}, role string) string {
 		if strings.TrimSpace(req.ID) == "" {
 			return ""
-		}
-		if isSelfNode(node) {
-			return req.ID
 		}
 		if lm, err := readTunnelMeta(strings.TrimSpace(req.ID)); err == nil && lm.RemoteTunnelID != "" &&
 			((lm.RemoteNodeID != "" && lm.RemoteNodeID == nodeID(node)) || lm.RemoteNodeIP == nodeStr(node, "ip")) {
@@ -1049,9 +1079,18 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	entryRes, entryOK, entryErr := applySideRes(entryNode, &entryReq, "entry/iran (applies code)")
 	out["side1_ok"], out["side1_error"] = entryOK, entryErr
 	if !entryOK {
-		// Roll back Side 2 so a failure on Side 1 never leaves a half-created tunnel.
+		// Roll back Side 2 — but first confirm Side 1 really did NOT apply. If
+		// the entry reply was lost while the apply actually succeeded, deleting
+		// Side 2 would leave an orphan remote tunnel and a half-pair; in that
+		// case keep both and report success instead of blind-deleting.
 		out["ok"] = false
 		if exitID != "" {
+			if entryApplied := sideStillApplied(entryNode, entryReq.ID); entryApplied {
+				out["side2_rolled_back"] = false
+				out["side2_error"] = "entry apply reported failure but exit-side tunnel still exists; leaving exit in place (manual verify)"
+				out["side2_rollback_error"] = "entry not confirmed absent"
+				return out, 200, nil
+			}
 			if rok, rerr := deleteSide(exitNode, exitID); rok {
 				out["side2_ok"] = false
 				out["side2_error"] = "rolled back (deleted) after entry failure"
@@ -1081,17 +1120,27 @@ func createPairedTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	switch {
 	case isSelfNode(entryNode) && !isSelfNode(exitNode):
 		localID, remoteNode, remoteID = entryID, exitNode, exitID
-	case isSelfNode(exitNode) && !isSelfNode(entryNode):
-		localID, remoteNode, remoteID = exitID, entryNode, entryID
+	case !isSelfNode(entryNode) && !isSelfNode(exitNode):
+		// Both sides remote: still persist the pairing on the Mother (local)
+		// record so delete/cleanup can resolve both IDs. Fall back to entryID.
+		if entryID != "" {
+			localID, remoteNode, remoteID = entryID, exitNode, exitID
+		} else if exitID != "" {
+			localID, remoteNode, remoteID = exitID, entryNode, entryID
+		}
 	}
 	if localID != "" && remoteNode != nil && remoteID != "" {
-		if lm, err := readTunnelMeta(localID); err == nil {
-			lm.RemoteNodeID = nodeID(remoteNode)
-			lm.RemoteNodeIP = nodeStr(remoteNode, "ip")
-			lm.RemoteTunnelID = remoteID
-			lm.Updated = time.Now().UTC().Format(time.RFC3339)
-			_ = saveTunnelMeta(lm)
+		lm, err := readTunnelMeta(localID)
+		if err != nil {
+			// Both sides remote: no local meta exists yet; create one so the
+			// pairing survives for delete/cleanup.
+			lm = tunnelMeta{ID: localID, Name: localID}
 		}
+		lm.RemoteNodeID = nodeID(remoteNode)
+		lm.RemoteNodeIP = nodeStr(remoteNode, "ip")
+		lm.RemoteTunnelID = remoteID
+		lm.Updated = time.Now().UTC().Format(time.RFC3339)
+		_ = saveTunnelMeta(lm)
 	}
 	return out, 200, nil
 }

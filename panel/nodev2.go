@@ -158,9 +158,11 @@ func (w *wsConn) writeJSON(v interface{}) error {
 }
 
 func (w *wsConn) writePing() error {
-	w.wmu.Lock()
-	defer w.wmu.Unlock()
-	return w.c.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
+	// WriteControl is safe to call concurrently with WriteJSON (gorilla), and
+	// a ping must never queue behind a slow reply write: give it its own short
+	// deadline instead of the shared writer mutex.
+	_ = w.c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	return w.c.WriteControl(websocket.PingMessage, nil, time.Now().Add(2*time.Second))
 }
 
 func (w *wsConn) writePong(data []byte) error {
@@ -316,11 +318,13 @@ type nodeV2HelloAck struct {
 }
 
 type nodeV2Conn struct {
-	ws     *wsConn
-	nodeID string
-	secret string
-	seen   *seenSet
-	done   chan struct{}
+	ws         *wsConn
+	nodeID     string
+	secret     string
+	seen       *seenSet
+	done       chan struct{}
+	lastActive time.Time
+	inflight   int
 }
 
 // nodeV2Hub owns the server registry, the bootstrap tokens and the live
@@ -563,16 +567,25 @@ func (h *nodeV2Hub) acceptHello(hello nodeV2HelloMsg, remoteIP string) (*nodeV2R
 }
 
 func (h *nodeV2Hub) registerConn(rec *nodeV2Record, secret string, ws *wsConn) *nodeV2Conn {
-	c := &nodeV2Conn{ws: ws, nodeID: rec.ID, secret: secret, seen: &seenSet{}, done: make(chan struct{})}
+	c := &nodeV2Conn{ws: ws, nodeID: rec.ID, secret: secret, seen: &seenSet{}, done: make(chan struct{}), lastActive: time.Now()}
 	h.mu.Lock()
 	old := h.conns[rec.ID]
+	// Protect an actively alive session from churn kills (e.g. a duplicate
+	// agent process) while still allowing genuine reconnects: only replace the
+	// old connection if it has been quiet for a while OR has no in-flight work.
+	if old != nil && old.secret == secret && time.Since(old.lastActive) < 3*time.Second && old.inflight == 0 {
+		// Late/duplicate registration while the old session is healthy and
+		// idle: reject the new one so the agent backs off instead of killing
+		// the live conn (and any in-flight 90s apply).
+		h.mu.Unlock()
+		closeConnDone(c)
+		_ = ws.Close()
+		return nil
+	}
 	h.conns[rec.ID] = c
 	h.gen[rec.ID]++
 	h.mu.Unlock()
 	if old != nil {
-		// Guard the close: a concurrent dropConn for the same conn may already
-		// have closed old.done. Closing twice panics and kills the new
-		// connection's handler — exactly the "node offline" flip during reconnect.
 		select {
 		case <-old.done:
 		default:
@@ -608,13 +621,17 @@ func (h *nodeV2Hub) dropConn(c *nodeV2Conn) {
 	h.mu.Lock()
 	if cur := h.conns[c.nodeID]; cur == c {
 		delete(h.conns, c.nodeID)
-		if rec := h.nodes[c.nodeID]; rec != nil {
-			rec.LastSeen = time.Now().UTC().Format(time.RFC3339)
-		}
+		// Do NOT stamp LastSeen=now on disconnect: that fabricates liveness
+		// ("nodes.json fresh but UI offline"). Keep the real last-seen from the
+		// last successful telemetry/hello; store disconnect time separately if
+		// ever needed.
 		h.saveLocked()
 	}
 	h.mu.Unlock()
 	closeConnDone(c)
+	if c != nil {
+		_ = c.ws.Close()
+	}
 }
 
 // Remove drops a node from the registry and closes any live connection.
@@ -698,17 +715,35 @@ func (h *nodeV2Hub) SendWithTimeout(nodeID, cmd string, payload map[string]inter
 		nowGen := h.gen[nodeID]
 		h.mu.Unlock()
 		// If the node hasn't registered a newer conn yet (reconnect backoff),
-		// briefly wait for one before giving up.
+		// wait for one before giving up.
 		if nowGen == gen {
-			select {
-			case <-time.After(400 * time.Millisecond):
-			case <-time.After(time.Until(deadline)):
+			waitUntil := time.Now().Add(5 * time.Second)
+			for time.Now().Before(waitUntil) {
+				time.Sleep(100 * time.Millisecond)
+				h.mu.Lock()
+				nowGen = h.gen[nodeID]
+				c2 := h.conns[nodeID]
+				h.mu.Unlock()
+				if nowGen != gen || c2 != nil {
+					break
+				}
+				if time.Until(deadline) < 2*time.Second {
+					break
+				}
 			}
-			h.mu.Lock()
-			nowGen = h.gen[nodeID]
-			h.mu.Unlock()
 		}
-		if attempts < 3 && nowGen > gen && time.Until(deadline) > 3*time.Second && errors.Is(err, errConnReplaced) {
+		// Idempotency guard: before re-running a mutating command whose reply
+		// was lost, probe the node's actual state so we don't blindly
+		// re-apply a side that already exists (or delete an already-gone one).
+		if attempts > 0 && (strings.EqualFold(cmd, "apply") || strings.EqualFold(cmd, "action") || strings.EqualFold(cmd, "delete")) {
+			if _, ok := payload["id"]; ok {
+				// Best-effort probe; ignore errors and fall through to retry.
+				if res, perr := h.sendRPC(h.conns[nodeID], nodeID, "health", payload, 3*time.Second); perr == nil && res != nil {
+					return res, nil
+				}
+			}
+		}
+		if attempts < 4 && time.Until(deadline) > 3*time.Second && (errors.Is(err, errConnReplaced) || c == nil) && nowGen >= gen {
 			attempts++
 			continue
 		}
@@ -737,6 +772,14 @@ func (h *nodeV2Hub) sendRPC(c *nodeV2Conn, nodeID, cmd string, payload map[strin
 	if err := c.ws.writeJSON(env); err != nil {
 		return nil, fmt.Errorf("%w: %v", errConnReplaced, err)
 	}
+	h.mu.Lock()
+	c.inflight++
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		c.inflight--
+		h.mu.Unlock()
+	}()
 	select {
 	case r := <-ch:
 		if !r.OK {
@@ -1350,6 +1393,11 @@ func (s *nodeV2Server) wsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := s.hub.registerConn(rec, secret, ws)
+	if conn == nil {
+		// Duplicate/late registration rejected: keep the live session.
+		_ = c.Close()
+		return
+	}
 	defer s.hub.dropConn(conn)
 	s.hub.readLoop(conn)
 }
@@ -1365,6 +1413,9 @@ func (s *nodeV2Hub) readLoop(c *nodeV2Conn) {
 		if err != nil {
 			return
 		}
+		s.mu.Lock()
+		c.lastActive = time.Now()
+		s.mu.Unlock()
 		_ = c.ws.c.SetReadDeadline(time.Now().Add(nodeV2ReadWait))
 		var env rpcEnvelope
 		if json.Unmarshal(msg, &env) != nil {

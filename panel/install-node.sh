@@ -145,6 +145,20 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
+# Never repoint/restart an existing admin panel on this server unless it is
+# this script's own unit and the operator explicitly asked for it.
+if [ -f /etc/systemd/system/jooony-panel.service ] && ! [ "${FORCE_INSTALL:-0}" = "1" ]; then
+  # Back up the panel config first so the admin credentials can be recovered.
+  if [ -f "$SB_DIR/panel.conf" ]; then
+    cp -f "$SB_DIR/panel.conf" "$SB_DIR/panel.conf.bak" 2>/dev/null || true
+  fi
+  if grep -q 'Description=jooony-panel node' /etc/systemd/system/jooony-panel.service 2>/dev/null; then
+    # Existing node panel unit: leave it running untouched (do not rewrite
+    # PANEL_PORT, do not restart, do not overwrite config).
+    echo "[install-node] existing jooony-panel.service found; leaving it untouched (backup: $SB_DIR/panel.conf.bak)"
+    exit 0
+  fi
+fi
 cat > /etc/systemd/system/jooony-panel.service <<UNIT
 [Unit]
 Description=jooony-panel node
