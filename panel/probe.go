@@ -431,24 +431,6 @@ func apiProbeExitPortsHandler(w http.ResponseWriter, r *http.Request) {
 			"results": probeListenResults(ports, probeExcludeSet(body.Exclude, ""))})
 		return
 	}
-	// Node v2 agent: resolve by id or by registered IP and run probe_listen RPC.
-	if target == nil && globalNodeV2 != nil {
-		hub := globalNodeV2.hub
-		rec := hub.record(nid)
-		if rec == nil {
-			rec = hub.byIP(ipTrim)
-		}
-		if rec != nil {
-			j, err := hub.Send(rec.ID, "probe_listen", map[string]interface{}{"ports": ports, "exclude": body.Exclude})
-			if err != nil {
-				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
-				return
-			}
-			j["via"] = "v2"
-			writeJSON(w, j)
-			return
-		}
-	}
 	if target == nil {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not registered (id/ip not found)"})
 		return

@@ -830,26 +830,6 @@ func applyTunnel(req *tunnelReq) (map[string]interface{}, int, error) {
 	res["unit"] = tunUnit(id)
 	res["units"] = units
 	res["name"] = tm.Name
-	res["rollback"] = false
-	// Legacy unnamed creates keep the 45s auto-rollback contract; isolated
-	// tunnels are never auto-removed (other tunnels must stay untouched).
-	if req.TunName == "" && req.ID == "" && curTun != nil {
-		rollback.mu.Lock()
-		rollback.pending = true
-		if rollback.timer != nil {
-			rollback.timer.Stop()
-		}
-		rollback.timer = time.AfterFunc(45*time.Second, func() {
-			rollback.mu.Lock()
-			if rollback.pending {
-				rollbackRestore()
-				fmt.Println("[rollback] 45s expired, auto-restored previous config")
-			}
-			rollback.mu.Unlock()
-		})
-		rollback.mu.Unlock()
-		res["rollback"] = true
-	}
 	curTun = nil
 	return res, 200, nil
 }
@@ -1141,7 +1121,7 @@ func applyDirect(req *tunnelReq) (map[string]interface{}, error) {
 func directResult(mode, role, port, sni, code string, files []string) map[string]interface{} {
 	return map[string]interface{}{
 		"ok": true, "mode": mode, "role": role, "port": port, "sni": sni,
-		"connect_code": code, "files": files, "rollback": curTun != nil, "rollback_s": 45,
+		"connect_code": code, "files": files, 
 	}
 }
 
@@ -1332,7 +1312,7 @@ func applySGO(req *tunnelReq) (map[string]interface{}, error) {
 		"sgo_port": sgoPort, "connect_code": req.ConnectCode,
 		"files":    []string{sbPath("config.json"), sbPath("sgo.ini"), up},
 		"units":    []string{"sb-tunnel.service", "sb-tunnel-sgo.service"},
-		"rollback": curTun != nil, "rollback_s": 45,
+		
 	}, nil
 }
 
@@ -1476,7 +1456,7 @@ func applyWS(req *tunnelReq) (map[string]interface{}, error) {
 			"connect_code": code,
 			"files":        []string{sbPath("config.json")},
 			"units":        []string{"sb-tunnel.service"},
-			"rollback":     curTun != nil, "rollback_s": 45,
+			
 		}, nil
 	}
 
@@ -1539,7 +1519,7 @@ func applyWS(req *tunnelReq) (map[string]interface{}, error) {
 		"connect_code": code,
 		"files":        []string{sbPath("config.json")},
 		"units":        []string{"sb-tunnel.service"},
-		"rollback":     curTun != nil, "rollback_s": 45,
+		
 	}, nil
 }
 
@@ -1730,7 +1710,7 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 			"token": token, "transport": transport, "connect_code": code,
 			"files":    []string{sbPath("backpack.toml")},
 			"units":    units,
-			"rollback": curTun != nil, "rollback_s": 45,
+			
 		}, nil
 	}
 
@@ -1801,7 +1781,7 @@ func applyBackpack(req *tunnelReq) (map[string]interface{}, error) {
 	return map[string]interface{}{
 		"ok": true, "mode": "backpack", "role": "foreign", "port": port,
 		"connect_code": code, "files": []string{sbPath("backpack.toml")},
-		"units": units, "rollback": curTun != nil, "rollback_s": 45,
+		"units": units, 
 	}, nil
 }
 

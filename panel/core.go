@@ -887,8 +887,6 @@ func apiCoreDispatch(w http.ResponseWriter, r *http.Request, p string) {
 		apiCoreDeleteHandler(w, r)
 	case "core/tunnels/ping":
 		apiCorePingHandler(w, r)
-	case "core/cdn-scan":
-		apiCoreCDNScanHandler(w, r)
 	case "core/health":
 		apiCoreHealthHandler(w, r)
 	default:
@@ -962,28 +960,6 @@ func buildCoreInstallTargets() []coreInstallTarget {
 			Version: "", IsSelf: false, IsV2: false, Online: true,
 		})
 	}
-	if globalNodeV2 != nil && globalNodeV2.hub != nil {
-		for _, n := range globalNodeV2.hub.List() {
-			id := nodeStr(n, "id")
-			if id == "" {
-				continue
-			}
-			name := nodeStr(n, "name")
-			if name == "" {
-				name = id
-			}
-			ip := nodeStr(n, "ip")
-			online, _ := n["online"].(bool)
-			if !online {
-				continue
-			}
-			out = append(out, coreInstallTarget{
-				ID: "v2:" + id, Name: name, IP: ip,
-				Label:   name + " (" + ip + ")",
-				Version: nodeStr(n, "core_version"), IsSelf: false, IsV2: true, Online: true,
-			})
-		}
-	}
 	return out
 }
 
@@ -1054,11 +1030,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 		if id == selfNodeID {
 			return getHostname()
 		}
-		if globalNodeV2 != nil {
-			if r := globalNodeV2.hub.record(id); r != nil {
-				return r.Name
-			}
-		}
+
 		return ""
 	}
 	nodeIP := func(id string) string {
@@ -1068,11 +1040,7 @@ func apiCoreTunnelsHandler(w http.ResponseWriter, r *http.Request) {
 		if id == selfNodeID {
 			return localOrchIP()
 		}
-		if globalNodeV2 != nil {
-			if r := globalNodeV2.hub.record(id); r != nil {
-				return r.IP
-			}
-		}
+
 		return ""
 	}
 	for _, m := range listJCMetas() {

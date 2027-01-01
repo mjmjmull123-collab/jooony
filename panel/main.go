@@ -3096,11 +3096,6 @@ func apiServerUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !found {
-		// Node v2 records live in the v2 hub, not nodes.json.
-		if globalNodeV2 != nil && globalNodeV2.hub.SetMeta(p.ID, role, p.QuotaGB) {
-			writeJSON(w, map[string]interface{}{"ok": true, "v2": true})
-			return
-		}
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "server not found"})
 		return
 	}
