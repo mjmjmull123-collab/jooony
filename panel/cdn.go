@@ -336,23 +336,37 @@ func apiCoreCDNScanHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id := strings.TrimSpace(req.EntryID); !req.Local && id != "" && id != "self" {
-		node := findRegisteredNode(id, "")
-		if node == nil {
+		srv, err := resolveServerRef(id)
+		if err != nil {
 			writeJSON(w, map[string]interface{}{"ok": false, "error": "سرور ایران ثبت نشده است؛ ابتدا در تب سرورها اضافه کنید"})
 			return
 		}
-		if ip := nodeStr(node, "ip"); ip != "" && ip != localIP() {
-			res, errMsg := nodePostJSONTimeout(node, "/api/core/cdn-scan", map[string]interface{}{
-				"local": true, "cdn_ip": req.CdnIP, "sni": strings.TrimSpace(req.Sni),
-				"tunnel_port": port, "ws_path": req.WsPath,
-			}, 40*time.Second)
-			if errMsg != "" {
-				writeJSON(w, map[string]interface{}{"ok": false, "error": "سرور ایران در دسترس نیست: " + errMsg})
-				return
-			}
-			writeJSON(w, res)
+		if srv.Kind == "self" {
+			run(localIP())
 			return
 		}
+		payload := map[string]interface{}{
+			"local": true, "cdn_ip": req.CdnIP, "sni": strings.TrimSpace(req.Sni),
+			"tunnel_port": port, "ws_path": req.WsPath,
+		}
+		var errMsg string
+		var res map[string]interface{}
+		if srv.Kind == "v2" {
+			j, err := globalNodeV2.hub.Send(srv.v2ID, "cdn_scan", payload)
+			if err != nil {
+				errMsg = err.Error()
+			} else {
+				res = j
+			}
+		} else {
+			res, errMsg = nodePostJSONTimeout(srv.rawLegacy, "/api/core/cdn-scan", payload, 40*time.Second)
+		}
+		if errMsg != "" {
+			writeJSON(w, map[string]interface{}{"ok": false, "error": "سرور ایران در دسترس نیست: " + errMsg})
+			return
+		}
+		writeJSON(w, res)
+		return
 	}
 	run(localIP())
 }

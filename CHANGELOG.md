@@ -1,3 +1,12 @@
+## panel v2.2.0 — jooony-panel (جووونی‌پنل) — unified Node v2-first architecture
+
+- **Single server-resolution layer:** one shared `resolveServerRef()` helper (self / `v2:<id>` / `node:<id>` / bare id / legacy id / IP fallback) used by every panel handler — Create, Edit, Save, Apply, Rollback, Start, Stop, Restart, Delete, Status, Ping, Health, CDN scan, and Install Targets. Ends the legacy/v2 split that caused "سرور ایران ثبت نشده است", false "آفلاین", blank Iran dropdown on Edit, and raw-hex-ID dialer rollbacks.
+- **Node v2 everywhere:** CDN scan (`/api/core/cdn-scan`) now recognizes and forwards to Node v2 Iran servers via the agent WS `cdn_scan` command; core install/apply/action/delete/health/ping route self locally, Node v2 through WS, legacy via HTTP — always with human-readable server names (e.g. شاتل) instead of raw hex IDs.
+- **Apply/rollback reliability:** listener-side-applies-first, Mother=self always routed locally (never treated as a disconnected remote Node v2), readiness wait before the dialer, and clear per-server error names — fixes the dialer "Connection refused / listener rolled back" failure.
+- **Install Target dropdown:** shows self + legacy + online Node v2 servers (name, IP, `Node v2` badge, core version).
+- **No changes to core-v0.6.2, sing-box, support-bot/, or any live server.** coreTagDefault stays `core-v0.6.2`.
+- **Tests:** `TestServerUnifyResolver`, `TestServerUnifyApplyPaths`; existing v2.1.x suite green.
+
 ## panel v2.1.9 — jooony-panel (جووونی‌پنل) — Node v2 ↔ Mother lifecycle audit
 
 - **Online-status parity:** merged Node v2 `/api/nodes/v2/list` into the legacy `/api/servers` cache so the سرورها tab, dashboards, and Create/Edit dropdowns all show the same live WebSocket/heartbeat online status (shuttle no longer falsely "آفلاین").

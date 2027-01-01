@@ -1327,27 +1327,28 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	nodeMu.Lock()
-	res := readServers()
-	nodes := res["nodes"].([]map[string]interface{})
-	entry, _ := findNode(nodes, entryID, "")
-	exit, _ := findNode(nodes, exitID, "")
-	nodeMu.Unlock()
-	if entry == nil || exit == nil {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "node not found"})
+	// --- Unified server resolution (legacy + Node v2 + self) ---
+	// Both entry and exit must resolve through the same layer so a v2:<id>
+	// reference (e.g. shuttle) is found exactly like a legacy id. This ends
+	// the "node not found" / "سرور ایران ثبت نشده است" class of bugs.
+	entrySrv, err := resolveServerRef(entryID)
+	if err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
 		return
 	}
-	entrySelf, exitSelf := isSelfNode(entry), isSelfNode(exit)
+	exitSrv, err := resolveServerRef(exitID)
+	if err != nil {
+		writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+		return
+	}
+	entrySelf := entrySrv.Kind == "self"
+	exitSelf := exitSrv.Kind == "self"
 	remotePair := !entrySelf && !exitSelf
 	if entrySelf && exitSelf {
 		writeJSON(w, map[string]interface{}{"ok": false, "error": "do not select this panel as both entry and exit"})
 		return
 	}
-	entryIP, exitIP := nodeStr(entry, "ip"), nodeStr(exit, "ip")
-	if entryIP == "" || exitIP == "" {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "node ip missing"})
-		return
-	}
+	entryIP, exitIP := entrySrv.IP, exitSrv.IP
 	// The dialing side dials its peer's IP; a loopback/unspecified peer is
 	// always a misconfiguration (self-IP detection fallback) → sessions: 0.
 	dialPeerIP, dialPeerName := exitIP, "خارج"
@@ -1402,11 +1403,13 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if !remotePair {
 		// Existing local <-> remote path: exactly one side is this panel.
 		var localMeta, remoteMeta jcMeta
-		var remoteNode map[string]interface{}
+		var remoteSrv *ResolvedServer
 		if entrySelf {
-			localMeta, remoteMeta, remoteNode = entryM, exitM, exit
+			remoteSrv = exitSrv
+			localMeta, remoteMeta = entryM, exitM
 		} else {
-			localMeta, remoteMeta, remoteNode = exitM, entryM, entry
+			remoteSrv = entrySrv
+			localMeta, remoteMeta = exitM, entryM
 		}
 		if editID != "" {
 			localMeta.Created, localMeta.HealthPort = oldLocal.Created, oldLocal.HealthPort
@@ -1423,15 +1426,14 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		// Apply the LISTENER side first (exit on direct, entry on reverse),
 		// wait for it to accept, then start the dialer so the dialer never
-		// races into Connection refused.
+		// races into Connection refused. Works for self/v2/legacy alike.
 		localIsListener := localMeta.Role == jcListenerRole(mode)
 		applyRemote := func() (map[string]interface{}, string) {
 			backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
-			var rj map[string]interface{}
 			var rerr string
+			var rj map[string]interface{}
 			for attempt := 0; attempt <= len(backoffs); attempt++ {
-				rj, rerr = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
-					map[string]interface{}{"id": id, "meta": remoteMeta}, 25*time.Second)
+				rj, rerr = coreApplyOn(remoteSrv, id, remoteMeta)
 				if rerr == "" {
 					break
 				}
@@ -1444,8 +1446,8 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		var rj map[string]interface{}
 		var rerr string
 		if localIsListener {
-			if _, err := applyJCLocal(id, localMeta); err != nil {
-				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+			if _, err := coreApplyLocal(id, localMeta); err != "" {
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err})
 				return
 			}
 			time.Sleep(2 * time.Second) // let the local listener bind before the dialer starts
@@ -1460,7 +1462,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 					"ok":          false,
 					"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
 					"id":          id,
-					"remote_node": nodeStr(remoteNode, "name"),
+					"remote_node": remoteSrv.Name,
 				})
 				return
 			}
@@ -1471,25 +1473,23 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 					"ok":          false,
 					"error":       "peer out of sync: remote node apply failed after retries: " + rerr,
 					"id":          id,
-					"remote_node": nodeStr(remoteNode, "name"),
+					"remote_node": remoteSrv.Name,
 				})
 				return
 			}
-			jcWaitListenerReady(remoteNode, id, 3*time.Second)
-			if _, err := applyJCLocal(id, localMeta); err != nil {
+			waitListenerReadyOn(remoteSrv, id, 3*time.Second)
+			if _, err := coreApplyLocal(id, localMeta); err != "" {
 				// best-effort: undo the remote side already applied
 				if editID == "" {
-					_, _ = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/delete",
-						map[string]interface{}{"id": id, "local_only": true}, 2500*time.Millisecond)
+					_, _ = coreDeleteOn(remoteSrv, id)
 				} else {
 					oldRemote := oldLocal
 					oldRemote.Role = remoteMeta.Role
 					oldRemote.Key, oldRemote.PeerKey = oldLocal.PeerKey, oldLocal.Key
 					oldRemote.PeerIP, oldRemote.PeerNodeID, oldRemote.PeerNodeIP = remoteMeta.PeerIP, remoteMeta.PeerNodeID, remoteMeta.PeerNodeIP
-					_, _ = nodePostJSONTimeout(remoteNode, "/api/core/tunnels/apply",
-						map[string]interface{}{"id": id, "meta": oldRemote}, 25*time.Second)
+					_, _ = coreApplyOn(remoteSrv, id, oldRemote)
 				}
-				writeJSON(w, map[string]interface{}{"ok": false, "error": err.Error()})
+				writeJSON(w, map[string]interface{}{"ok": false, "error": err})
 				return
 			}
 		}
@@ -1497,7 +1497,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]interface{}{
 			"ok": true, "id": id, "unit": jcUnitName(id), "role": localMeta.Role,
 			"mode": mode, "transport": transport, "profile": profile,
-			"remote_node": nodeStr(remoteNode, "name"), "peer_ip": remoteMeta.PeerIP,
+			"remote_node": remoteSrv.Name, "peer_ip": remoteMeta.PeerIP,
 			"edit": editID != "",
 		})
 		return
@@ -1522,43 +1522,31 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Pre-check reachability of both nodes before mutating either.
-	if online, _ := pingNode(entry); !online {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "remote entry node unreachable: " + nodeStr(entry, "name")})
-		return
-	}
-	if online, _ := pingNode(exit); !online {
-		writeJSON(w, map[string]interface{}{"ok": false, "error": "remote exit node unreachable: " + nodeStr(exit, "name")})
-		return
-	}
-
 	// Apply the LISTENER side first (exit on direct, entry on reverse), wait
 	// until it accepts, then apply the dialer so a restart never races into
 	// Connection refused.
 	backoffs := []time.Duration{2 * time.Second, 6 * time.Second}
-	applied := []map[string]interface{}{}
+	applied := []*ResolvedServer{}
 	rollback := func() {
 		for _, rolled := range applied {
-			_, _ = nodePostJSONTimeout(rolled, "/api/core/tunnels/delete",
-				map[string]interface{}{"id": id, "local_only": true}, 2500*time.Millisecond)
+			_, _ = coreDeleteOn(rolled, id)
 		}
 	}
 	sides := []struct {
-		node map[string]interface{}
+		srv  *ResolvedServer
 		meta jcMeta
 		name string
-	}{{exit, exitM, "exit"}, {entry, entryM, "entry"}}
+	}{{exitSrv, exitM, "exit"}, {entrySrv, entryM, "entry"}}
 	if jcListenerRole(mode) == "entry" {
 		sides[0], sides[1] = sides[1], sides[0]
 	}
 	for i, np := range sides {
 		if i == 1 {
-			jcWaitListenerReady(sides[0].node, id, 3*time.Second)
+			waitListenerReadyOn(sides[0].srv, id, 3*time.Second)
 		}
 		var rerr string
 		for attempt := 0; attempt <= len(backoffs); attempt++ {
-			_, rerr = nodePostJSONTimeout(np.node, "/api/core/tunnels/apply",
-				map[string]interface{}{"id": id, "meta": np.meta}, 25*time.Second)
+			_, rerr = coreApplyOn(np.srv, id, np.meta)
 			if rerr == "" {
 				break
 			}
@@ -1578,8 +1566,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 				oldExitM.PeerNodeID = entryID
 				oldExitM.PeerNodeIP = entryIP
 				if np.name == "exit" {
-					_, _ = nodePostJSONTimeout(np.node, "/api/core/tunnels/apply",
-						map[string]interface{}{"id": id, "meta": oldExitM}, 25*time.Second)
+					_, _ = coreApplyOn(np.srv, id, oldExitM)
 				}
 			}
 			writeJSON(w, map[string]interface{}{
@@ -1589,7 +1576,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		applied = append(applied, np.node)
+		applied = append(applied, np.srv)
 	}
 
 	// Persist the lightweight Mother-side record (no local core unit for remote_pair).
@@ -1602,7 +1589,7 @@ func apiCoreCreateHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]interface{}{
 		"ok": true, "id": id, "role": entryM.Role, "mode": mode, "transport": transport, "profile": profile,
 		"remote_pair": true, "entry_node": entryID, "exit_node": exitID,
-		"entry_node_name": nodeStr(entry, "name"), "exit_node_name": nodeStr(exit, "name"),
+		"entry_node_name": entrySrv.Name, "exit_node_name": exitSrv.Name,
 		"peer_ip": entryM.PeerIP, "edit": editID != "",
 	})
 }
@@ -1733,17 +1720,17 @@ func apiCoreActionHandler(w http.ResponseWriter, r *http.Request) {
 	// NOT re-resolve entry_node/exit_node against the empty registry; just run
 	// the action on this node's own unit below.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		entryNode := findRegisteredNode(meta.EntryNode, "")
-		exitNode := findRegisteredNode(meta.ExitNode, "")
-		if entryNode != nil && exitNode != nil {
+		entrySrv, err1 := resolveServerRef(meta.EntryNode)
+		exitSrv, err2 := resolveServerRef(meta.ExitNode)
+		if err1 == nil && err2 == nil {
 			// Mother orchestrator: forward to both endpoints. For start and
 			// restart the LISTENER side goes first (exit on direct, entry on
 			// reverse) and we wait until it accepts before starting the dialer,
 			// so the dialer never races into Connection refused.
 			sides := []struct {
-				node map[string]interface{}
+				srv  *ResolvedServer
 				name string
-			}{{entryNode, "entry"}, {exitNode, "exit"}}
+			}{{entrySrv, "entry"}, {exitSrv, "exit"}}
 			ordered := body.Action == "start" || body.Action == "restart"
 			if ordered && jcListenerRole(meta.Mode) == "exit" {
 				sides[0], sides[1] = sides[1], sides[0]
@@ -1751,10 +1738,9 @@ func apiCoreActionHandler(w http.ResponseWriter, r *http.Request) {
 			var errs []string
 			for i, np := range sides {
 				if i == 1 && ordered {
-					jcWaitListenerReady(sides[0].node, body.ID, 3*time.Second)
+					waitListenerReadyOn(sides[0].srv, body.ID, 3*time.Second)
 				}
-				_, rerr := nodePostJSONTimeout(np.node, "/api/core/tunnels/action",
-					map[string]interface{}{"id": body.ID, "action": body.Action}, 2500*time.Millisecond)
+				_, rerr := coreActionOn(np.srv, body.ID, body.Action)
 				if rerr != "" {
 					errs = append(errs, np.name+": "+rerr)
 				}
@@ -1809,19 +1795,15 @@ func apiCoreDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	// v1.8.9: remote_pair tunnels forward delete to both remote nodes, then
 	// drop Mother's lightweight record.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		entryNode := findRegisteredNode(meta.EntryNode, "")
-		exitNode := findRegisteredNode(meta.ExitNode, "")
-		if entryNode != nil && exitNode != nil {
+		entrySrv, err1 := resolveServerRef(meta.EntryNode)
+		exitSrv, err2 := resolveServerRef(meta.ExitNode)
+		if err1 == nil && err2 == nil {
 			// Mother orchestrator: forward delete to both remote endpoints,
 			// then drop Mother's lightweight record.
 			var errs []string
-			for _, np := range []struct {
-				node map[string]interface{}
-				name string
-			}{{entryNode, "entry"}, {exitNode, "exit"}} {
-				if _, errStr := nodePostJSONTimeout(np.node, "/api/core/tunnels/delete",
-					map[string]interface{}{"id": body.ID, "local_only": true}, 2500*time.Millisecond); errStr != "" {
-					errs = append(errs, np.name+": "+errStr)
+			for _, np := range []*ResolvedServer{entrySrv, exitSrv} {
+				if _, errStr := coreDeleteOn(np, body.ID); errStr != "" {
+					errs = append(errs, np.Name+": "+errStr)
 				}
 			}
 			if err := removeJCLocal(body.ID); err != nil {
@@ -1852,18 +1834,17 @@ func apiCoreDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	out := map[string]interface{}{"ok": true, "id": body.ID}
 	// Mother-side paired cleanup: best-effort remote delete with a short timeout.
 	if !body.Local && meta.PeerPaired && meta.PeerNodeID != "" && meta.PeerNodeID != selfNodeID {
-		node := findRegisteredNode(meta.PeerNodeID, meta.PeerNodeIP)
-		if node == nil {
+		srv, err := resolveServerRef(meta.PeerNodeID)
+		if err != nil {
 			out["remote_ok"] = false
 			out["remote_error"] = "paired node not found (local cleanup done)"
-		} else if _, errStr := nodePostJSONTimeout(node, "/api/core/tunnels/delete",
-			map[string]interface{}{"id": body.ID, "local_only": true}, 2500*time.Millisecond); errStr != "" {
+		} else if _, errStr := coreDeleteOn(srv, body.ID); errStr != "" {
 			out["remote_ok"] = false
-			out["remote_node"] = nodeStr(node, "name")
+			out["remote_node"] = srv.Name
 			out["remote_error"] = errStr
 		} else {
 			out["remote_ok"] = true
-			out["remote_node"] = nodeStr(node, "name")
+			out["remote_node"] = srv.Name
 		}
 	}
 	writeJSON(w, out)
@@ -1889,21 +1870,18 @@ func apiCoreHealthHandler(w http.ResponseWriter, r *http.Request) {
 	// the remote endpoints -- return its own local health instead of re-resolving
 	// Mother's entry_node/exit_node IDs against an empty registry.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		entryNode := findRegisteredNode(meta.EntryNode, "")
-		exitNode := findRegisteredNode(meta.ExitNode, "")
-		if entryNode != nil && exitNode != nil {
+		entrySrv, err1 := resolveServerRef(meta.EntryNode)
+		exitSrv, err2 := resolveServerRef(meta.ExitNode)
+		if err1 == nil && err2 == nil {
 			var results []map[string]interface{}
 			var errs []string
-			for _, np := range []struct {
-				node map[string]interface{}
-				name string
-			}{{entryNode, "entry"}, {exitNode, "exit"}} {
-				hj, herr := nodeGetJSONTimeout(np.node, "/api/core/health?id="+id, 4*time.Second)
+			for _, np := range []*ResolvedServer{entrySrv, exitSrv} {
+				hj, herr := coreHealthOn(np, id)
 				if herr != "" {
-					errs = append(errs, nodeStr(np.node, "name")+": "+herr)
+					errs = append(errs, np.Name+": "+herr)
 					continue
 				}
-				hj["node"] = nodeStr(np.node, "name")
+				hj["node"] = np.Name
 				results = append(results, hj)
 			}
 			out := map[string]interface{}{
@@ -1956,21 +1934,18 @@ func apiCorePingHandler(w http.ResponseWriter, r *http.Request) {
 	// the remote endpoints -- return its own local ping instead of re-resolving
 	// Mother's entry_node/exit_node IDs against an empty registry.
 	if meta.RemotePair && meta.EntryNode != "" && meta.ExitNode != "" {
-		entryNode := findRegisteredNode(meta.EntryNode, "")
-		exitNode := findRegisteredNode(meta.ExitNode, "")
-		if entryNode != nil && exitNode != nil {
+		entrySrv, err1 := resolveServerRef(meta.EntryNode)
+		exitSrv, err2 := resolveServerRef(meta.ExitNode)
+		if err1 == nil && err2 == nil {
 			var results []map[string]interface{}
 			var errs []string
-			for _, np := range []struct {
-				node map[string]interface{}
-				name string
-			}{{entryNode, "entry"}, {exitNode, "exit"}} {
-				pj, perr := nodeGetJSONTimeout(np.node, "/api/core/tunnels/ping?id="+id, 4*time.Second)
+			for _, np := range []*ResolvedServer{entrySrv, exitSrv} {
+				pj, perr := tunnelPingOn(np, id)
 				if perr != "" {
-					errs = append(errs, nodeStr(np.node, "name")+": "+perr)
+					errs = append(errs, np.Name+": "+perr)
 					continue
 				}
-				pj["node"] = nodeStr(np.node, "name")
+				pj["node"] = np.Name
 				results = append(results, pj)
 			}
 			out := map[string]interface{}{

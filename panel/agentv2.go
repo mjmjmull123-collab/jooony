@@ -359,6 +359,25 @@ func agentDefaultExec(cmd string, payload map[string]interface{}) (map[string]in
 			}
 		}
 		return map[string]interface{}{"ok": true, "results": probeListenResults(list, probeExcludeSet(excl, ""))}, nil
+	case "cdn_scan":
+		cdnIP := strings.TrimSpace(asStr(payload["cdn_ip"]))
+		sni := strings.TrimSpace(asStr(payload["sni"]))
+		port := 443
+		switch v := payload["tunnel_port"].(type) {
+		case float64:
+			port = int(v)
+		case int:
+			port = v
+		case int64:
+			port = int(v)
+		}
+		wsPath := strings.TrimSpace(asStr(payload["ws_path"]))
+		targets, verr := cdnProbeTargets(cdnIP, sni, port)
+		if verr != "" {
+			return nil, fmt.Errorf("cdn probe targets: %s", verr)
+		}
+		results := runCDNScan(targets, sni, port, wsPath)
+		return map[string]interface{}{"ok": true, "scanned": len(results), "results": results}, nil
 	}
 	return nil, fmt.Errorf("unknown command %q", cmd)
 }
