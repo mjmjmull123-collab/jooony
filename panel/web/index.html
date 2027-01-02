@@ -855,10 +855,6 @@ details.acc[open] > summary{margin-bottom:10px}
             </div>
             <div class="meter-track"><div class="meter-fill ok" id="dashSlimRxBar" style="width:0%"></div></div>
           </div>
-          <div class="dash-slim-quota" id="dashSlimQuota" style="font-size:12px;color:var(--muted);min-width:150px;display:none">
-            <div style="margin-bottom:4px"><span class="ltr-num" id="dashSlimQuotaUsed">0</span> / <span class="ltr-num" id="dashSlimQuotaTotal">0</span> GB</div>
-            <div class="meter-track" style="height:8px"><div class="meter-fill warn" id="dashSlimQuotaBar" style="width:0%"></div></div>
-          </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-ghost" onclick="openServersTab()" style="height:36px" data-i18n="dashSlimDetails">مشاهده جزئیات ←</button>
             <button class="btn btn-ghost" onclick="resetNetStats()" style="height:36px;font-size:11.5px" data-i18n="dashSlimReset">ریست ماهانه</button>
@@ -1861,7 +1857,7 @@ var I18N = {
     stUninstallCmd:"Uninstall command (curl)", stUninstallCopy:"Copy command",
     srvTx:"Upload", srvRx:"Download", srvTxRx:"Upload/Download",
     v2Cpu:"CPU load", v2Ram:"RAM", v2Disk:"Disk", v2Uptime:"Uptime",
-    v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans", roleEdit:"✎", roleChangePrompt:"Server role (Iran / Foreign):", roleInvalid:"Invalid role", srvQuota:"Traffic quota", srvQuotaEdit:"Edit quota", srvQuotaReset:"Monthly reset", dashSlimDetails:"Show details ←", dashSlimReset:"Monthly reset", netResetConfirm:"Reset accumulated traffic stats to zero?", netResetDone:"Reset", dashSlimNoIran:"No Iran server registered", v2Updated:"Updated", v2UpdatingWait:"Updated — waiting for reconnect…", v2OldAgent:"This node runs v2.0.0 and does not support node_update RPC yet. Run `panel/update.sh` on that node once, then retry the update.",
+    v2Ping:"Ping", v2Edit:"Edit", v2RestartSvc:"Restart service", v2UpdateNode:"Update node", v2CleanOrphans:"Clean orphans", roleEdit:"✎", roleChangePrompt:"Server role (Iran / Foreign):", roleInvalid:"Invalid role", dashSlimDetails:"Show details ←", netResetConfirm:"Reset accumulated traffic stats to zero?", netResetDone:"Reset", dashSlimNoIran:"No Iran server registered", v2Updated:"Updated", v2UpdatingWait:"Updated — waiting for reconnect…", v2OldAgent:"This node runs v2.0.0 and does not support node_update RPC yet. Run `panel/update.sh` on that node once, then retry the update.",
     v2Ok:"Done", v2PingOk:"Ping", v2EditName:"New display name:",
     v2RestartConfirm:"Restart the agent service on this node?",
     v2UpdateConfirm:"Update node to latest panel version? Only the binary changes; config and tunnels stay untouched.",
@@ -5076,7 +5072,6 @@ function loadTxRxStats(){
     var nIran = Number(ir.servers || 0);
     var txTotal = nIran > 0 ? Number(ir.tx_total || 0) : 0;
     var rxTotal = nIran > 0 ? Number(ir.rx_total || 0) : 0;
-    var quotaTotal = Number(ir.quota_total_gb || 0);
     var grand = txTotal + rxTotal;
     var txPct = grand ? Math.round(100 * txTotal / grand) : 0;
     var rxPct = grand ? Math.round(100 * rxTotal / grand) : 0;
@@ -5095,17 +5090,6 @@ function loadTxRxStats(){
     if(elIface){
       if(nIran > 0){ elIface.style.display = ""; elIface.textContent = (lang === "fa" ? "رابط: " : "Interface: ") + (ir.iface || "—"); }
       else { elIface.style.display = "none"; elIface.textContent = ""; }
-    }
-    var qBox = document.getElementById("dashSlimQuota");
-    if(qBox){
-      if(nIran > 0 && quotaTotal > 0){
-        qBox.style.display = "";
-        var usedGb = (txTotal + rxTotal) / (1024*1024*1024);
-        var qPctSlim = Math.min(100, Math.round(100 * usedGb / quotaTotal));
-        var qu = document.getElementById("dashSlimQuotaUsed"); if(qu) qu.textContent = usedGb.toFixed(2);
-        var qt = document.getElementById("dashSlimQuotaTotal"); if(qt) qt.textContent = quotaTotal.toFixed(0);
-        var qb = document.getElementById("dashSlimQuotaBar"); if(qb){ qb.style.width = qPctSlim + "%"; }
-      } else { qBox.style.display = "none"; }
     }
     if(elMsg){
       if(nIran === 0){ elMsg.textContent = d.dashSlimNoIran || "سرور ایران ثبت نشده"; elMsg.style.color = "var(--muted)"; }
@@ -5174,33 +5158,7 @@ function editServerRole(id, btn){
   }).catch(function(){ alert("خطا"); });
 }
 
-function saveServerQuota(id){
-  var inp = document.getElementById("srvQuota_" + id);
-  var msg = document.getElementById("srvQuotaMsg_" + id);
-  if(!inp) return;
-  var gb = Number(inp.value || 0);
-  fetch("/api/server/update", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:id, quota_gb:gb})})
-  .then(function(r){ return r.json(); })
-  .then(function(j){
-    if(msg){
-      if(j && j.ok){ msg.textContent = "ذخیره شد"; msg.style.color = "var(--ok)"; if(typeof loadServers === "function") loadServers(); if(typeof loadV2Nodes === "function") loadV2Nodes(); }
-      else { msg.textContent = (j && j.error) || "خطا"; msg.style.color = "var(--bad)"; }
-    }
-  }).catch(function(){ if(msg){ msg.textContent = "error"; msg.style.color = "var(--bad)"; } });
-}
 
-function resetServerQuota(id){
-  var msg = document.getElementById("srvQuotaMsg_" + id);
-  if(!confirm("سقف ترافیک این سرور به صفر بازنشانی شود؟")) return;
-  fetch("/api/server/update", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:id, quota_gb:0})})
-  .then(function(r){ return r.json(); })
-  .then(function(j){
-    if(msg){
-      if(j && j.ok){ msg.textContent = "بازنشانی شد"; msg.style.color = "var(--ok)"; var inp = document.getElementById("srvQuota_" + id); if(inp) inp.value = "0"; if(typeof loadServers === "function") loadServers(); if(typeof loadV2Nodes === "function") loadV2Nodes(); }
-      else { msg.textContent = (j && j.error) || "خطا"; msg.style.color = "var(--bad)"; }
-    }
-  }).catch(function(){ if(msg){ msg.textContent = "error"; msg.style.color = "var(--bad)"; } });
-}
 
 function startLiveTraffic(){
   loadLiveTraffic();
@@ -5841,28 +5799,6 @@ function renderServers(nodes){
         var txB = Number(n.tx_bytes || 0), rxB = Number(n.rx_bytes || 0);
         html += '<div class="row"><span class="k">' + esc(d.srvTxRx || "آپلود/دانلود") + '</span><span class="v ltr-num"><span style="color:var(--warn)">▲ ' + esc(fmtBytes(txB)) + '</span> <span style="color:var(--accent)">▼ ' + esc(fmtBytes(rxB)) + '</span></span></div>';
       }
-      html += '</div></div>';
-    }
-    // Iran-server quota mini-box: live TX/RX + quota input + editors
-    if(n.role === "iran" && !n.is_self){
-      var qGb = Number(n.quota_gb || 0);
-      var qTx = Number(n.tx_bytes || 0) / (1024*1024*1024);
-      var qRx = Number(n.rx_bytes || 0) / (1024*1024*1024);
-      var qUsed = qTx + qRx;
-      var qPct = qGb > 0 ? Math.min(100, Math.round(100 * qUsed / qGb)) : 0;
-      html += '<div class="srv-quota" style="margin-top:8px;padding:8px;border-radius:10px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.2)">';
-      html += '<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">سقف ترافیک</div>';
-      html += '<div class="row" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
-      html += '<span style="color:var(--warn);font-size:11px">▲ ' + esc(qTx.toFixed(2)) + " GB</span>";
-      html += '<span style="color:var(--accent);font-size:11px">▼ ' + esc(qRx.toFixed(2)) + " GB</span>";
-      if(qGb > 0){
-        html += '<span class="ltr-num" style="font-size:11px">· ' + esc(qPct) + '%</span>';
-        html += '<div class="meter-track" style="flex:1;min-width:120px;height:6px;margin-top:2px"><div class="meter-fill ' + (qPct >= 90 ? "warn" : "ok") + '" style="width:' + qPct + '%"></div></div>';
-      }
-      html += '<input id="srvQuota_' + esc(n.id || "") + '" type="number" min="0" value="' + esc(qGb) + '" dir="ltr" style="width:70px;height:28px;border-radius:8px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 8px;font-size:11.5px" placeholder="GB">';
-      html += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px" onclick="saveServerQuota(\'' + safeId + '\')">ویرایش سقف</button>';
-      html += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px;color:var(--muted)" onclick="resetServerQuota(\'' + safeId + '\')">ریست ماهانه</button>';
-      html += '<span id="srvQuotaMsg_' + esc(n.id || "") + '" style="font-size:11px;color:var(--muted);margin-left:6px"></span>';
       html += '</div></div>';
     }
     html += '<div class="kv">';
@@ -6533,27 +6469,6 @@ function v2NodeCardHtml(n){
   h += '<div class="row"><span class="k">' + esc(d.v2Disk || "Disk") + '</span><span class="v ltr-num" id="v2m_disk_'+esc(id)+'">' + (disk != null ? esc(disk) : "—") + '</span></div>';
   h += '<div class="row"><span class="k">' + esc(d.v2Uptime || "Uptime") + '</span><span class="v ltr-num" id="v2m_up_'+esc(id)+'">' + up + '</span></div>';
   h += '</div>';
-  if(role === "iran"){
-    var qGb = Number((n && n.quota_gb) || 0);
-    var qTx = Number((n && n.tx_bytes) || 0) / (1024*1024*1024);
-    var qRx = Number((n && n.rx_bytes) || 0) / (1024*1024*1024);
-    var qUsed = qTx + qRx;
-    var qPct = qGb > 0 ? Math.min(100, Math.round(100 * qUsed / qGb)) : 0;
-    h += '<div class="srv-quota" style="margin-top:8px;padding:8px;border-radius:10px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.2)">';
-    h += '<div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">' + esc(v2T("سقف ترافیک", "Traffic quota")) + '</div>';
-    h += '<div class="row" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">';
-    h += '<span style="color:var(--warn);font-size:11px">▲ ' + esc(qTx.toFixed(2)) + ' GB</span>';
-    h += '<span style="color:var(--accent);font-size:11px">▼ ' + esc(qRx.toFixed(2)) + ' GB</span>';
-    if(qGb > 0){
-      h += '<span class="ltr-num" style="font-size:11px">· ' + esc(qPct) + '%</span>';
-      h += '<div class="meter-track" style="flex:1;min-width:100px;height:6px;margin-top:2px"><div class="meter-fill ' + (qPct >= 90 ? "warn" : "ok") + '" style="width:' + qPct + '%"></div></div>';
-    }
-    h += '<input id="srvQuota_' + esc(id) + '" type="number" min="0" value="' + esc(qGb) + '" dir="ltr" style="width:64px;height:28px;border-radius:8px;border:1px solid var(--stroke2);background:#fff;color:var(--fg);padding:0 6px;font-size:11.5px" placeholder="GB">';
-    h += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px" onclick="saveServerQuota(\'' + v2Safe(id) + '\')">' + esc(v2T("ویرایش سقف", "Edit quota")) + '</button>';
-    h += '<button class="svc-btn" style="font-size:10.5px;padding:3px 8px;color:var(--muted)" onclick="resetServerQuota(\'' + v2Safe(id) + '\')">' + esc(v2T("ریست ماهانه", "Monthly reset")) + '</button>';
-    h += '<span id="srvQuotaMsg_' + esc(id) + '" style="font-size:11px;color:var(--muted);margin-left:6px"></span>';
-    h += '</div></div>';
-  }
   h += '<div class="srv-actions">';
   h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodePing(\''+v2Safe(id)+'\',this)">' + esc(d.v2Ping || "Ping") + '</button>';
   h += '<button class="svc-btn" style="font-size:11px;padding:4px 8px" onclick="v2NodeEdit(\''+v2Safe(id)+'\',\''+v2Safe((n && n.name)||id)+'\',this)">' + esc(d.v2Edit || "Edit") + '</button>';
